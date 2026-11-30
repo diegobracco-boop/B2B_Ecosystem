@@ -32,6 +32,7 @@ from pkg_split_factors import PKG_SPLIT_FACTORS, PKG_SPLIT_WINDOW
 from ds_ticket_split_factors import DS_TICKET_SHARE   # Tickets dentro de Dest. Serv. (budget OKR H2), ver calc_ds_ticket_split.py
 # País correcto de partners B2B2C mal cargados en las proyecciones (CUTC), compartido con P&L_Managerial
 from pais_rules import apply_pais_overrides
+from budget_ajustes import aplicar_ajuste_fvm_naranja
 # lob_canal de B2B cargado como 'API'/'HTML' en vez de B2B-MAY/MIN (pasó el 2026-11-02 en raw.b2brr_*)
 from b2b_lob_rules import B2B_LOB_IN, B2B2C_LOB_IN, normalize_b2b_lob
 # Canal de venta B2B2C (Online / Call Center / Islas / Tiendas), compartido con P&L_Managerial
@@ -1948,6 +1949,8 @@ _apply_force_new(df_ly)
 
 print("\n--- Budget ---")
 df_budget = clean_budget(fetched("Budget"))
+# FVM de Viajes Naranja FY27 redistribuido (todavía no está en raw.b2b_budget_gd): budget_ajustes.py
+aplicar_ajuste_fvm_naranja(df_budget, _parse_fecha_budget)
 
 def _map_stage(partner_series: pd.Series, cmap: dict) -> pd.Series:
     """Clasifica New/Existing joineando por nombre de partner NORMALIZADO
