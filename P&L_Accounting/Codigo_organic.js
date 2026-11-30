@@ -4,6 +4,9 @@
 // Misma regla que Monthly Results del Hub (Dashboard_B2B_WLs/Codigo.js, applyOrganic_):
 //   ORGANIC = USD × TC Actuals(país, mes) / TC Target(país, mes), solo sobre el BASELINE (todos
 //   sus meses, reales y proyectados). Goals (Budget/Forecast/RR/LRR) y el LY quedan en USD tal cual.
+//   vs Last RR (2026-11-30, Diego): baseline Y goal a TC Budget, como vs Forecast. El goal Last RR se arma con
+//   actuals (meses antes del recién cerrado) + LRR: los actuals van con TC Actuals y el LRR con su propio TC
+//   (escenario "LRR" de tc_plana_flat.xlsx; si falta el mes, TC Actuals: en los meses cerrados el LRR es real).
 //   Target según el Goal: Budget → TC Budget, Forecast → TC Budget, Last Year → TC Actuals del
 //   mismo mes del año anterior. Run Rate / Last RR: no aplica (organic deshabilitado).
 //   YoY ("opción B"): con Goal Budget/Forecast los YoY salen de una 2ª versión del baseline a
@@ -16,9 +19,11 @@
 var FX_FILE_ID = '1SEh9vLWCbE6PslnUntUghhInonuLdYZ5';
 // vs Forecast: baseline Y goal a TC Budget (definición de Diego, 2026-10-26). El goal Forecast se
 // convierte con USD × TC Forecast / TC Budget (abr–jul: TC Forecast = TC Actuals, delta 0).
-var ORGANIC_TARGETS_ = { budget: 'budget', forecast: 'budget', lastyear: 'ly' };
+var ORGANIC_TARGETS_ = { budget: 'budget', forecast: 'budget', lastrunrate: 'budget', lastyear: 'ly' };
 // Goals cuyo escenario también se convierte de TC Forecast a TC Budget → escenario del cubo.
 var ORGANIC_FC_GOALS_ = { forecast: 'fc' };
+// Goal Last RR: escenarios del goal que se convierten a TC Budget, cada uno con el TC con el que están sus montos.
+var ORGANIC_LRR_GOALS_ = { lastrunrate: [['ac', 'actuals'], ['lrr', 'lrr']] };
 // Escenario de goal convertido del request en curso ({ fc: 'org:…' }); lo lee fetchEPMScenarios_.
 // epmOrganicSetup_ lo resetea al principio de cada request (todas las entradas lo llaman).
 var _ORG_GOAL_SCEN_ = {};
@@ -98,7 +103,7 @@ function readFxTable_() {
     if (!hdr[h]) throw new Error('falta la columna "' + h + '"');
   });
 
-  var fx = { actuals: {}, budget: {}, forecast: {} };
+  var fx = { actuals: {}, budget: {}, forecast: {}, lrr: {} };   // lrr (opcional): TC de la ronda del Last RR
   rows.slice(1).forEach(function(r) {
     var esc = _fxNorm_(r[hdr['escenario']]);
     if (!fx[esc]) return;
@@ -121,10 +126,17 @@ function _fxShiftYm_(ym, dy) { return (parseInt(ym.slice(0, 4), 10) + dy) + ym.s
 
 // Factor organic por (país, ym) para un target. País sin TC → 1 (no se convierte); país con TC
 // al que le falta el TC Actuals o el del target → 1 y queda en missing (se avisa en pantalla).
-// src: TC con el que están los montos ('actuals' por default; 'forecast' para el Forecast).
+// src: TC con el que están los montos ('actuals' por default; 'forecast' para el Forecast; 'lrr' para el Last RR,
+// que en los meses sin TC LRR (los cerrados al hacer la ronda) usa el TC Actuals).
 function organicConverter_(target, src) {
   var fx = readFxTable_();
   var act = fx[src || 'actuals'], tgt = (target === 'ly') ? null : fx[target];
+  if (src === 'lrr') {
+    var lrrTc = act;
+    act = {};
+    Object.keys(fx.actuals).forEach(function(k) { act[k] = fx.actuals[k]; });
+    Object.keys(lrrTc).forEach(function(k) { act[k] = lrrTc[k]; });
+  }
   var paisesFx = {};
   Object.keys(act).forEach(function(k) { paisesFx[k.split('§')[0]] = true; });
   var missing = {};
@@ -216,6 +228,12 @@ function epmOrganicSetup_(jData, organic, goalSource, baselineScen) {
       _ORG_GOAL_SCEN_[gScen] = epmOrganicScen_(jData, gScen, 'budget@fc', convG);
       Object.keys(convG.missing).forEach(function(k) { missing[k] = true; });
     }
+    // Goal Last RR: actuals (a TC Actuals) + LRR (a TC LRR), los dos a TC Budget
+    (ORGANIC_LRR_GOALS_[goalSource] || []).forEach(function(p) {
+      var convL = organicConverter_('budget', p[1]);
+      _ORG_GOAL_SCEN_[p[0]] = epmOrganicScen_(jData, p[0], 'budget@' + p[1], convL);
+      Object.keys(convL.missing).forEach(function(k) { missing[k] = true; });
+    });
     return { bl: bl, yoy: yoy, info: { target: target, missing: Object.keys(missing).sort() } };
   } catch (e) {
     _ORG_ERR_ = true;

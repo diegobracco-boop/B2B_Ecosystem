@@ -24,7 +24,7 @@ var JSON_IDS = {
 // Budget (en abr–jul el Forecast es real y su TC Forecast = TC Actuals, así el delta da 0). YoY ("opción B"): siempre a TC Actuals LY, sea cual sea el Goal. OPS+RG usa el TC de Brasil. Países sin TC (Globales, …) y
 // Orders quedan sin convertir; "Euro" se ignora. Fuente provisoria — ver readFxTable_.
 var FX_FILE_ID = '1SEh9vLWCbE6PslnUntUghhInonuLdYZ5';
-var ORGANIC_TARGETS_ = { budget: 'budget', forecast: 'budget', lastYear: 'ly' };
+var ORGANIC_TARGETS_ = { budget: 'budget', forecast: 'budget', lastRunRate: 'budget', lastYear: 'ly' };   // lastRunRate (2026-11-30): baseline y Last RR a TC Budget
 // Actualizar cuando se regenera baseline_actuals+projections.json
 // (+ bump de v: en makeCacheKey_ acá y en Codigo_country_page.js para invalidar el cache)
 // ── Año fiscal ─────────────────────────────────────────────────────────────
@@ -167,10 +167,20 @@ function lastRunRateRows_(baseRows) {
   return baseRows.filter(function(r) { return r['fecha'] < corte; })
     .concat(readJson_(JSON_IDS.lastrunrate).filter(function(r) { return r['fecha'] >= corte; }));
 }
+// Organic vs Last RR (2026-11-30, Diego): el goal a TC Budget, como el Forecast. Los reales (antes del corte) van
+// con TC Actuals y el LRR con el TC de su ronda (escenario "LRR" de tc_plana_flat.xlsx; sin ese mes, TC Actuals).
+function lastRunRateRowsOrg_(baseRows) {
+  var p = LAST_ACTUALS_YM.split('-'), corte = Date.UTC(+p[0], +p[1] - 1, 1);
+  var a = applyOrganic_(baseRows.filter(function(r) { return r['fecha'] < corte; }), 'budget', 'actuals');
+  var l = applyOrganic_(readJson_(JSON_IDS.lastrunrate).filter(function(r) { return r['fecha'] >= corte; }), 'budget', 'lrr');
+  var missing = a.missing.slice();
+  l.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
+  return { rows: a.rows.concat(l.rows), missing: missing };
+}
 
 function makeCacheKey_(p) {
   return JSON.stringify({
-    v:        35,   // 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
+    v:        36,   // 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
     lob:      p.lob      || 'all',
     pais:     p.pais     || 'all',
     producto: p.producto || 'all',
@@ -384,6 +394,11 @@ function getAllData(params) {
         fcRows = orgFc.rows;
         orgFc.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
       }
+      if (p.organic === 'lastRunRate' && p.rrSource === 'lrr') {
+        var orgL = lastRunRateRowsOrg_(baseRows);
+        rrRows = orgL.rows;
+        orgL.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
+      }
       organicInfo = { target: orgTarget, missing: missing };
     } catch (e) {
       organicInfo = { target: orgTarget, error: 'No se pudo leer el archivo de tipos de cambio: ' + e.message };
@@ -504,7 +519,7 @@ function readFxTable_() {
     if (!hdr[h]) throw new Error('falta la columna "' + h + '"');
   });
 
-  var fx = { actuals: {}, budget: {}, forecast: {} };
+  var fx = { actuals: {}, budget: {}, forecast: {}, lrr: {} };   // lrr (opcional): TC de la ronda del Last RR
   rows.slice(1).forEach(function(r) {
     var esc = _fxNorm_(r[hdr['escenario']]);
     if (!fx[esc]) return;
@@ -531,6 +546,12 @@ function readFxTable_() {
 function applyOrganic_(rows, target, src) {
   var fx = readFxTable_();
   var act = fx[src || 'actuals'], tgt = (target === 'ly') ? null : fx[target];
+  if (src === 'lrr') {   // Last RR: TC de su ronda; en los meses sin TC LRR (cerrados al hacerla), TC Actuals
+    var lrrTc = act;
+    act = {};
+    Object.keys(fx.actuals).forEach(function(k) { act[k] = fx.actuals[k]; });
+    Object.keys(lrrTc).forEach(function(k) { act[k] = lrrTc[k]; });
+  }
   var paisesFx = {};
   Object.keys(act).forEach(function(k) { paisesFx[k.split('§')[0]] = true; });
   var missing = {};

@@ -1348,7 +1348,7 @@ function getContableFilters(){
 // Con Goal Budget/Forecast los YoY vienen del backend a TC Actuals LY (opción B: *YoY / curY).
 var _epmOrganic = true;   // YES por default (Diego, 2026-10-26)
 var _orgError_ = '', _orgMissing_ = [];
-var ORG_GOALS_ = { budget: 'Budget', forecast: 'Budget', lastyear: 'Actuals LY' };   // vs Forecast: todo a TC Budget (2026-10-26)
+var ORG_GOALS_ = { budget: 'Budget', forecast: 'Budget', lastrunrate: 'Budget', lastyear: 'Actuals LY' };   // vs Last RR: baseline y LRR a TC Budget (2026-11-30)   // vs Forecast: todo a TC Budget (2026-10-26)
 function _orgGoalOk_(){ return (_activeLob === 'contable-epm') && ORG_GOALS_.hasOwnProperty(_epmGoalSource); }
 function _orgOn_(){ return _epmOrganic && _orgGoalOk_(); }
 function _orgTargetLabel_(){ return ORG_GOALS_[_epmGoalSource] || 'Budget'; }
@@ -1382,6 +1382,7 @@ function _syncOrganicUI_(){
   else if (!goalOk) note.textContent = 'No disponible con Goal ' + _epmGoalLabel();
   else if (_epmOrganic) {
     note.textContent = 'Baseline × TC Actuals / TC ' + _orgTargetLabel_() +
+      (_epmGoalSource === 'lastrunrate' ? ' · Last RR × TC LRR / TC Budget' : '') +
       (_epmGoalSource === 'lastyear' ? '' : ' · YoY a TC Actuals LY');
     if (_orgMissing_.length) note.textContent += ' · sin TC: ' + _orgMissing_.slice(0, 5).join(', ') + (_orgMissing_.length > 5 ? ' …' : '');
   } else note.textContent = '';
