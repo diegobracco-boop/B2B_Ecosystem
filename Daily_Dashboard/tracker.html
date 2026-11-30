@@ -772,6 +772,13 @@
   body.slides-mode #globalesContent.glob-table-view.visible { display: block; height: auto; }
   body.slides-mode #globalesContent.glob-table-view #globalesWrap { display: block !important; }
   body.slides-mode #globalesContent.glob-table-view #globalesCards { display: block; height: auto; }
+  /* En la captura (export de Slides, Weekly B2B-MAY, Flow semanal) el navegador redondea distinto con el zoom de
+     _fitKrSlide: la tabla quedaba 1px más grande que su .table-block (overflow-x:auto) → salían barras de scroll y la
+     fila OVERALL cortada, y el cartel "Datos: desde → hasta" partido en dos renglones. En la slide nunca hay scroll. */
+  body.slides-mode #globalesContent .table-block,
+  body.slides-mode #agenciasH2Content .table-block,
+  body.slides-mode #agenciasContent .table-block { overflow: visible !important; max-height: none !important; }
+  body.slides-mode .kr-data-range { white-space: nowrap; }
   body.slides-mode #globalesContent .kr-detail-grid { margin-top: 12px; align-items: stretch; }
   body.slides-mode #globalesContent .kr-detail-box { display: flex; flex-direction: column; }
   body.slides-mode #globalesContent .kr-detail-box > table { flex: 1 1 auto; }
