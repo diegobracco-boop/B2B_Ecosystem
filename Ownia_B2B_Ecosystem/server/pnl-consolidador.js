@@ -7,7 +7,7 @@
 // Cómo se arman los escenarios (a confirmar con la comparación contra Drive):
 //   ac   = ACT del FY27 hasta el último mes cerrado            ly  = ACT del FY26
 //   bl   = ACT del FY27 completo (en la tabla trae actuals cerrados + run rate del resto, igual que el baseline)
-//   bg   = BGT del FY27       rr = RR del FY27       lrr = ACT del FY27 hasta el último cerrado + LRR después
+//   bg   = BGT del FY27       rr = RR del FY27       lrr = ACT del FY27 hasta el mes anterior al último cerrado + LRR después
 //   fc y fbtb = FC1 del FY27 (el FC1 de conso ES el Bridge to Budget: ya no hay otro forecast)
 const fs = require('fs');
 const path = require('path');
@@ -96,6 +96,12 @@ function mesSiguiente(fecha) {
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 }
 
+/** '2026-10-01' → '2026-09-01'. */
+function mesAnterior(fecha) {
+  const [y, m] = fecha.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, '0')}-01`;
+}
+
 /** Los JSON solo abren MAY/MIN en B2B; B2B2C (y cualquier otro canal) va a 'total'. */
 function canalDe(lob, channel) {
   if (lob === 'B2B' && channel === 'MAY') return 'may';
@@ -104,9 +110,11 @@ function canalDe(lob, channel) {
 }
 
 /** De qué escenario y año de la tabla sale cada JSON canónico, y qué meses entran. Lo comparten el Accounting y el Hub.
- *  El Last Run Rate (2026-11-25, Diego) es actuals hasta el último mes cerrado y el LRR de la tabla desde el mes siguiente, como lo
- *  muestra el Hub de conso: así no depende de qué base cargó conso en el LRR para los meses ya cerrados. */
-function especificacion(ultimoCerrado, rrDesde) {
+ *  El Last Run Rate es actuals hasta `lrrHasta` y el LRR de la tabla desde el mes siguiente, así no depende de qué base cargó conso
+ *  en el LRR para los meses que ya estaban cerrados cuando se hizo esa ronda. `lrrHasta` es el último mes cerrado AL HACER EL LRR, no
+ *  el de hoy (2026-11-30, Diego): por defecto el mes anterior al último cerrado, así el mes que acaba de cerrar (oct) compara contra
+ *  lo que el LRR proyectaba y no contra su propio cierre (antes, 25/11, era el último cerrado y octubre daba delta 0). */
+function especificacion(ultimoCerrado, rrDesde, lrrHasta = mesAnterior(ultimoCerrado)) {
   const todos = () => true;
   return [   // [clave canónica, [[escenario de la tabla, año, filtro de mes (fecha)], …]]
     ['ac', [['ACT', 'FY27', (f) => f <= ultimoCerrado]]],
@@ -115,7 +123,7 @@ function especificacion(ultimoCerrado, rrDesde) {
     ['fc', [['FC1', 'FY27', todos]]],
     ['fbtb', [['FC1', 'FY27', todos]]],
     ['rr', [['RR', 'FY27', (f) => f >= rrDesde]]],
-    ['lrr', [['ACT', 'FY27', (f) => f <= ultimoCerrado], ['LRR', 'FY27', (f) => f > ultimoCerrado]]],
+    ['lrr', [['ACT', 'FY27', (f) => f <= lrrHasta], ['LRR', 'FY27', (f) => f > lrrHasta]]],
     ['ly', [['ACT', 'FY26', todos]]],
   ];
 }
@@ -124,8 +132,9 @@ const fuenteDe = (partes) => 'compartido.app_b2b_ecosystem ' + partes.map(([sc, 
 
 /**
  * @param {{cols:string[], rows:any[][]}} cubo  salida de `consolidador_leer.py cubo`
- * @param {{ultimoCerrado?:string, rrDesde?:string}} opts  último mes con actuals cerrados (AAAA-MM-01) y desde qué mes se
- *        toma el run rate (por defecto el mes siguiente al último cerrado, como el runrate.json de Drive)
+ * @param {{ultimoCerrado?:string, rrDesde?:string, lrrHasta?:string}} opts  último mes con actuals cerrados (AAAA-MM-01), desde qué mes se
+ *        toma el run rate (por defecto el mes siguiente al último cerrado, como el runrate.json de Drive) y hasta qué mes el Last RR
+ *        es actual (por defecto el mes anterior al último cerrado; ver especificacion)
  * @returns {{canon:object, sinMapear:object}}
  */
 function buildCanonicals(cubo, opts = {}) {
@@ -133,7 +142,7 @@ function buildCanonicals(cubo, opts = {}) {
   const rrDesde = opts.rrDesde || mesSiguiente(ultimoCerrado);
   const ix = Object.fromEntries(cubo.cols.map((c, i) => [c, i]));
   const sinMapear = { pais: new Set(), producto: new Set(), n2: new Set() };
-  const SPEC = especificacion(ultimoCerrado, rrDesde);
+  const SPEC = especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado));
   const bySc = {};   // 'ACT|FY27' -> filas ya traducidas (agregadas)
   const filas = ajustesComoFilas(opts.ajustes, ultimoCerrado).filter((a) => a.lob !== 'B2C').map((a) => {
     const r = new Array(cubo.cols.length).fill(null);
@@ -273,7 +282,7 @@ function cargarVistaGestional() { return cargarGlosario().vista; }
 
 /**
  * @param {{cols:string[], rows:any[][]}} cubo  salida de `consolidador_leer.py cubo_hub` (todos los escenarios; B2B, B2B2C y B2C)
- * @param {{ultimoCerrado?:string, rrDesde?:string, ajustes?:object|object[], vista?:object}} opts
+ * @param {{ultimoCerrado?:string, rrDesde?:string, lrrHasta?:string, ajustes?:object|object[], vista?:object}} opts
  * @returns {{canon:object, sinMapear:object}}  una clave por serie del Hub, con el formato de los JSON de Drive
  */
 function buildHubCanonicals(cubo, opts = {}) {
@@ -284,7 +293,7 @@ function buildHubCanonicals(cubo, opts = {}) {
   const vistaPorN2 = opts.vista ? (opts.vistaPorN2 || {}) : gl.vistaPorN2;   // línea que el Glosario no conoce: la vista de su N2
   const ix = Object.fromEntries(cubo.cols.map((c, i) => [c, i]));
   const sinMapear = { pais: new Set(), producto: new Set(), n2: new Set(), n3: new Set(), linea: new Set() };
-  const SPEC = especificacion(ultimoCerrado, rrDesde).filter(([k]) => SERIES_HUB.includes(k));
+  const SPEC = especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado)).filter(([k]) => SERIES_HUB.includes(k));
   const filas = cubo.rows.map((r) => ({ scenario: r[ix.scenario], year: r[ix.year], mes: r[ix.mes], pais: r[ix.pais], lob: r[ix.lob], channel: r[ix.channel],
     product: r[ix.product], linea: r[ix.linea], n2: r[ix.n2], n3: r[ix.n3], valor: r[ix.valor] }));
   for (const a of ajustesComoFilas(opts.ajustes, ultimoCerrado)) {
@@ -408,4 +417,4 @@ function comparar(canon, fileStore, opts = {}) {
   return out;
 }
 
-module.exports = { cargarGlosario, cargarAjustes, buildCanonicals, buildManagerialActuals, buildHubCanonicals, nivelesMgr, comparar, fechaFiscal, canalDe, mesSiguiente, PAIS, PRODUCTO, N2, COLS };
+module.exports = { cargarGlosario, cargarAjustes, buildCanonicals, buildManagerialActuals, buildHubCanonicals, nivelesMgr, comparar, fechaFiscal, canalDe, mesSiguiente, mesAnterior, PAIS, PRODUCTO, N2, COLS };

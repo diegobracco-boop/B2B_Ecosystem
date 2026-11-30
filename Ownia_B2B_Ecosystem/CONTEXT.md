@@ -270,6 +270,7 @@ del ALB no es alcanzable desde la red de usuarios. Por eso `TRUSTED_IDENTITY_HEA
 | `CONSOLIDADOR_DB_NAME` | nombre de la base del consolidador del P&L (`consolidador_db`); ver "Consolidador del P&L". Sin esto `/consolidador/*` da 503 |
 | `CANON_READ_TOKEN` | token de solo lectura de `/ingest/canon/<serie>` para otros proyectos (no sirve para `/ingest/files`). Opcional; sin él, la ruta solo acepta `INGEST_TOKEN` |
 | `PNL_ULTIMO_CERRADO` | último mes con actuals cerrados (AAAA-MM-01, default `2026-10-01`) para el P&L desde el consolidador: **moverlo en cada cierre** |
+| `PNL_LRR_HASTA` | opcional (AAAA-MM-01): hasta qué mes el Last RR es actual; por defecto el mes anterior a `PNL_ULTIMO_CERRADO` (el mes recién cerrado compara contra lo que proyectaba el LRR). Solo si conso carga un LRR con otro corte |
 
 `BASE_PATH` y `PORT` los inyecta Ownia. Nada de credenciales en el código. Ownia también inyecta, por la base Aurora de la
 app, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` (`ownia_b2b_ecosystem`), `DB_ENGINE` y `DATABASE_URL`, y por DynamoDB
@@ -345,7 +346,7 @@ ya usa solo AS REPORTED apenas la columna exista y `/consolidador/estado` avisa 
   `/consolidador/comparar` (tabla contra Drive por escenario), `/consolidador/control` (¿se mezclan versiones?), `/consolidador/drive`.
 
 **Cómo se arman los escenarios:** `ac` = ACT del FY27 hasta el último mes cerrado; `bl` (baseline) = ACT del FY27 completo (actuals cerrados + run rate);
-`bg` = BGT; `rr` = RR desde el mes siguiente al último cerrado; `lrr` = LRR (la de conso es real y **difiere a propósito** del `lastrunrate.json` de Drive, que es
+`bg` = BGT; `rr` = RR desde el mes siguiente al último cerrado; `lrr` = ACT hasta el mes anterior al último cerrado + LRR desde ahí (2026-11-30, Diego: con octubre cerrado, octubre del Last RR es el proyectado del LRR y no el cierre, así el vs Last RR de H2 muestra el delta de octubre; `PNL_LRR_HASTA` lo pisa); el LRR (la de conso es real y **difiere a propósito** del `lastrunrate.json` de Drive, que es
 igual al RR); `ly` = ACT del FY26; **`fc` y `fbtb` = FC1** (el FC1 de conso ES el Bridge to Budget; ya no existe otro forecast).
 
 **Dos ajustes propios** (la tabla es AS REPORTED y el pipeline de Drive pone estas partidas), en `server/pnl-ajustes-*.json`, se regeneran con

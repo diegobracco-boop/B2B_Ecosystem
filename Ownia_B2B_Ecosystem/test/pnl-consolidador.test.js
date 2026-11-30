@@ -167,17 +167,25 @@ test('ajuste propio: se suma a ACT y FC1 del FY27 hasta el último cerrado, y no
   for (const sc of ['bg', 'rr', 'ly']) assert.deepEqual(v(sc), [1000], sc);
 });
 
-test('lrr: actuals hasta el último mes cerrado y el LRR de la tabla desde el mes siguiente', () => {
+test('lrr: actuals hasta el mes anterior al último cerrado y el LRR de la tabla desde ahí (el mes recién cerrado compara contra lo proyectado)', () => {
   const base = [
-    ['ACT', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 146],
-    ['LRR', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 180],   // octubre proyectado en el LRR: no entra
+    ['ACT', 'FY27', 9, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 140],
+    ['LRR', 'FY27', 9, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 170],    // septiembre ya estaba cerrado al hacer el LRR: no entra
+    ['ACT', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 146],   // cierre de octubre: no entra en el Last RR
+    ['LRR', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 180],   // octubre proyectado en el LRR: entra
     ['ACT', 'FY27', 11, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 999],   // run rate dentro del ACT: no entra
     ['LRR', 'FY27', 11, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 192],
   ];
   const { canon } = buildCanonicals(cubo(base), { ultimoCerrado: '2026-10-01', ajustes: SIN_AJ });
-  assert.deepEqual(canon.lrr.rows.map((r) => [r[5], r[6]]), [['2026-10-01', 146], ['2026-11-01', 192]]);
-  assert.deepEqual(canon.lrr.meta.fechas, ['2026-10-01', '2026-11-01']);
+  assert.deepEqual(canon.lrr.rows.map((r) => [r[5], r[6]]), [['2026-09-01', 140], ['2026-10-01', 180], ['2026-11-01', 192]]);
+  assert.deepEqual(canon.lrr.meta.fechas, ['2026-09-01', '2026-10-01', '2026-11-01']);
+  // el ac sigue llegando hasta octubre: el corte del Last RR no mueve los actuals
+  assert.deepEqual(canon.ac.meta.fechas, ['2026-09-01', '2026-10-01']);
+  // con lrrHasta explícito manda ese corte (la regla anterior: octubre = cierre)
+  const otro = buildCanonicals(cubo(base), { ultimoCerrado: '2026-10-01', lrrHasta: '2026-10-01', ajustes: SIN_AJ }).canon;
+  assert.deepEqual(otro.lrr.rows.map((r) => [r[5], r[6]]), [['2026-09-01', 140], ['2026-10-01', 146], ['2026-11-01', 192]]);
 });
+
 
 test('ajuste propio: sin ajustes (o con archivo ausente) no cambia nada', () => {
   const base = [['ACT', 'FY27', 4, 'Brazil', 'B2B', 'MAY', 'Hotel', 'Gross Bookings', 1000]];
@@ -306,6 +314,15 @@ test('buildManagerialActuals: si el ajuste trae la línea (GB NAC / GB INT), se 
 const COLS_HUB_IN = ['scenario', 'year', 'mes', 'pais', 'lob', 'channel', 'product', 'linea', 'n2', 'n3', 'valor'];
 const cuboHub = (rows) => ({ version: 1, cols: COLS_HUB_IN, rows });
 const VISTA = { affiliates: 'palancas', fees: 'palancas', 'gross bookings domestic': 'gross bookings', 'orders domestic': 'orders' };
+
+test('lrr del Hub: mismo corte que el Accounting (octubre del LRR, no el cierre)', () => {
+  const { canon } = buildHubCanonicals(cuboHub([
+    ['ACT', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 146],
+    ['LRR', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 180],
+  ]), { ultimoCerrado: '2026-10-01', ajustes: SIN_AJ, vista: VISTA });
+  const iF = canon.lrr.cols.indexOf('Fecha'); const iV = canon.lrr.cols.indexOf('Monto USD');
+  assert.deepEqual(canon.lrr.rows.map((r) => [r[iF], r[iV]]), [['2026-10-01', 180]]);
+});
 
 test('buildHubCanonicals: una serie por JSON del Hub, con las columnas y el vocabulario de Drive, B2C incluido', () => {
   const { canon, sinMapear } = buildHubCanonicals(cuboHub([

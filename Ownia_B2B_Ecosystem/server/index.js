@@ -540,12 +540,12 @@ function createApp(opts = {}) {
         return sendJson(res, 200, { ...(pnlFuente ? pnlFuente.estado() : { listo: false, motivo: 'ningún módulo usa el consolidador' }),
           memoriaMb: { rss: Math.round(mu.rss / 2 ** 20), heapUsado: Math.round(mu.heapUsed / 2 ** 20), externa: Math.round(mu.external / 2 ** 20) } });
       }
-      // Arma los canónicos desde la tabla y los compara con los de Drive (pnl-consolidador.js). ?ultimoCerrado=AAAA-MM-01&rrDesde=AAAA-MM-01
+      // Arma los canónicos desde la tabla y los compara con los de Drive (pnl-consolidador.js). ?ultimoCerrado=AAAA-MM-01&rrDesde=AAAA-MM-01&lrrHasta=AAAA-MM-01
       if (route === '/consolidador/comparar') {
         const c = await consolidador.leer('cubo');
         if (!c.ok) return sendJson(res, c.code, { error: c.error });
         const q = (n) => (/^\d{4}-\d{2}-01$/.test(url.searchParams.get(n) || '') ? url.searchParams.get(n) : undefined);
-        const { canon, sinMapear } = buildCanonicals(c.data, { ultimoCerrado: q('ultimoCerrado'), rrDesde: q('rrDesde') });
+        const { canon, sinMapear } = buildCanonicals(c.data, { ultimoCerrado: q('ultimoCerrado'), rrDesde: q('rrDesde'), lrrHasta: q('lrrHasta') });
         return sendJson(res, 200, { versionTabla: c.data.version, filasCubo: c.data.rows.length, sinMapear, comparacion: compararCanonicos(canon, fileStore) });
       }
       // El run rate (RR FY27, nov a mar, B2B y B2B2C) tal como lo deja la tabla, en Excel (consolidador_leer.py rr_excel, 2026-11-23)

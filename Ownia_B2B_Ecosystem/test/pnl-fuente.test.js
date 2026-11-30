@@ -69,6 +69,11 @@ test('listo: arma los canónicos desde la tabla, y canon() los da sin esperar', 
 test('el último mes cerrado sale de APP_SECRETS.PNL_ULTIMO_CERRADO (y se ignora si no es AAAA-MM-01)', async () => {
   assert.equal(createPnlFuente({ secrets: { PNL_ULTIMO_CERRADO: '2026-11-01' } }, { consolidador: falsoConso() }).ultimoCerrado, '2026-11-01');
   assert.equal(createPnlFuente({ secrets: { PNL_ULTIMO_CERRADO: 'noviembre' } }, { consolidador: falsoConso() }).ultimoCerrado, '2026-10-01');
+  // el Last RR es actual hasta el mes anterior al último cerrado, salvo que APP_SECRETS.PNL_LRR_HASTA diga otro corte
+  assert.equal(createPnlFuente({ secrets: {} }, { consolidador: falsoConso() }).lrrHasta, '2026-09-01');
+  assert.equal(createPnlFuente({ secrets: { PNL_ULTIMO_CERRADO: '2027-01-01' } }, { consolidador: falsoConso() }).lrrHasta, '2026-12-01');
+  assert.equal(createPnlFuente({ secrets: { PNL_LRR_HASTA: '2026-10-01' } }, { consolidador: falsoConso() }).lrrHasta, '2026-10-01');
+  assert.equal(createPnlFuente({ secrets: { PNL_LRR_HASTA: 'octubre' } }, { consolidador: falsoConso() }).lrrHasta, '2026-09-01');
   const f = createPnlFuente({ secrets: { PNL_ULTIMO_CERRADO: '2026-11-01' } }, { consolidador: falsoConso(), ajustes: SIN_AJ });
   await f.listo();
   assert.equal(f.estado().filas.ac, 2);   // con noviembre cerrado, entra
