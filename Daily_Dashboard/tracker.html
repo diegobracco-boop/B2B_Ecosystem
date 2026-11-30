@@ -1011,6 +1011,9 @@
     gap: 14px;
     flex: 1 1 220px;
     min-width: 200px;
+    /* Igual que .kr-detail-box: nunca más angosta que la tabla más ancha de sus recuadros. Sin esto la columna (p.ej.
+       Dest. Serv. abierto: Tickets + resto) se achicaba a 200px y sus tablas se montaban sobre el recuadro de al lado. */
+    min-width: min-content;
   }
   .kr-detail-column .kr-detail-box {
     flex: none;
