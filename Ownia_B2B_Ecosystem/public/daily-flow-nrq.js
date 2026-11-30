@@ -12,9 +12,9 @@
  *   - Real = actuals hasta el último día con datos + Run Rate del Daily después (runrate diario y runrate_fy_rest ene–mar).
  *   - Moneda como el "vs Budget" oficial del Flow (daily-flow-yoy-seg.js): con Organic, actuals a TC Budget (flowRegionRaw_),
  *     Budget tal cual y LY pasado a TC Budget (flGoalFxLY_). Sin Organic, nominal.
- *   - Carteras con getRegion_ del Daily: Hispa = todo lo que no es Brasil, México / USA ni RG, con Other Countries (globales) en
- *     existentes y nuevas pero sin su TBD (el TBD de Hispa es el de AR / CL / PE, como el formato de referencia). El Flow semanal
- *     de Hispa, en cambio, saca Other Countries y el TBD. Por eso Hispa + Brasil + México / US no da exacto el Total en TBD.
+ *   - Carteras con getRegion_ del Daily: Hispa = todo lo que no es Brasil, México / USA ni RG, sin Other Countries (globales) en
+ *     ningún segmento, como el Flow semanal de Hispa (2026-11-30, Tiago; antes los incluía en existentes y nuevas). Por eso
+ *     Hispa + Brasil + México / US no da el Total: Other Countries solo está en el Total.
  *   - YoY solo en existentes: nuevas y TBD no tienen base del FY anterior que sirva ("n/a", como el formato de referencia).
  * Lógica pura en window.FlowNrq (aggregate, title), probada en test/daily-flow-nrq.test.js.
  */
@@ -130,7 +130,7 @@
     if (!region) return null;
     return function (r) {
       var g = W.getRegion_(r.pais);
-      return g === region && !(region === 'SAH' && r.pais === 'Other Countries' && W.flSeg_(r) === 't');
+      return g === region && !(region === 'SAH' && r.pais === 'Other Countries');
     };
   }
 
@@ -213,7 +213,7 @@
     var foot = '<div class="nq-foot">NR en USD' + (org ? ' (Organic: real a TC Budget, LY a TC Budget)' : '') + '. Real = abr → ' + dd(L) + '; proyectado = Run Rate del Daily (' + dd(nextDay(L)) + ' → mar); ' +
       'Q' + (A.cur + 1) + ' incluye real hasta el ' + dd(L) + '. YoY vs NR real del FY anterior de las mismas cuentas ("n/a" sin base). Escala del eje Y distinta en cada gráfico. ' +
       'Existentes = cuentas de la cartera; Nuevas = cuentas nuevas con meta en el Budget; TBD = Budget sin partners asignados + cuentas nuevas firmadas fuera del plan.' +
-      (def.region === 'SAH' ? ' Hispa incluye Other Countries (globales) salvo su TBD.' : '') + '</div>';
+      (def.region === 'SAH' ? ' Hispa sin Other Countries (globales), como el Flow semanal.' : '') + '</div>';
     var t = title(A);
     return '<div class="flow-slide" style="position:relative"><div class="nq-tag">cartera ' + esc(reg.lbl) + ' B2B2C</div>' +
       '<div class="fl-head"><div class="fl-title" title="' + esc(t) + '" style="font-size:22px;line-height:1.25;max-width:1080px;white-space:normal">' + esc(t) + '</div>' +
