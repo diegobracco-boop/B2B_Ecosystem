@@ -1093,6 +1093,7 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
         <div class="mc-leg">
           <span><span class="leg-dot" style="background:#5626e9"></span>Actual</span>
           <span><span class="leg-dot" style="background:var(--bud-line)"></span>LY</span>
+          <span class="leg-lyw" style="display:none" title="LY del mismo día de la semana (364 días antes). La fila YoY de abajo compara contra esta línea."><span class="leg-dot" style="background:transparent;border:1.5px dashed #16a34a;border-radius:2px"></span>LY mismo día sem.</span>
           <span><span class="leg-dot" style="background:var(--text-3)"></span><span id="leg-b2bc-gb-comp">Budget</span></span>
         </div>
       </div>
@@ -1113,6 +1114,7 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
         <div class="mc-leg">
           <span><span class="leg-dot" style="background:#8e5ff3"></span>Actual</span>
           <span><span class="leg-dot" style="background:var(--bud-line)"></span>LY</span>
+          <span class="leg-lyw" style="display:none" title="LY del mismo día de la semana (364 días antes). La fila YoY de abajo compara contra esta línea."><span class="leg-dot" style="background:transparent;border:1.5px dashed #16a34a;border-radius:2px"></span>LY mismo día sem.</span>
           <span><span class="leg-dot" style="background:var(--text-3)"></span><span id="leg-b2bc-nr-comp">Budget</span></span>
         </div>
         <div class="tab-toggle" style="margin-left:auto;margin-top:4px">
@@ -1137,6 +1139,7 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
         <div class="mc-leg">
           <span><span class="leg-dot" style="background:var(--secondary)"></span>Actual</span>
           <span><span class="leg-dot" style="background:var(--bud-line)"></span>LY</span>
+          <span class="leg-lyw" style="display:none" title="LY del mismo día de la semana (364 días antes). La fila YoY de abajo compara contra esta línea."><span class="leg-dot" style="background:transparent;border:1.5px dashed #16a34a;border-radius:2px"></span>LY mismo día sem.</span>
           <span><span class="leg-dot" style="background:var(--text-3)"></span><span id="leg-b2bc-fvm-comp">Budget</span></span>
         </div>
         <div class="tab-toggle" style="margin-left:auto;margin-top:4px">
@@ -1400,6 +1403,7 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
         <div class="mc-leg">
           <span><span class="leg-dot" style="background:#5626e9"></span>Actual</span>
           <span><span class="leg-dot" style="background:var(--bud-line)"></span>LY</span>
+          <span class="leg-lyw" style="display:none" title="LY del mismo día de la semana (364 días antes). La fila YoY de abajo compara contra esta línea."><span class="leg-dot" style="background:transparent;border:1.5px dashed #16a34a;border-radius:2px"></span>LY mismo día sem.</span>
           <span><span class="leg-dot" style="background:var(--text-3)"></span><span id="leg-b2b-gb-comp">Budget</span></span>
         </div>
       </div>
@@ -1420,6 +1424,7 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
         <div class="mc-leg">
           <span><span class="leg-dot" style="background:#8e5ff3"></span>Actual</span>
           <span><span class="leg-dot" style="background:var(--bud-line)"></span>LY</span>
+          <span class="leg-lyw" style="display:none" title="LY del mismo día de la semana (364 días antes). La fila YoY de abajo compara contra esta línea."><span class="leg-dot" style="background:transparent;border:1.5px dashed #16a34a;border-radius:2px"></span>LY mismo día sem.</span>
           <span><span class="leg-dot" style="background:var(--text-3)"></span><span id="leg-b2b-nr-comp">Budget</span></span>
         </div>
         <div class="tab-toggle" style="margin-left:auto;margin-top:4px">
@@ -1444,6 +1449,7 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
         <div class="mc-leg">
           <span><span class="leg-dot" style="background:var(--secondary)"></span>Actual</span>
           <span><span class="leg-dot" style="background:var(--bud-line)"></span>LY</span>
+          <span class="leg-lyw" style="display:none" title="LY del mismo día de la semana (364 días antes). La fila YoY de abajo compara contra esta línea."><span class="leg-dot" style="background:transparent;border:1.5px dashed #16a34a;border-radius:2px"></span>LY mismo día sem.</span>
           <span><span class="leg-dot" style="background:var(--text-3)"></span><span id="leg-b2b-fvm-comp">Budget</span></span>
         </div>
         <div class="tab-toggle" style="margin-left:auto;margin-top:4px">
@@ -2402,6 +2408,22 @@ function aggRolling7_(dMap, lyMap, vDate, budMap) {
   });
   return Object.keys(wM).sort().slice(-10).map(function(w){return{date:w,v:Math.round(wM[w]*100)/100,ly:Math.round((lyW[w]||0)*100)/100,bud:Math.round((bW[w]||0)*100)/100};});
 }
+// LY "misma semana / mismo día de la semana" (2026-11-29, Diego): la fecha LY se corre 364 días (52 semanas
+// justas), así lunes cae en lunes. Lo usan Semanal y Last 7 Days (misma semana del año pasado, W48 vs W48) y la
+// línea punteada del Diario (sábado 28/11/26 vs sábado 29/11/25). Diario (línea llena), MTD y Mensual siguen
+// contra la misma fecha de calendario, por el corte de mes. Memo: actuals_ly trae muchas filas por fecha.
+var _ly364Memo_ = {};
+function ly364_(ds) {
+  var k = _ly364Memo_[ds]; if (k) return k;
+  var p = ds.split('-'), d = new Date(+p[0], +p[1]-1, +p[2]+364);
+  return (_ly364Memo_[ds] = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));
+}
+// lyw de cada punto diario (LY del mismo día de la semana). El payload trae LY hasta fin del mes LY (LY_TO de
+// daily_sync.py): el último día del mes cae en el 1° del mes siguiente LY, que no viene, y queda en null (sin YoY).
+function graftDailyLyW_(daily, lyWFull, lyY, mm) {
+  var lyME = lyY+'-'+mm+'-'+String(new Date(+lyY, +mm, 0).getDate()).padStart(2,'0'), max = ly364_(lyME);
+  daily.forEach(function(p){ p.lyw = p.date > max ? null : Math.round((lyWFull[p.date]||0)*100)/100; });
+}
 function aggMonthly_(dMap, lyMap, curYM, budMap) {
   var mM={},lyM={},bM={};
   budMap = budMap || {};
@@ -2464,13 +2486,13 @@ function compute_(raw, metric, vDate, gl_pai, gl_par, gl_pro, gl_at, gran, compS
   var _cSrc = compSrc || raw.budget || [];
   var budget=0; _cSrc.forEach(function(r){if(r.fecha<mStart||r.fecha>vDate)return;if(matchB(r))budget+=(r[BMF]||0);});
   var tf=(gran!=='daily')?yearStart:mStart, lyTF=(gran!=='daily')?lyYS:lyMS;
-  var dM={},dMY={},lyDM={},lyDMFull={},budDM={},budDMFull={};
+  var dM={},dMY={},lyDM={},lyDMFull={},lyW={},lyWFull={},budDM={},budDMFull={};
   raw.actuals.forEach(function(r){if(r.fecha<tf||r.fecha>vDate||!matchA(r))return;dM[r.fecha]=(dM[r.fecha]||0)+(r[MF]||0);dMY[r.fecha]=(dMY[r.fecha]||0)+_yv_(r,MF);});
-  raw.actuals_ly.forEach(function(r){if(r.fecha<lyTF||!matchA(r))return;var s=String(+r.fecha.substring(0,4)+1)+r.fecha.substring(4);lyDMFull[s]=(lyDMFull[s]||0)+(r[MF]||0);if(s>vDate)return;lyDM[s]=(lyDM[s]||0)+(r[MF]||0);});
+  raw.actuals_ly.forEach(function(r){if(r.fecha<lyTF||!matchA(r))return;var w=ly364_(r.fecha);lyWFull[w]=(lyWFull[w]||0)+(r[MF]||0);if(w<=vDate)lyW[w]=(lyW[w]||0)+(r[MF]||0);var s=String(+r.fecha.substring(0,4)+1)+r.fecha.substring(4);lyDMFull[s]=(lyDMFull[s]||0)+(r[MF]||0);if(s>vDate)return;lyDM[s]=(lyDM[s]||0)+(r[MF]||0);});
   _cSrc.forEach(function(r){if(r.fecha<tf||!matchB(r))return;budDMFull[r.fecha]=(budDMFull[r.fecha]||0)+(r[BMF]||0);if(r.fecha>vDate)return;budDM[r.fecha]=(budDM[r.fecha]||0)+(r[BMF]||0);});
   var daily;
-  if(gran==='weekly') daily=aggWeekly_(dM,lyDM,vDate,budDM);
-  else if(gran==='rolling7') daily=aggRolling7_(dM,lyDM,vDate,budDM);
+  if(gran==='weekly') daily=aggWeekly_(dM,lyW,vDate,budDM);
+  else if(gran==='rolling7') daily=aggRolling7_(dM,lyW,vDate,budDM);
   else if(gran==='monthly') daily=aggMonthly_(dM,lyDM,curYM,budDM);
   else {
     daily=Object.keys(dM).sort().map(function(d){return{date:d,v:Math.round(dM[d]*100)/100,ly:Math.round((lyDM[d]||0)*100)/100,bud:Math.round((budDM[d]||0)*100)/100};});
@@ -2479,6 +2501,7 @@ function compute_(raw, metric, vDate, gl_pai, gl_par, gl_pro, gl_at, gran, compS
     daily.sort(function(a,b){return a.date<b.date?-1:1;});
     var _mDays=new Date(+pp[0],+pp[1],0).getDate(),_mPfx=pp[0]+'-'+pp[1]+'-';
     for(var _d=+(pp[2])+1;_d<=_mDays;_d++){var _ds=_mPfx+(_d<10?'0':'')+_d;daily.push({date:_ds,v:null,ly:Math.round((lyDMFull[_ds]||0)*100)/100,bud:Math.round((budDMFull[_ds]||0)*100)/100,projected:true});}
+    graftDailyLyW_(daily, lyWFull, lyY, pp[1]);
   }
   _graftDailyY_(daily, dMY, gran, vDate, curYM);
   return {viewDate:vDate,curYM:curYM,d1:d1,lyD1:lyD1,mtd:mtd,lyMtd:lyMtd,budget:budget,daily:daily,d1Y:d1Y,mtdY:mtdY};
@@ -2696,13 +2719,13 @@ function computeB2B_(raw, metric, dateModel, vDate, gl_pai, gl_pro, gl_ch, gl_mk
   var lyD1=sum_(srcLY,lyVD,lyVD,matchA,MF),lyMtd=sum_(srcLY,lyMS,lyVD,matchA,MF);
   var budget=0; bud.forEach(function(r){if(r.fecha<mStart||r.fecha>vDate)return;if(!matchBud(r))return;budget+=(r[MF]||0);});
   var tf=(gran!=='daily')?yearStart:mStart, lyTF=(gran!=='daily')?lyYS:lyMS;
-  var dM={},dMY={},lyDM={},lyDMFull={},budDM={},budDMFull={};
+  var dM={},dMY={},lyDM={},lyDMFull={},lyW={},lyWFull={},budDM={},budDMFull={};
   src.forEach(function(r){if(r.fecha<tf||r.fecha>vDate||!matchA(r))return;dM[r.fecha]=(dM[r.fecha]||0)+(r[MF]||0);dMY[r.fecha]=(dMY[r.fecha]||0)+_yv_(r,MF);});
-  srcLY.forEach(function(r){if(r.fecha<lyTF||!matchA(r))return;var s=String(+r.fecha.substring(0,4)+1)+r.fecha.substring(4);lyDMFull[s]=(lyDMFull[s]||0)+(r[MF]||0);if(s>vDate)return;lyDM[s]=(lyDM[s]||0)+(r[MF]||0);});
+  srcLY.forEach(function(r){if(r.fecha<lyTF||!matchA(r))return;var w=ly364_(r.fecha);lyWFull[w]=(lyWFull[w]||0)+(r[MF]||0);if(w<=vDate)lyW[w]=(lyW[w]||0)+(r[MF]||0);var s=String(+r.fecha.substring(0,4)+1)+r.fecha.substring(4);lyDMFull[s]=(lyDMFull[s]||0)+(r[MF]||0);if(s>vDate)return;lyDM[s]=(lyDM[s]||0)+(r[MF]||0);});
   bud.forEach(function(r){if(r.fecha<tf||!matchBud(r))return;budDMFull[r.fecha]=(budDMFull[r.fecha]||0)+(r[MF]||0);if(r.fecha>vDate)return;budDM[r.fecha]=(budDM[r.fecha]||0)+(r[MF]||0);});
   var daily;
-  if(gran==='weekly') daily=aggWeekly_(dM,lyDM,vDate,budDM);
-  else if(gran==='rolling7') daily=aggRolling7_(dM,lyDM,vDate,budDM);
+  if(gran==='weekly') daily=aggWeekly_(dM,lyW,vDate,budDM);
+  else if(gran==='rolling7') daily=aggRolling7_(dM,lyW,vDate,budDM);
   else if(gran==='monthly') daily=aggMonthly_(dM,lyDM,curYM,budDM);
   else {
     daily=Object.keys(dM).sort().map(function(d){return{date:d,v:Math.round(dM[d]*100)/100,ly:Math.round((lyDM[d]||0)*100)/100,bud:Math.round((budDM[d]||0)*100)/100};});
@@ -2711,6 +2734,7 @@ function computeB2B_(raw, metric, dateModel, vDate, gl_pai, gl_pro, gl_ch, gl_mk
     daily.sort(function(a,b){return a.date<b.date?-1:1;});
     var _mDays=new Date(+pp[0],+pp[1],0).getDate(),_mPfx=pp[0]+'-'+pp[1]+'-';
     for(var _d=+(pp[2])+1;_d<=_mDays;_d++){var _ds=_mPfx+(_d<10?'0':'')+_d;daily.push({date:_ds,v:null,ly:Math.round((lyDMFull[_ds]||0)*100)/100,bud:Math.round((budDMFull[_ds]||0)*100)/100,projected:true});}
+    graftDailyLyW_(daily, lyWFull, lyY, pp[1]);
   }
   function brkPP(){
     var map={},mapY={},lyMap={},bMap={};
@@ -3169,6 +3193,8 @@ function toPctDaily_(metricDaily, gbDaily) {
       date: d.date,
       v:    gb.v   ? Math.round(d.v   / gb.v   * 10000) / 100 : null,
       ly:   gb.ly  ? Math.round(d.ly  / gb.ly  * 10000) / 100 : null,
+      lyw:  (d.lyw != null && gb.lyw) ? Math.round(d.lyw / gb.lyw * 10000) / 100 : (d.lyw === undefined ? undefined : null),
+      projected: d.projected,
       bud:  gb.bud ? Math.round(d.bud / gb.bud * 10000) / 100 : null
     };
   });
@@ -3366,6 +3392,9 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
   // null como los actuals, pero acá SÍ hay dato real — es el año pasado, no una
   // proyección) — a pedido de Diego, mismo tratamiento que ya tenía Goal.
   var lyVals  = daily.map(function(d){ return d.ly; });
+  // Diario: LY del mismo día de la semana (punteada, sin labels) + fila YoY contra ese día (ver ly364_)
+  var hasLyw  = gran === 'daily' && daily.some(function(d){ return d.lyw != null; });
+  var lywVals = hasLyw ? daily.map(function(d){ return d.lyw; }) : [];
   var budVals = daily.map(function(d){ return d.bud != null ? d.bud : 0; });
   var hasBud  = daily.some(function(d){ return (d.bud||0) > 0; });
   // Línea de referencia B2C (eje Y secundario). opts.b2c = [{date,v}] alineado por fecha.
@@ -3393,10 +3422,21 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
     var vy = d.vY != null ? d.vY : d.v;
     return (vy / d.ly - 1) * 100;
   });
+  // Diario: YoY de cada día vs el mismo día de la semana LY. Los días que faltan del mes no muestran nada.
+  if (hasLyw) yoyVals = daily.map(function(d){
+    if (d.projected || d.v == null) return undefined;
+    if (!d.lyw) return null;
+    if (isPct) return Math.round((d.v - d.lyw) * 10) / 10;
+    var vy = d.vY != null ? d.vY : d.v;
+    return (vy / d.lyw - 1) * 100;
+  });
+  var hasYoyRow = !!yoyVals;
+  var legLyw = document.getElementById(canvasId); legLyw = legLyw && legLyw.parentNode && legLyw.parentNode.querySelector('.leg-lyw');
+  if (legLyw) legLyw.style.display = hasLyw ? '' : 'none';
 
   // Fast path: update data in-place — no canvas teardown, no re-layout
   var existing = chartsMap[key];
-  if (existing && existing._isLight === tv.isLight && existing._isPct === isPct && existing._hasB2C === hasB2C && existing._isMonthly === isMonthly) {
+  if (existing && existing._isLight === tv.isLight && existing._isPct === isPct && existing._hasB2C === hasB2C && existing._isMonthly === isMonthly && existing._hasLyw === hasLyw) {
     var ds = existing.data.datasets;
     existing._flYoy = yoyVals;
     existing.data.labels  = labels;
@@ -3407,6 +3447,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
     ds[2].backgroundColor = budBg;
     ds[2].hidden          = !hasBud;
     if (hasB2C && ds[3]) ds[3].data = b2cVals;
+    ds.forEach(function(x){ if (x._lyw) x.data = lywVals; });
     existing.update('none');
     return existing;
   }
@@ -3424,6 +3465,11 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
       borderColor:'#f59e0b', backgroundColor:'transparent', borderWidth:1.5,
       borderDash:[5,3], pointRadius:0, tension:0.3, order:0, spanGaps:true });
   }
+  if (hasLyw) {
+    _datasets.push({ type:'line', label:'LY mismo día sem.', data:lywVals, _lyw:true,
+      borderColor:'#16a34a', backgroundColor:'transparent', borderWidth:1.2,
+      borderDash:[4,3], pointRadius:0, tension:0.3, order:1 });
+  }
   var _scales = {
     x: { grid: { display: false }, ticks: { color: tv.tickColor, font: { size: 9, family: 'Poppins' }, maxRotation: 0 }, border: { color: 'transparent' } },
     y: { grid: { color: tv.gridColor }, ticks: { color: tv.tickColor, font: { size: 9, family: 'Poppins' }, callback: function(v){ return fmtAxis_(v); } }, border: { color: 'transparent' } }
@@ -3436,7 +3482,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
     data: { labels: labels, datasets: _datasets },
     options: {
       responsive: true,
-      layout: { padding: { bottom: isMonthly ? 14 : 0 } },
+      layout: { padding: { bottom: isMonthly ? 14 : (hasLyw ? 24 : 0) } },
       plugins: {
         legend: { display: false },
         tooltip: { enabled: false }
@@ -3448,7 +3494,9 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
   chart._isPct        = isPct;
   chart._hasB2C       = hasB2C;
   chart._isMonthly    = isMonthly;
+  chart._hasLyw       = hasLyw;
   chart._flYoy        = yoyVals;
+  chart._flYoyStagger = hasLyw;   // diario: días impares una línea más abajo
   chart._flYoyPp      = isPct;
   chart._flYoyLbl     = tv.tickColor;
   chart._tvTickColor  = tv.tickColor;
@@ -6651,6 +6699,7 @@ var _flYoyPlugin_={id:'flYoy', afterDraw:function(chart){
   // _flYoyStagger (gráficos diarios): días impares una línea más abajo, para que la letra pueda ser más grande sin pisarse
   var stg=!!chart._flYoyStagger, lh=(chart._flYoyFs||9)+2;
   yoy.forEach(function(p,i){
+    if (p === undefined) return;   // diario: días del mes que todavía no pasaron
     var r = p==null ? null : (pp ? Math.round(p*10)/10 : Math.round(p));   // color según el valor redondeado: -0,4% sale "0%" verde, no rojo
     ctx.fillStyle = r==null ? '#9a9ab0' : r>=0 ? '#15803d' : '#dc2626';
     ctx.fillText(r==null ? '—' : (r>=0?'+':'')+(pp ? r.toFixed(1)+'pp' : r+'%'), x.getPixelForValue(i), y0+(stg&&i%2?lh:0));
