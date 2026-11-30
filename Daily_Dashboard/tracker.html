@@ -755,23 +755,12 @@
      bajo el título; las filas se reparten en partes iguales y cada card estira
      su contenido (header arriba, tira mensual abajo). globalesWrap tiene display
      inline por JS → !important. Fuentes un poco más grandes para el tamaño mayor. */
-  body.slides-mode #globalesContent.visible {
-    display: flex; flex-direction: column; height: 100%; box-sizing: border-box;
-  }
-  body.slides-mode #globalesWrap {
-    display: flex !important; flex-direction: column; justify-content: center;
-    flex: 1 1 auto; min-height: 0;
-  }
-  /* #globalesCards ocupa ~70% del alto del slide (72% del wrap ≈ 70% del slide),
-     centrado por el wrap; el grid estira las cards para llenar ese bloque. */
-  body.slides-mode #globalesContent #globalesCards {
-    flex: 0 1 auto; height: 76%; min-height: 0; display: flex; flex-direction: column;
-  }
-  /* Vista Tabla: como Status KRs H2 — flujo normal (sin el alto fijo de las cards) y el zoom lo fija
-     _fitKrSlide(); la tabla principal más compacta para dejarle lugar al recuadro por país. */
-  body.slides-mode #globalesContent.glob-table-view.visible { display: block; height: auto; }
-  body.slides-mode #globalesContent.glob-table-view #globalesWrap { display: block !important; }
-  body.slides-mode #globalesContent.glob-table-view #globalesCards { display: block; height: auto; }
+  /* Cards y Tabla: flujo normal y el zoom lo fija _fitKrSlide() (el mayor con el que todo entra en el alto del slide;
+     el alto que sobra se lo da a la grilla). Antes las cards iban en un bloque de alto fijo (76% del slide) sin zoom:
+     con el cartel de objetivo y el cumplimiento total arriba, la segunda fila de cards quedaba cortada (2026-11-30). */
+  body.slides-mode #globalesContent.visible { display: block; height: auto; }
+  body.slides-mode #globalesWrap { display: block !important; }
+  body.slides-mode #globalesContent #globalesCards { display: block; height: auto; }
   /* En la captura (export de Slides, Weekly B2B-MAY, Flow semanal) el navegador redondea distinto con el zoom de
      _fitKrSlide: la tabla quedaba 1px más grande que su .table-block (overflow-x:auto) → salían barras de scroll y la
      fila OVERALL cortada, y el cartel "Datos: desde → hasta" partido en dos renglones. En la slide nunca hay scroll. */
@@ -788,8 +777,6 @@
     grid-auto-rows: 1fr;
     gap: 16px;
     margin: 14px 0 0;
-    flex: 1 1 auto;
-    min-height: 0;
   }
   body.slides-mode #globalesContent .glob-card {
     display: flex; flex-direction: column; justify-content: space-between;
@@ -4067,7 +4054,7 @@ function fitKrDetailGrid_(grid) {
 
 function _resetKrSlideFit(container) {
   container.style.zoom = '';
-  var grid = container.querySelector('.kr-detail-grid');
+  var grid = container.querySelector('.kr-detail-grid, .glob-grid');
   if (grid) grid.style.height = '';
 }
 
@@ -4078,9 +4065,13 @@ function _resetKrSlideFit(container) {
 //     el alto entre las filas, ver CSS de slides).
 // Con `zoom` la export igual sale bien porque esas slides se capturan con foreignObjectRendering
 // (ver _captureAllSlides).
+// KR Global B2B API en vista Cards: no hay grilla de detalle; se usa la grilla de cards (.glob-grid, 3 columnas, varias
+// filas a propósito → sin el chequeo de "una sola fila") y el alto que sobra estira las cards.
 function _fitKrSlide(container) {
   var slideEl = document.getElementById('slideContent');
   var grid = container.querySelector('.kr-detail-grid');
+  var cards = !grid && container.querySelector('#globalesCards .glob-grid');
+  if (cards) grid = cards;
   _resetKrSlideFit(container);
   if (!_isSlidesMode || !container.offsetHeight || !grid) return;   // pudo salir de slides en este frame
   var maxBottom = function() { return slideEl.getBoundingClientRect().bottom - 6; };
@@ -4089,10 +4080,10 @@ function _fitKrSlide(container) {
     if (container.getBoundingClientRect().bottom > maxBottom()) return false;
     if (grid.scrollWidth > grid.clientWidth + 1) return false;        // algún recuadro se sale por la derecha
     var boxes = grid.children;
-    for (var i = 0; i < boxes.length; i++) {
+    for (var i = 0; !cards && i < boxes.length; i++) {
       if (boxes[i].offsetTop !== boxes[0].offsetTop) return false;   // se partió en dos filas
     }
-    var inner = grid.querySelectorAll('.kr-detail-box');
+    var inner = grid.querySelectorAll(cards ? '.glob-card' : '.kr-detail-box');
     for (var j = 0; j < inner.length; j++) {
       if (inner[j].scrollWidth > inner[j].clientWidth + 1) return false;
     }
@@ -4672,7 +4663,8 @@ function renderGlobales() {
   wrap.style.display = 'block';
   var gContent = document.getElementById('globalesContent');
   if (isTableView && document.getElementById('globalesDetailGrid')) fitKrDetailGrid_(document.getElementById('globalesDetailGrid'));
-  else _resetKrSlideFit(gContent);   // Cards: sin zoom (su layout de slide es otro)
+  else if (!isTableView) fitKrDetailGrid_(gContent.querySelector('.glob-grid'));   // Cards: mismo zoom (ver _fitKrSlide)
+  else _resetKrSlideFit(gContent);
 }
 
 // Vista Tabla del KR Global B2B API para un mes: KR · Peso · Actual · Target · Cumpl. y OVERALL, igual que
@@ -5377,7 +5369,7 @@ window.addEventListener('resize', function() {
     });
     ['agenciasContent', 'agenciasH2Content', 'globalesContent'].forEach(function(id) {
       var el = document.getElementById(id);
-      if (el.classList.contains('visible') && (id !== 'globalesContent' || el.classList.contains('glob-table-view'))) _fitKrSlide(el);
+      if (el.classList.contains('visible')) _fitKrSlide(el);
     });
     if (document.getElementById('mainContent').classList.contains('visible')) _fitBarsPivot();
   });
@@ -5606,7 +5598,7 @@ async function _captureAllSlides(onProgress, opts) {
           // pestaña en segundo plano: el Flow semanal arma estas capturas en un iframe oculto durante un par de minutos y,
           // si en ese rato se cambiaba de pestaña, la slide salía sin ajustar (recuadros cortados a la derecha y abajo,
           // slide 26 del Semanal, 2026-11-19). Se ajusta acá, sincrónico, justo antes de capturar.
-          var _krBox = document.querySelector('#agenciasContent.visible, #agenciasH2Content.visible, #globalesContent.visible.glob-table-view');
+          var _krBox = document.querySelector('#agenciasContent.visible, #agenciasH2Content.visible, #globalesContent.visible');
           if (_krBox) _fitKrSlide(_krBox);
           var rect = el.getBoundingClientRect();
           try {
