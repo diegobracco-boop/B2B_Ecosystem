@@ -11,6 +11,7 @@ const { createPnlFuente } = require('../server/pnl-fuente');
 
 const BASE = '/b2b-ecosystem';
 const TOKEN = 'token-de-prueba';
+const TOKEN_LECTURA = 'token-solo-lectura';
 const DATA = { slug: 'data', dir: 'Data_Module', title: 'Data', desc: 'x', ownia: true, gasUrl: '' };
 const SIN_AJ = { cols: [], rows: [] };
 
@@ -38,12 +39,13 @@ let app;
 let storeDir;
 const apps = [];
 
-async function levantar(conso) {
+async function levantar(conso, extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownia-canon-'));
   const a = createApp({
     GAS_ROOT: path.join(__dirname, 'fixtures'), BASE_PATH: BASE, modules: [DATA], secrets: {}, FILE_STORE_DIR: dir, INGEST_TOKEN: TOKEN,
     FILE_STORE_POLL_MS: 0, manifest: { modules: { data: { files: {}, folders: {} } } }, consolidador: null,
     pnlFuente: createPnlFuente({ secrets: {} }, { consolidador: conso, ajustes: SIN_AJ }),
+    CANON_READ_TOKEN: TOKEN_LECTURA, ...extra,
   });
   await a.startData();
   const s = await new Promise((resolve) => { const x = http.createServer(a.handler).listen(0, '127.0.0.1', () => resolve(x)); });
@@ -109,4 +111,20 @@ test('canon: si el consolidador no armó las series del Hub → 503 con el motiv
   const r = await request(srv, 'GET', `${BASE}/ingest/canon/bl`, auth);
   assert.equal(r.status, 503);
   assert.match(json(r).error, /cubo_hub roto/);
+});
+
+test('canon: el token de solo lectura (CANON_READ_TOKEN) lee las series, pero no sirve para el almacén (/ingest/files)', async () => {
+  const lectura = { Authorization: `Bearer ${TOKEN_LECTURA}` };
+  const r = await request(server, 'GET', `${BASE}/ingest/canon/bl`, lectura);
+  assert.equal(r.status, 200);
+  assert.deepEqual(json(r), json(await request(server, 'GET', `${BASE}/ingest/canon/bl`, auth)));   // mismo número que con INGEST_TOKEN
+  assert.equal((await request(server, 'GET', `${BASE}/ingest/files`, lectura)).status, 401);
+  assert.equal((await request(server, 'PUT', `${BASE}/ingest/files/abc`, { ...lectura, 'X-File-Name': 'x.json' })).status, 401);
+});
+
+test('canon: solo con CANON_READ_TOKEN (sin INGEST_TOKEN) la ruta existe y valida ese token', async () => {
+  const srv = await levantar(falsoConso(), { INGEST_TOKEN: '' });
+  assert.equal((await request(srv, 'GET', `${BASE}/ingest/canon/bl`, { Authorization: `Bearer ${TOKEN_LECTURA}` })).status, 200);
+  assert.equal((await request(srv, 'GET', `${BASE}/ingest/canon/bl`, { Authorization: 'Bearer ' })).status, 401);
+  assert.equal((await request(srv, 'GET', `${BASE}/ingest/canon/bl`, auth)).status, 401);
 });

@@ -120,6 +120,8 @@ pipelines (sin cambios) ──▶ Drive ──▶ mirror/ownia_mirror.py ──P
   medir su carga en frío (`npm run dev` + los tiempos `ms` del log) — ver el caso del Hub en "Estado".
 - `/ingest/files` (GET lista, PUT sube) se protege con `Authorization: Bearer <INGEST_TOKEN>`. Sin
   `INGEST_TOKEN` configurado la ruta no existe (404).
+- `/ingest/canon/<serie>` acepta además `CANON_READ_TOKEN` (2026-11-30, antonella.difranco): token de **solo lectura** para otros
+  proyectos que necesitan el mismo número contable que el P&L Accounting. Con ese token `/ingest/files` da 401. Ver "Consolidador del P&L".
 
 **Buscador de la portada "¿Qué querés ver?" (2026-10-30, Tiago):** debajo del título; la persona escribe o dicta
 ("cierre contable b2b", "daily b2b2c", "flow semanal", un partner) y la lleva al tablero y a la vista. Determinista, sin
@@ -266,6 +268,7 @@ del ALB no es alcanzable desde la red de usuarios. Por eso `TRUSTED_IDENTITY_HEA
 | `EFFECTIVE_USER_EMAIL` | lo que devuelve `Session.getEffectiveUser()` (en GAS: quien deployó) |
 | `GAS_PROPERTIES` | `{ "<slug>": { "CLAVE": "valor" } }` → Propiedades del script de cada módulo |
 | `CONSOLIDADOR_DB_NAME` | nombre de la base del consolidador del P&L (`consolidador_db`); ver "Consolidador del P&L". Sin esto `/consolidador/*` da 503 |
+| `CANON_READ_TOKEN` | token de solo lectura de `/ingest/canon/<serie>` para otros proyectos (no sirve para `/ingest/files`). Opcional; sin él, la ruta solo acepta `INGEST_TOKEN` |
 | `PNL_ULTIMO_CERRADO` | último mes con actuals cerrados (AAAA-MM-01, default `2026-10-01`) para el P&L desde el consolidador: **moverlo en cada cierre** |
 
 `BASE_PATH` y `PORT` los inyecta Ownia. Nada de credenciales en el código. Ownia también inyecta, por la base Aurora de la
@@ -334,6 +337,10 @@ ya usa solo AS REPORTED apenas la columna exista y `/consolidador/estado` avisa 
   `okr_sync.fetch_pnl_from_drive`. Los scripts de PC necesitan `credenciales/.env.ownia` (OWNIA_URL, OWNIA_INGEST_TOKEN), como ya pide la doble escritura. Tests: `mirror/test_pnl_conso.py` (lo lanza `npm test`).
   **Ojo:** el pipeline viejo (`Inputs_Planning_PnL`: json_builder, baseline_builder) sigue generando los JSON en Drive pero ya nadie los lee; sus hooks (`organic_builder.refresh`, `okr_builder.refresh_after_upload`)
   leen del consolidador, no de lo que acaba de subir. OKR y flow_oc se refrescan con cada `daily_sync` ("Actualizar reales"); conso al publicar NO dispara nada.
+- **Otros proyectos (fuera de este repo) leen el P&L contable** con `GET <base>/ingest/canon/<serie>` y `Authorization: Bearer <CANON_READ_TOKEN>` (2026-11-30):
+  así ven siempre el mismo número que el P&L Accounting (mismas reglas: AS REPORTED, ajustes, `PNL_ULTIMO_CERRADO`). Para "cierre si el mes cerró, si no
+  run rate" es `bl`; solo cerrados, `ac`; run rate, `rr`. Ej. NR de B2B HTML: filas con `LoB` = `b2b`, `Canal` = `min`, `P&L N3` = `net revenue`, sumar
+  `Monto USD` por `Fecha` (primer día del mes calendario). Nunca darles `INGEST_TOKEN`: ese además escribe el almacén.
 - Endpoints de control (equipo B2B): `/consolidador/estado` (versión, filas por escenario, sinMapear, advertencia, memoria),
   `/consolidador/comparar` (tabla contra Drive por escenario), `/consolidador/control` (¿se mezclan versiones?), `/consolidador/drive`.
 

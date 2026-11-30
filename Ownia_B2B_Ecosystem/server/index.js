@@ -9,6 +9,7 @@
 //   GET  <base>/_gas/nav.js          navegación de Ownia en las landings (Home, sin portada propia)
 //   GET  <base>/ingest/files         metadata de los archivos espejados (Bearer INGEST_TOKEN)
 //   PUT  <base>/ingest/files/<id>    sube/reemplaza un archivo espejado de Drive (ídem)
+//   GET  <base>/ingest/canon/<serie> P&L contable del consolidador (Bearer INGEST_TOKEN o CANON_READ_TOKEN, solo lectura)
 //   GET  <base>/notes/<modulo>/<scope>  notas editables de una landing (solo Ownia, ver notes-store.js)
 //   POST <base>/notes/<modulo>/<scope>  guarda una nota: { field, text }
 //   GET  <base>/resumen-semanal      resumen de la última semana (botón de la portada, mismos permisos que el Daily)
@@ -289,12 +290,14 @@ function createApp(opts = {}) {
   }
 
   // Comparación en tiempo constante (sobre hashes, así el largo tampoco se filtra).
-  function tokenOk(req) {
-    if (!cfg.INGEST_TOKEN) return false;
+  // `tokens`: los aceptados en esa ruta. Por defecto solo INGEST_TOKEN (lee y escribe el almacén); /ingest/canon acepta
+  // además CANON_READ_TOKEN (solo lectura del P&L contable, para otros proyectos: con ese token no se puede escribir nada).
+  function tokenOk(req, tokens = [cfg.INGEST_TOKEN]) {
     const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || ''));
     if (!m) return false;
     const h = (s) => crypto.createHash('sha256').update(String(s)).digest();
-    return crypto.timingSafeEqual(h(m[1].trim()), h(cfg.INGEST_TOKEN));
+    const dado = h(m[1].trim());
+    return tokens.filter(Boolean).reduce((ok, t) => crypto.timingSafeEqual(dado, h(t)) || ok, false);
   }
 
   // Ruta del espejo de Drive. Metadata en headers: X-File-Name, X-Folder-Id (opcional),
@@ -349,11 +352,13 @@ function createApp(opts = {}) {
 
   // Series canónicas para los scripts Python (okr_builder, organic_builder, fca_builder, flow_oc, okr_sync): lo que antes bajaban de Drive por
   // ID, ahora sale del consolidador (pnl-fuente.js), en el mismo formato. GET /ingest/canon/<ac|bl|bg|rr|fc|fbtb|lrr|ly>, con el mismo token que
-  // /ingest/files. Si no hay datos responde 503 con el motivo: los scripts NO caen a Drive en silencio.
+  // /ingest/files o con CANON_READ_TOKEN (solo lectura: para otros proyectos que necesitan el mismo número contable que el P&L Accounting).
+  // Si no hay datos responde 503 con el motivo: los scripts NO caen a Drive en silencio.
   const CANON_KEYS = ['ac', 'bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'ly'];
   async function handleCanon(req, res, route) {
-    if (!cfg.INGEST_TOKEN || !pnlFuente || !pnlFuente.serie) return sendJson(res, 404, { error: 'No encontrado' });
-    if (!tokenOk(req)) return sendJson(res, 401, { error: 'Token inválido', name: 'NoAutorizado' });
+    const tokensCanon = [cfg.INGEST_TOKEN, cfg.CANON_READ_TOKEN].filter(Boolean);
+    if (!tokensCanon.length || !pnlFuente || !pnlFuente.serie) return sendJson(res, 404, { error: 'No encontrado' });
+    if (!tokenOk(req, tokensCanon)) return sendJson(res, 401, { error: 'Token inválido', name: 'NoAutorizado' });
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
     const key = route.slice('/ingest/canon/'.length);
     if (!CANON_KEYS.includes(key)) return sendJson(res, 400, { error: `Serie inválida: ${CANON_KEYS.join(', ')}` });

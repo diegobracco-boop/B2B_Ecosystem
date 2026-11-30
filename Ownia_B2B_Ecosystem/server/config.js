@@ -54,4 +54,6 @@ module.exports = {
   FILE_STORE_POLL_MS: Number(process.env.FILE_STORE_POLL_MS) || 60000,
   // Token de la ruta /ingest (el script espejo lo manda como Bearer). Sin token, /ingest no existe.
   INGEST_TOKEN: secrets.INGEST_TOKEN || process.env.INGEST_TOKEN || '',
+  // Token de SOLO LECTURA de /ingest/canon/<serie> (P&L contable del consolidador) para otros proyectos. No sirve para /ingest/files.
+  CANON_READ_TOKEN: secrets.CANON_READ_TOKEN || process.env.CANON_READ_TOKEN || '',
 };
