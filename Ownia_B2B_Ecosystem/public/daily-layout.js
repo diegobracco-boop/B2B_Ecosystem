@@ -153,6 +153,9 @@
   // ── B2B2C por partner (2026-11-03, Diego): map[fecha][pais][partner] = [gb, nr, fvm] ──
   // Mismas fuentes que buildSeries('b2b2c'); el LY de nov–dic que el Daily no publica viene en ly_ext.b2b2c_partner
   // (industry_events_sync.py), con los nombres unificados como el Daily (PARTNER_ALIAS_).
+  // Partners que no existían el año pasado: su LY va en 0 aunque la fuente traiga filas sueltas antes del lanzamiento
+  // (2026-11-30: TurismoCity arrancó en 2026 pero tiene 4 filas de nov–dic 2025 que le daban YoY en los eventos).
+  var PARTNER_SINCE = { turismocity: '2026-01-01' };   // clave: nombre en minúsculas y sin espacios
   var partnerCache = null;
   function buildPartners() {
     var key = (window._exCoiBr ? 1 : 0) + '|' + orgKey() + '|' + (ev ? ev.meta.generated_at : '');
@@ -163,6 +166,7 @@
       if (r.pais === 'RG' && !window._exCoiBr) return;
       var p = OTHER[r.pais] || r.pais, pt = String(r.partner || '').trim() || 'Sin asignar', m = cy ? orgF('actuals', r.pais, f) : 1, md = cy ? orgFD(r.pais, f) : 1;
       pt = alias[pt] || pt;
+      if (f < (PARTNER_SINCE[pt.toLowerCase().replace(/\s+/g, '')] || '')) return;
       var day = map[f] || (map[f] = {}), dp = day[p] || (day[p] = {}), v = dp[pt] || (dp[pt] = [0, 0, 0, 0, 0, 0]);
       var g = +r.gross_bookings || 0, n = +(r.net_revenues != null ? r.net_revenues : r.net_revenue) || 0, fv = +r.fvm || 0;
       v[0] += g * m; v[1] += n * m; v[2] += fv * m;
