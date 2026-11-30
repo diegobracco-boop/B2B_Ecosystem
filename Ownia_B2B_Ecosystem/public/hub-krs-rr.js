@@ -1,15 +1,15 @@
-/* Hub (P&L Dashboard) en Ownia — "KRs HTML · RR" desde el OKR Status (2026-11-27; ese mismo día era una sub-vista del P&L
- * Accounting y se mudó acá). Lo inyecta server/index.js en el Hub (`layout` en server/modules.js). El HTML de Apps Script no se toca.
+/* Hub (P&L Dashboard) en Ownia — "KRs HTML" desde el OKR Status (2026-11-27; ese mismo día era una sub-vista del P&L
+ * Accounting y se mudó acá). Desde 2026-11-30 es CONTABLE: los mismos números que la tabla del OKR Status en modo HTML. Lo inyecta server/index.js en el Hub (`layout` en server/modules.js). El HTML de Apps Script no se toca.
  *
  * Botón "Ver detalle" en la cabecera del OKR Status (#okr-col, salvo con B2B2C) → ventana con formato slide (16:9) con los KRs H2
- * del canal HTML del Daily B2B Tracker medidos con el Run Rate vigente del mes completo vs el Budget del mes: selector de mes,
- * Organic YES/NO, tabla resumen (KR | Peso | RR mes | Budget mes | Cumpl. + OVERALL) y los recuadros por país.
- * Backend: getKRsHtmlRR(ym, organic) en Dashboard_B2B_WLs/Codigo_krs_rr.js (cálculo puro computeKRsHtmlRR_, test_krsHtmlRR.js).
+ * del canal HTML contables (NR y Operating Contribution de la base contable: real cerrado + Run Rate de conso; New Product Growth
+ * de OKR_H2_FY27; Accelerate Recurrence gestional) vs el Budget del mes: selector de mes (H2), Organic YES/NO, tabla resumen
+ * (KR | Peso | Real o RR mes | Budget mes | Cumpl. + OVERALL) y los recuadros por país.
+ * Backend: getKRsHtmlRR(ym, organic) en Dashboard_B2B_WLs/Codigo_krs_rr.js (cálculo puro computeKRsHtmlCont_, test_krsHtmlRR.js).
  * La lámina se arma a 1400 px de ancho y se escala (transform) para entrar entera en la ventana: nunca scroll lateral.
  * Cierra con ✕, Esc o clic en el fondo.
  *
- * ⚠ SYNC con Daily_Dashboard/tracker.html (renderStatusKRsH2 / renderStatusKRsH2DetailBoxes_ / recurDetailBox_): umbrales de
- * color (krBajo80_/krBajo100_), formatos y columnas.
+ * Formato (umbrales de color krBajo80_/krBajo100_, columnas de los recuadros) copiado del Status KRs H2 del Tracker.
  */
 (function () {
   'use strict';
@@ -116,15 +116,16 @@
   function slideHtml(r){
     var org = r.organic || {}, meta = r.meta || {};
     var m = [];
-    m.push('RR del mes completo (b2b_runrate_ri) vs Budget del mes (' + _krrEsc_(meta.budgetSource) + ')');
-    if(meta.generated_at) m.push('Datos del Daily: ' + _krrEsc_(String(meta.generated_at).replace('T', ' ').substring(0, 16)));
-    if(org.error) m.push('<span class="warn">' + _krrEsc_(org.error) + ' · RR nominal</span>');
-    else if(org.on) m.push('Organic: RR × TC Actuals / TC Budget · YoY a TC Actuals LY' + (org.missing && org.missing.length ? ' · sin TC: ' + _krrEsc_(org.missing.slice(0, 4).join(', ')) + (org.missing.length > 4 ? ' …' : '') : ''));
-    else m.push('Organic: NO (RR en USD tal cual)');
-    if(!r.lyAvailable) m.push('<span class="warn">YoY en —: el JSON del Daily no trae los reales de ' + _krrYmLbl_(r.lyYm) + ' completos (LY hasta ' + _krrEsc_(meta.ly_to || 's/d') + ')</span>');
+    var actLbl = r.estado === 'real' ? 'Real' : 'Run Rate';
+    m.push('Contable (' + _krrEsc_(meta.fuente || 's/d') + '): real cerrado hasta ' + _krrYmLbl_(meta.lastActuals) + ' + Run Rate de conso · ' + _krrYmLbl_(r.ym) + ' = ' + actLbl + ' vs Budget del mes');
+    m.push('NR y Operating Contribution: los de la tabla del OKR Status en HTML · New Product Growth: OKR_H2_FY27' + (meta.okrGenerado ? ' (' + _krrEsc_(meta.okrGenerado) + ')' : ''));
+    if(org.error) m.push('<span class="warn">' + _krrEsc_(org.error) + ' · nominal</span>');
+    else if(org.on) m.push('Organic: ' + actLbl + ' × TC Actuals / TC Budget · YoY a TC Actuals LY' + (org.missing && org.missing.length ? ' · sin TC: ' + _krrEsc_(org.missing.slice(0, 4).join(', ')) + (org.missing.length > 4 ? ' …' : '') : ''));
+    else m.push('Organic: NO (USD tal cual)');
+    if(!r.lyAvailable) m.push('<span class="warn">YoY en —: la base contable no trae ' + _krrYmLbl_(r.lyYm) + '</span>');
     (r.warnings || []).forEach(function(w){ m.push('<span class="warn">&#9888; ' + _krrEsc_(w) + '</span>'); });
 
-    // Tabla principal: KR | Peso | RR mes | Budget mes | Cumpl. (realScore_) + OVERALL (okrScore_)
+    // Tabla principal: KR | Peso | Real o RR mes | Budget mes | Cumpl. (realScore_) + OVERALL (okrScore_)
     var rows = (r.krs || []).map(function(k){
       var has = k.rr !== 0 || k.bud !== 0;
       return '<tr><td>' + _krrEsc_(k.name) + '</td><td class="krr-peso">' + Math.round(k.peso * 100) + '%</td>' +
@@ -150,9 +151,9 @@
     }
     var ov = r.overall || {};
     rows.push('<tr class="krr-overall"><td>OVERALL' + (ov.exclRecur ? ' <span class="krr-note" style="font-weight:400">(excl. Recurrence)</span>' : '') + '</td>' +
-      '<td class="krr-peso" title="Ponderado sobre los KRs del canal HTML (el Tracker pondera también API FVM 20%): se normaliza sobre lo que suman sus pesos">' + Math.round((ov.pesoSum || 0) * 100) + '%</td>' +
+      '<td class="krr-peso" title="Ponderado sobre los KRs del canal HTML con dato (como la tabla del OKR Status): se normaliza sobre lo que suman sus pesos">' + Math.round((ov.pesoSum || 0) * 100) + '%</td>' +
       '<td>—</td><td>—</td>' + _krrCumplTd_(ov.value, _krrPct_(ov.value), false) + '</tr>');
-    var sum = '<div class="krr-card krr-sum"><table class="krr-table"><thead><tr><th>KR</th><th>Peso</th><th>RR mes</th><th>Budget mes</th><th>Cumpl.</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+    var sum = '<div class="krr-card krr-sum"><table class="krr-table"><thead><tr><th>KR</th><th>Peso</th><th>' + actLbl + ' mes</th><th>Budget mes</th><th>Cumpl.</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
     var read = '<div class="krr-read"><div class="krr-ov-big"><span class="lbl">Overall HTML</span>' + _krrChip_(ov.value, '<strong>' + _krrPct_(ov.value) + '</strong>') + '</div>' +
       '<p>' + m.map(function(x){ return x; }).join('<br>') + '</p></div>';
 
@@ -167,14 +168,14 @@
       }
       function cells(x, bold){
         var w = function(t){ return bold ? '<strong>' + t + '</strong>' : t; };
-        return _krrCumplTd_(x.c, _krrPct_(x.c), bold, 'RR ' + _krrFmt_(x.rr, b.unit) + ' · Budget ' + _krrFmt_(x.bud, b.unit)) +
+        return _krrCumplTd_(x.c, _krrPct_(x.c), bold, actLbl + ' ' + _krrFmt_(x.rr, b.unit) + ' · Budget ' + _krrFmt_(x.bud, b.unit)) +
           '<td class="' + _krrYoyCls_(x.yoy) + '">' + w(_krrYoy_(x.yoy)) + '</td>' +
           '<td class="krr-yb ' + _krrYoyCls_(x.yb) + '">' + w(_krrYoy_(x.yb)) + '</td>';
       }
       var tr = '<tr class="krr-tot"><td>TOTAL</td>' + pesoTd(b.total.peso, true) + cells(b.total, true) + '</tr>' +
         b.rows.map(function(x){ return '<tr><td title="' + _krrEsc_(x.name) + '">' + _krrEsc_(x.name) + '</td>' + pesoTd(x.peso) + cells(x) + '</tr>'; }).join('');
       return '<div class="krr-box"><div class="krr-box-hd"><span class="krr-badge" title="' + _krrEsc_(b.title) + '">' + _krrEsc_(b.title) + '</span></div>' +
-        '<table class="krr-table"><thead><tr><th>País</th><th title="Participación del país en el RR del canal">Peso</th><th>Cumpl.</th><th>YoY</th><th title="' + YB + '">YoY<br>Bud.</th></tr></thead>' +
+        '<table class="krr-table"><thead><tr><th>País</th><th title="Participación del país en el total del canal">Peso</th><th>Cumpl.</th><th>YoY</th><th title="' + YB + '">YoY<br>Bud.</th></tr></thead>' +
         '<tbody>' + tr + '</tbody></table></div>';
     });
     // Accelerate Recurrence: País | Rolling L4W | % Cumpl. | Target (recurDetailBox_)
@@ -196,12 +197,12 @@
     boxes.push(rb);
     var fy = W.FY_TAG ? ' ' + W.FY_TAG : '';
     return '<div class="krr-slide" id="krr-slide">' +
-      '<div class="s-kicker">OKR H2' + fy + ' · B2B · Canal HTML (MIN) · Run Rate vs Budget</div>' +
+      '<div class="s-kicker">OKR H2' + fy + ' · B2B · Canal HTML (MIN) · Contable · ' + actLbl + ' vs Budget</div>' +
       '<div class="s-title">KRs HTML · ' + _krrYmLbl_(r.ym) + '</div>' +
       '<div class="krr-row1">' + sum + read + '</div>' +
       '<div class="krr-grid">' + boxes.join('') + '</div>' +
-      '<div class="s-foot">Los KRs H2 del canal HTML (Agencias afiliadas · B2B-MIN) del Daily B2B Tracker, medidos con el Run Rate vigente del mes completo (Recognition Date) en vez de los reales. ' +
-      'Mismas definiciones y países que la vista HTML de "Status KRs H2"; Accelerate Recurrence es el mismo número que muestra el Tracker. Cumpl.: rojo &lt; 80%, amarillo &lt; 100%, verde ≥ 100%.</div>' +
+      '<div class="s-foot">KRs H2 del canal HTML (B2B-MIN), contables: Net Revenue y Operating Contribution (NR + Cost of Revenue + S&amp;M) de la base contable del P&amp;L Dashboard, el mismo número que la tabla del OKR Status en HTML; ' +
+      'New Product Growth estimado de OKR_H2_FY27; Accelerate Recurrence es gestional (el mismo número que el Tracker). Brasil incluye RG (ajuste COI). Cumpl.: rojo &lt; 80%, amarillo &lt; 100%, verde ≥ 100%.</div>' +
       '</div>';
   }
 
@@ -213,21 +214,21 @@
       return '<option value="' + m + '"' + (m === ym ? ' selected' : '') + '>' + _krrYmLbl_(m) + (r && m === r.currentYm ? ' (en curso)' : '') + '</option>';
     }).join('');
     var on = st.organic;
-    return '<div class="krr-top"><h3>KRs HTML · Run Rate vs Budget<small>' + (ym ? _krrYmLbl_(ym) + (r && ym === r.currentYm ? ' · mes en curso' : '') : 'Cargando…') + ' · Status KRs H2 del Daily B2B Tracker</small></h3>' +
+    return '<div class="krr-top"><h3>KRs HTML · Contable vs Budget<small>' + (ym ? _krrYmLbl_(ym) + (r && ym === r.currentYm ? ' · mes en curso' : '') + (r && r.ym === ym ? (r.estado === 'real' ? ' · real cerrado' : ' · Run Rate de conso') : '') : 'Cargando…') + ' · OKR Status H2 (contable)</small></h3>' +
       (opts ? '<label for="krr-month">Mes</label><select id="krr-month">' + opts + '</select>' : '') +
-      '<label>Organic</label><div class="krr-sw"><button type="button" data-org="1" class="' + (on ? 'active' : '') + '" title="RR × TC Actuals / TC Budget del mes (como los reales en el Tracker); YoY a TC Actuals LY">YES</button>' +
-      '<button type="button" data-org="0" class="' + (on ? '' : 'active') + '" title="RR en USD tal cual">NO</button></div>' +
+      '<label>Organic</label><div class="krr-sw"><button type="button" data-org="1" class="' + (on ? 'active' : '') + '" title="Real / Run Rate × TC Actuals / TC Budget del mes (como el P&amp;L Dashboard con Goal Budget); YoY a TC Actuals LY">YES</button>' +
+      '<button type="button" data-org="0" class="' + (on ? '' : 'active') + '" title="USD tal cual">NO</button></div>' +
       '<button type="button" class="krr-close" title="Cerrar (Esc)" aria-label="Cerrar">✕</button></div>';
   }
   function render() {
     var ov = ovEl();
     if (!ov) return;
     var body;
-    if (st.err) body = '<div class="krr-stage krr-msg err">Error KRs HTML · RR: ' + _krrEsc_(st.err) + '</div>';
+    if (st.err) body = '<div class="krr-stage krr-msg err">Error KRs HTML: ' + _krrEsc_(st.err) + '</div>';
     else if (!st.last) body = '<div class="krr-stage krr-msg">Calculando…</div>';
     else {
       try { body = '<div class="krr-stage"><div class="krr-wrap">' + slideHtml(st.last) + '</div></div>'; }
-      catch (e) { body = '<div class="krr-stage krr-msg err">Error KRs HTML · RR: ' + _krrEsc_(e && e.message || e) + '</div>'; }
+      catch (e) { body = '<div class="krr-stage krr-msg err">Error KRs HTML: ' + _krrEsc_(e && e.message || e) + '</div>'; }
     }
     ov.innerHTML = '<div class="krr-dlg" role="document">' + topHtml() + body + '</div>';
     if (st.loading && st.last) ov.querySelector('.krr-stage').style.opacity = '.45';
@@ -274,7 +275,7 @@
       ov.id = 'krr-ov';
       ov.setAttribute('role', 'dialog');
       ov.setAttribute('aria-modal', 'true');
-      ov.setAttribute('aria-label', 'KRs HTML · Run Rate vs Budget');
+      ov.setAttribute('aria-label', 'KRs HTML · Contable vs Budget');
       ov.onclick = function (e) { if (e.target === ov) close(); };
       document.body.appendChild(ov);
     }
@@ -306,7 +307,7 @@
     b.className = 'gran-btn krr-open-btn';
     b.style.fontSize = '11px';
     b.textContent = '📈 Ver detalle';
-    b.title = 'KRs HTML · Run Rate vs Budget: los KRs H2 del canal HTML del Daily B2B Tracker con el Run Rate del mes completo, en formato slide';
+    b.title = 'KRs HTML · Contable vs Budget: los KRs H2 del canal HTML por mes y por país (mismos números que la tabla del OKR Status en HTML), en formato slide';
     b.onclick = open;
     bar.insertBefore(b, bar.firstChild);
   }

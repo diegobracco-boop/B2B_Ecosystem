@@ -1,51 +1,25 @@
 // ============================================================
-// Codigo_krs_rr.js — P&L Dashboard (Hub) · "KRs HTML · RR" (2026-11-27; se mudó del P&L Accounting el mismo día)
-// Botón "Ver detalle" del OKR Status: ventana con formato slide (public/hub-krs-rr.js). Solo se usa en Ownia: el Apps Script
-// del Hub está congelado desde 2026-10-23 (sin clasp push).
-// ============================================================
-// Replica la tabla "Status KRs H2" + los recuadros por país del Daily B2B Tracker con el filtro de canal HTML
-// (Daily_Dashboard/tracker.html: renderStatusKRsH2 / renderStatusKRsH2DetailBoxes_ / recurDetailBox_), pero midiendo
-// el RUN RATE VIGENTE del mes completo en vez de los actuals: RR mes (b2b_runrate_ri del JSON del Daily, que sale de
-// raw.b2brr_ri) vs Budget mes (b2b_budget_ri de okr_h2_managerial.json, la misma fuente de budget que usa el Tracker).
-// Solo HTML (parent_channel 'Agencias afiliadas' = lob_canal B2B-MIN) y solo Recognition Date.
+// Codigo_krs_rr.js — P&L Dashboard (Hub) · ventana "KRs HTML" del OKR Status (botón "Ver detalle", public/hub-krs-rr.js)
+// 2026-11-27: nació gestional (RR del Daily vs Budget managerial, como el Status KRs H2 del Tracker).
+// 2026-11-30 (pedido de tomas.rombola): pasa a CONTABLE, los mismos números que la tabla del OKR Status en modo HTML
+// (_okrHtmlContable_ de dashboard.html):
+//   Net Revenue y Operating Contribution HTML → base contable del Hub (readJson_ de JSON_IDS.baseline / budget / ly: en Ownia la
+//     tabla del consolidador, ver server/gas-extras/hub-consolidador.js): real cerrado hasta LAST_ACTUALS_YM + Run Rate de conso
+//     después; Budget = budget.json; LY = actuals_previos_fy26.json. Canal HTML = lob b2b · canal min. OC = calcOC (NR + COR + S&M).
+//   New Product Growth HTML (estimado) → OKR_H2_FY27.json (readOKRH2Json_, KR 'new product growth html' de 'b2b html'), sin LY.
+//   Accelerate Recurrence → gestional por definición (recurrencia_b2b.json + target de Input_OKR), igual que en la tabla y en el Tracker.
+// Organic (switch, YES por default): real/RR × TC Actuals / TC Budget (applyOrganic_ 'budget', como getAllData con Goal Budget);
+//   el YoY con la base a TC Actuals LY (applyOrganic_ 'ly'); Budget y LY nominales. NPG: applyOrganicOKR_ (como getOKRData).
+// Solo se usa en Ownia: el Apps Script del Hub está congelado desde 2026-10-23 (sin clasp push).
 //
-// Datos (carpeta del Daily en Drive, mismos archivos que lee Daily_Dashboard/Codigo.js):
-//   daily_b2b_data.json     → b2b_runrate_ri (RR, por día x país x canal x producto) y meta (ly_to)
-//   okr_h2_managerial.json  → b2b_budget_ri (FY completo, Packages General abierto por product_type) y b2b_ri_ly (LY)
-//   recurrencia_b2b.json    → Accelerate Recurrence (agencias de alta frecuencia)
-//   Input_OKR (sheet)       → target de Accelerate Recurrence (copia de getRecurTargets de Daily_Dashboard/Codigo.js)
-// Organic (switch de la vista, YES por default): el RR se convierte como los reales del Tracker y como el RR en las
-// vistas Semanas del Daily (_wkOrgRows): × TC Actuals / TC Budget del mes; el YoY con × TC Actuals / TC Actuals LY
-// (opción B). Budget y LY quedan nominales. TC de tc_plana_flat.xlsx (readFxTable_ del Hub, Codigo.js;
-// krsRROrganicConv_ es la copia de organicConverter_ de P&L_Accounting/Codigo_organic.js).
-//
-// ⚠ MANTENER EN SINCRONÍA con Daily_Dashboard/tracker.html: las definiciones de los KRs (New Products, canal HTML,
-// grupos de país, okrScore_/realScore_/cumplRatio, pesos, reglas de Peso, Accelerate Recurrence) están COPIADAS acá
-// porque son proyectos Apps Script separados. Si cambia una en el Tracker, cambiarla acá (y viceversa).
-// test_krsHtmlRR.js compara estas copias contra las del Tracker y falla si se desincronizan.
+// ⚠ SYNC con Daily_Dashboard/tracker.html: grupos de país (FVM_DETAIL), okrScore_/realScore_/cumplRatio y Accelerate Recurrence
+// están COPIADOS acá (proyectos separados). test_krsHtmlRR.js compara las copias y falla si se desincronizan.
 
 var KRS_RR_DAILY_FOLDER_ID    = '1lWzfqweyV6Kz1ERkL85ikFcmzmKwGwwh';   // carpeta DailyDashboard (DRIVE_FOLDER_ID del Daily)
 var KRS_RR_INPUT_OKR_SHEET_ID = '1RVmTXDyyugCUXJ0f6JG_croNxWNLlOLm4eAs8F52u2c';   // "Input dashboard B2B+WLs" → Input_OKR
-var KRS_RR_FILES = { daily: 'daily_b2b_data.json', okr: 'okr_h2_managerial.json', recur: 'recurrencia_b2b.json' };
-var KRS_RR_HTML = 'Agencias afiliadas';   // parent_channel del canal HTML (lob_canal B2B-MIN)
+var KRS_RR_FILES = { recur: 'recurrencia_b2b.json' };
 
 // ── Copias del Tracker (SYNC con Daily_Dashboard/tracker.html) ───────────────────────────────────────────
-// B2B_H2_NR_PRODS_TRK / B2B_H2_NP_PKG_TYPES / isNewProductPkgType_ / isNewProductActual_ / isNewProductBudget_
-var B2B_H2_NR_PRODS_TRK = { 'Air': 1, 'Flights': 1, 'Flight': 1, 'D. Services': 1, 'Dest. Serv.': 1 };
-var B2B_H2_NP_PKG_TYPES = { 'Vuelos':1, 'Disney':1, 'Universal':1, 'SeaWorld':1, 'Busch Gardens':1,
-                            'Excursiones':1, 'Traslados':1 };
-function isNewProductPkgType_(pt) {
-  pt = String(pt || '');
-  return !!B2B_H2_NP_PKG_TYPES[pt] || /^Espect/.test(pt);
-}
-function isNewProductActual_(r) {
-  return !!B2B_H2_NR_PRODS_TRK[r.producto_original] ||
-         (r.producto_original === 'Packages General' && isNewProductPkgType_(r.product_type));
-}
-function isNewProductBudget_(r) {
-  return !!B2B_H2_NR_PRODS_TRK[r.producto] ||
-         (r.producto === 'Packages General' && isNewProductPkgType_(r.product_type));
-}
 // FVM_DETAIL (filas de los recuadros por país; RG = ajuste COI Brasil, va con Brasil)
 var KRS_RR_DETAIL = [
   { name: 'Brasil',       pais: ['Brasil', 'RG'] },
@@ -74,8 +48,8 @@ function cumplRatio(act, goal) {
   if (act === null || act === undefined || !goal) return null;
   return 1 + (act - goal) / Math.abs(goal);
 }
-// Pesos del OVERALL del Tracker: [NR, API FVM, HTML FVM, New Products, Recurrence]. Acá no hay API FVM (vista HTML).
-var KRS_RR_W = { nr: 0.30, fvm: 0.20, np: 0.15, recur: 0.15 };
+// Pesos del bloque HTML del OKR Status (OKR_CONFIG_H2 'b2b html' / _okrHtmlContable_): NR 30, OC 20, NPG 15, Recurrence 15.
+var KRS_RR_W = { nr: 0.30, oc: 0.20, np: 0.15, recur: 0.15 };
 
 // Accelerate Recurrence: recurH2_ / recurTarget_ / recurCumpl_ / recurWeekLbl_ del Tracker
 function normPais_(s) {
@@ -143,95 +117,47 @@ function recurWeekLbl_(rec) {
 }
 // ── fin de las copias del Tracker ─────────────────────────────────────────────────────────────────────
 
-// Apertura de Packages General por product_type con las proporciones FIJAS de NR de Daily_Dashboard/pkg_split_factors.py
-// (SYNC: copia; test_krsHtmlRR.js la compara con el .py). El budget ya llega abierto así (split_pkg_budget de
-// daily_sync.py); el RR no (split_pkg_budget es "solo Budget"), así que se abre acá con el mismo criterio: cada fila de
-// Packages General se reemplaza por una por product_type con todas sus métricas × la proporción (los totales no cambian).
-var KRS_RR_PKG_SPLIT = {
-  'TOTAL':     { 'Vuelos': 0.453732, 'Disney': 0.039828, 'Universal': 0.046425, 'SeaWorld': 0.001406, 'Busch Gardens': 0.000323, 'Excursiones': 0.041666, 'Traslados': 0.020818, 'Espectáculos': 0.001269, 'Otros paquetes': 0.394532 },
-  'Argentina': { 'Vuelos': 0.384318, 'Disney': 0.003901, 'Universal': 0.006832, 'SeaWorld': 0.0, 'Busch Gardens': 0.0, 'Excursiones': 0.021359, 'Traslados': 0.053836, 'Espectáculos': 0.0, 'Otros paquetes': 0.529755 },
-  'Brasil':    { 'Vuelos': 0.54474, 'Disney': 0.049513, 'Universal': 0.058033, 'SeaWorld': 0.001884, 'Busch Gardens': 0.000437, 'Excursiones': 0.046277, 'Traslados': 0.014366, 'Espectáculos': 0.001276, 'Otros paquetes': 0.283474 },
-  'Chile':     { 'Vuelos': 0.269447, 'Disney': 0.01002, 'Universal': 0.009172, 'SeaWorld': 0.0, 'Busch Gardens': 0.0, 'Excursiones': 0.015165, 'Traslados': 0.062576, 'Espectáculos': 0.001107, 'Otros paquetes': 0.632513 },
-  'Colombia':  { 'Vuelos': 0.187129, 'Disney': 0.003143, 'Universal': 0.006058, 'SeaWorld': 0.0, 'Busch Gardens': 0.0, 'Excursiones': 0.055006, 'Traslados': 0.037255, 'Espectáculos': 0.0018, 'Otros paquetes': 0.709609 },
-  'Mexico':    { 'Vuelos': 0.152437, 'Disney': 0.016295, 'Universal': 0.018138, 'SeaWorld': 0.0, 'Busch Gardens': 0.0, 'Excursiones': 0.024875, 'Traslados': 0.02953, 'Espectáculos': 0.001377, 'Otros paquetes': 0.757348 },
-  'Peru':      { 'Vuelos': 0.191726, 'Disney': 0.010177, 'Universal': 0.003862, 'SeaWorld': 0.001016, 'Busch Gardens': 0.0, 'Excursiones': 0.066174, 'Traslados': 0.049378, 'Espectáculos': 0.000754, 'Otros paquetes': 0.676914 }
-};
-var KRS_RR_MONEY = ['gross_bookings', 'net_revenue', 'fvm'];
-function krsRRSplitPkg_(rows) {
-  var out = [];
-  rows.forEach(function(r) {
-    if (r.producto !== 'Packages General' || r.product_type) { out.push(r); return; }
-    var sh = KRS_RR_PKG_SPLIT[r.pais] || KRS_RR_PKG_SPLIT.TOTAL;
-    Object.keys(sh).forEach(function(t) {
-      if (!(sh[t] > 0)) return;
-      var c = {};
-      Object.keys(r).forEach(function(k) { c[k] = r[k]; });
-      c.product_type = t;
-      ['orders'].concat(KRS_RR_MONEY).forEach(function(F) { if (typeof r[F] === 'number') c[F] = r[F] * sh[t]; });
-      out.push(c);
-    });
-  });
-  return out;
-}
-
-function _krsYmEnd_(ym) {
-  var y = +ym.substring(0, 4), m = +ym.substring(5, 7);
-  return ym + '-' + ('0' + new Date(y, m, 0).getDate()).slice(-2);
-}
 function _krsShiftYm_(ym, dy) { return (+ym.substring(0, 4) + dy) + ym.substring(4); }
+// País normalizado para cruzar fuentes: el cubo del Hub trae 'other countries' (_PAIS_VALUE_NORM_), OKR_H2 'others countries'.
+function krsPaisKey_(p) { var s = normPais_(p); return s === 'others countries' ? 'other countries' : s; }
 
 /**
  * Cálculo puro de la vista (sin Drive): testeable en Node (test_krsHtmlRR.js).
- * inp = { ym, rr, bud, ly, lyTo, recurRows, recurState, targets, targetsState, targetsErr, convB, convY }
- *   rr / bud: filas con `producto` (RR y budget); ly: filas con `producto_original` (actuals LY). Ya filtradas a HTML o no:
- *   acá se vuelve a filtrar por canal. convB / convY: (pais, ym) → factor organic (null = nominal).
+ * inp = { ym, estado, cells, lyAvailable, recurRows, recurState, targets, targetsState, targetsErr }
+ *   cells = { nr | oc | np: { pais: { act, actY, bud, ly } } }: act = real/RR del mes (organic si aplica), actY = el mismo a TC
+ *   Actuals LY (para el YoY; si falta, act), bud = Budget del mes, ly = real del mismo mes del año anterior.
+ *   lyAvailable = { nr, oc, np }: si la fuente trae el LY del mes (si no, el YoY de ese KR queda en "—").
  * Montos en USD tal cual (el front formatea en $M / $K).
  */
-function computeKRsHtmlRR_(inp) {
-  var ym = inp.ym, lyYm = _krsShiftYm_(ym, -1);
-  var isH = function(r){ return r.parent_channel === KRS_RR_HTML; };
-  var inYm = function(ymx){ return function(r){ return String(r.fecha || '').substring(0, 7) === ymx; }; };
-  var convB = inp.convB, convY = inp.convY;
-  var rr = krsRRSplitPkg_((inp.rr || []).filter(inYm(ym)).filter(isH)).map(function(r) {
-    var fb = convB ? convB(r.pais, ym) : 1, fy = convY ? convY(r.pais, ym) : fb;
-    var c = {};
-    Object.keys(r).forEach(function(k) { c[k] = r[k]; });
-    KRS_RR_MONEY.forEach(function(F) { if (typeof r[F] === 'number') { c[F] = r[F] * fb; c[F + '_y'] = r[F] * fy; } });
-    return c;
-  });
-  var bud = (inp.bud || []).filter(inYm(ym)).filter(isH);
-  // LY del mes completo: solo si el JSON lo cubre entero (meta.ly_to); si no, el YoY queda en "—".
-  var lyOk = !!inp.lyTo && inp.lyTo >= _krsYmEnd_(lyYm);   // sin ly_to no se sabe si el mes LY está completo → "—"
-  var ly = lyOk ? (inp.ly || []).filter(inYm(lyYm)).filter(isH) : [];
-  if (lyOk && !ly.length) lyOk = false;
-
-  function sum(rows, F, pred, paisLower) {
-    var s = 0;
-    rows.forEach(function(r) {
-      if (pred && !pred(r)) return;
-      if (paisLower && paisLower.indexOf(String(r.pais || '').toLowerCase()) === -1) return;
-      s += (r[F] || 0);
+function computeKRsHtmlCont_(inp) {
+  var ym = inp.ym, lyYm = _krsShiftYm_(ym, -1), cells = inp.cells || {}, lyAv = inp.lyAvailable || {};
+  function metric(k, paisList) {
+    var c = cells[k] || {}, want = paisList ? paisList.map(krsPaisKey_) : null;
+    var o = { rr: 0, rrY: 0, bud: 0, ly: 0 };
+    Object.keys(c).forEach(function(p) {
+      if (want && want.indexOf(krsPaisKey_(p)) === -1) return;
+      var x = c[p];
+      o.rr += x.act || 0;
+      o.rrY += (x.actY !== undefined && x.actY !== null ? x.actY : x.act) || 0;
+      o.bud += x.bud || 0;
+      o.ly += x.ly || 0;
     });
-    return s;
-  }
-  function metric(F, pRR, pLY, paisList) {
-    var pl = paisList ? paisList.map(function(p){ return p.toLowerCase(); }) : null;
-    return { rr: sum(rr, F, pRR, pl), rrY: sum(rr, F + '_y', pRR, pl), bud: sum(bud, F, pRR, pl),
-             ly: lyOk ? sum(ly, F, pLY, pl) : null };
+    if (!lyAv[k]) o.ly = null;
+    return o;
   }
 
   var defs = [
-    { k: 'nr',  name: 'Net Revenues $M (HTML)',       unit: '$M',    F: 'net_revenue', pRR: null,                pLY: null },
-    { k: 'fvm', name: 'HTML FVM $K',                  unit: '$Kint', F: 'fvm',         pRR: null,                pLY: null },
-    { k: 'np',  name: 'New Products Growth $K (HTML)', unit: '$Kint', F: 'net_revenue', pRR: isNewProductBudget_, pLY: isNewProductActual_ }
+    { k: 'nr', name: 'Net Revenues $M (HTML)',                 unit: '$M' },
+    { k: 'oc', name: 'Operating Contribution $K (HTML)',       unit: '$Kint' },
+    { k: 'np', name: 'New Product Growth $K (HTML, estimado)', unit: '$Kint' }
   ];
   var krs = defs.map(function(d) {
-    var m = metric(d.F, d.pRR, d.pLY, null);
+    var m = metric(d.k, null);
     return { k: d.k, name: d.name, unit: d.unit, peso: KRS_RR_W[d.k], rr: m.rr, bud: m.bud,
              cumpl: realScore_(m.rr, m.bud), score: okrScore_(m.rr, m.bud) };
   });
 
-  // Recuadros por país (renderStatusKRsH2DetailBoxes_, vista HTML, solo Recognition)
+  // Recuadros por país (como renderStatusKRsH2DetailBoxes_ del Tracker; RG = ajuste COI Brasil, va con Brasil)
   function rowStat(r) {
     var hasLY = r.ly !== null && r.ly !== undefined && r.ly > 0;
     return { c: cumplRatio(r.rr, r.bud),
@@ -240,7 +166,7 @@ function computeKRsHtmlRR_(inp) {
   }
   var boxes = defs.map(function(d) {
     var rows = KRS_RR_DETAIL.map(function(def) {
-      var m = metric(d.F, d.pRR, d.pLY, def.pais);
+      var m = metric(d.k, def.pais);
       var x = { name: def.name, rr: m.rr, rrY: m.rrY, bud: m.bud, ly: m.ly };
       var s = rowStat(x);
       x.c = s.c; x.yoy = s.yoy; x.yb = s.yb;
@@ -252,7 +178,7 @@ function computeKRsHtmlRR_(inp) {
                   c: tBud ? Math.min(cumplRatio(tRR, tBud), 1.30) : null,
                   yoy: (hLY && tLY > 0) ? (tRRY / tLY - 1) : null,
                   yb: (tBud && hLY && tLY > 0) ? (tBud / tLY - 1) : null };
-    // Peso = participación del país en el RR del canal; "—" si el total <= 0 o los negativos pesan > 10% de lo positivo
+    // Peso = participación del país en el total del canal; "—" si el total <= 0 o los negativos pesan > 10% de lo positivo
     var posSum = 0, negSum = 0;
     rows.forEach(function(r){ if (r.rr > 0) posSum += r.rr; else if (r.rr < 0) negSum -= r.rr; });
     var pesoOk = total.rr > 0 && negSum <= 0.1 * posSum;
@@ -263,14 +189,20 @@ function computeKRsHtmlRR_(inp) {
 
   // Conciliación: los recuadros suman solo KRS_RR_DETAIL (un país fuera de la lista haría que el TOTAL no dé el de la tabla)
   var warnings = [], detPais = {}, sinRecuadro = {};
-  KRS_RR_DETAIL.forEach(function(d){ d.pais.forEach(function(p){ detPais[p.toLowerCase()] = 1; }); });
-  rr.concat(bud).forEach(function(r) {
-    if ((r.fvm || r.net_revenue) && !detPais[String(r.pais || '').toLowerCase()]) sinRecuadro[r.pais || '(sin país)'] = 1;
+  KRS_RR_DETAIL.forEach(function(d){ d.pais.forEach(function(p){ detPais[krsPaisKey_(p)] = 1; }); });
+  defs.forEach(function(d) {
+    var c = cells[d.k] || {};
+    Object.keys(c).forEach(function(p) {
+      var x = c[p];
+      if ((x.act || x.bud) && !detPais[krsPaisKey_(p)]) sinRecuadro[p || '(sin país)'] = 1;
+    });
   });
   if (Object.keys(sinRecuadro).length) warnings.push('países sin recuadro (el TOTAL por país no da el de la tabla): ' + Object.keys(sinRecuadro).join(', '));
-  if (!rr.length) warnings.push('el Run Rate no trae filas HTML para ' + ym);
-  if (!bud.length) warnings.push('el Budget no trae filas HTML para ' + ym);
-  if (inp.budFallback) warnings.push('falta okr_h2_managerial.json: Budget del JSON principal, New Products sin los componentes de Packages General');
+  var anyAct = Object.keys(cells.nr || {}).some(function(p){ return cells.nr[p].act; });
+  var anyBud = Object.keys(cells.nr || {}).some(function(p){ return cells.nr[p].bud; });
+  if (!anyAct) warnings.push('la base contable no trae real ni Run Rate de HTML para ' + ym);
+  if (!anyBud) warnings.push('el Budget contable no trae HTML para ' + ym);
+  if (inp.npError) warnings.push('New Product Growth sin datos: ' + inp.npError);
 
   // Accelerate Recurrence (HTML): el mismo número que muestra el Tracker para el mes (Rolling L4W vs Target mientras el mes no cerró)
   var recur = { state: inp.recurState || 'ok', targetsState: inp.targetsState || 'ok', targetsErr: inp.targetsErr || '' };
@@ -308,7 +240,7 @@ function computeKRsHtmlRR_(inp) {
     recur.totalRow = { roll: rec.total.roll, target: recTgt, c: recurCumpl_(rec.total.mtd, rec.total.roll, recTgt).roll };
   }
 
-  // OVERALL ponderado (okrScore_), normalizado sobre los KRs HTML con cumplimiento (sin API FVM; Recurrence si tiene dato y target)
+  // OVERALL ponderado (okrScore_: <70% = 0, tope 130%), normalizado sobre los KRs con cumplimiento (Recurrence si tiene dato y target)
   var parts = krs.map(function(k){ return [k.score, k.peso]; });
   var recScore = (recur.cumpl && recur.cumpl.score !== undefined) ? recur.cumpl.score : null;
   parts.push([recScore, KRS_RR_W.recur]);
@@ -316,7 +248,8 @@ function computeKRsHtmlRR_(inp) {
   parts.forEach(function(p){ if (p[0] !== null) { wSum += p[1]; wC += p[0] * p[1]; } });
   var overall = { value: wSum > 0 ? Math.min(wC / wSum, 1.30) : null, pesoSum: wSum, exclRecur: recScore === null };
 
-  return { ym: ym, lyYm: lyYm, lyAvailable: lyOk, krs: krs, boxes: boxes, recur: recur, overall: overall, warnings: warnings };
+  return { ym: ym, lyYm: lyYm, estado: inp.estado || '', lyAvailable: !!(lyAv.nr || lyAv.oc),
+           krs: krs, boxes: boxes, recur: recur, overall: overall, warnings: warnings };
 }
 
 // ── Lectura (Drive) ─────────────────────────────────────────────────────────────────────────────────
@@ -330,35 +263,6 @@ function _krsFile_(folder, name, required) {
   var it = folder.getFilesByName(name);
   if (!it.hasNext()) { if (required) throw new Error('No encontrado en Drive: ' + name + ' (carpeta del Daily)'); return null; }
   return it.next();
-}
-// RR / budget / LY (solo HTML), memorizados por fecha de modificación de los JSON (en Ownia el contexto vive entre requests).
-var _KRS_RR_MEMO_ = null;
-function krsRRLoad_() {
-  var folder = DriveApp.getFolderById(KRS_RR_DAILY_FOLDER_ID);
-  var fD = _krsFile_(folder, KRS_RR_FILES.daily, true), fO = _krsFile_(folder, KRS_RR_FILES.okr, false);
-  var key = fD.getLastUpdated().getTime() + '_' + (fO ? fO.getLastUpdated().getTime() : 0);
-  if (_KRS_RR_MEMO_ && _KRS_RR_MEMO_.key === key) return _KRS_RR_MEMO_.v;
-  var isH = function(r){ return r.parent_channel === KRS_RR_HTML; };
-  var d = JSON.parse(fD.getBlob().getDataAsString());
-  var meta = d.meta || {};
-  var rrAll = d.b2b_runrate_ri || [];
-  var months = {};
-  rrAll.forEach(function(r) { if (r.fecha) months[String(r.fecha).substring(0, 7)] = 1; });
-  // Misma fuente que el Tracker (getKrBudget / getKrActualsLY): okr_h2_managerial.json; si no está, el JSON principal
-  // (ahí New Products queda sin los componentes de Packages General).
-  var v = { meta: meta, months: Object.keys(months).sort(), rr: rrAll.filter(isH), okrH2: !!fO };
-  var budFb = _krsRows_(d.b2b_budget_ri).filter(isH), lyFb = _krsRows_(d.b2b_ri_ly).filter(isH);
-  d = null;
-  if (fO) {
-    var o = JSON.parse(fO.getBlob().getDataAsString());
-    v.bud = _krsRows_(o.b2b_budget_ri).filter(isH);
-    v.ly = _krsRows_(o.b2b_ri_ly).filter(isH);
-    v.lyTo = (o.meta && o.meta.ly_to) || meta.ly_to || '';
-    if (!v.bud.length) { v.bud = budFb; v.budFallback = true; }
-    if (!v.ly.length) v.ly = lyFb;
-  } else { v.bud = budFb; v.ly = lyFb; v.lyTo = meta.ly_to || ''; v.budFallback = true; }
-  _KRS_RR_MEMO_ = { key: key, v: v };
-  return v;
 }
 var _KRS_REC_MEMO_ = null;
 function krsRRRecur_() {
@@ -438,65 +342,85 @@ function krsRRTargets_() {
   } catch (e) { return { state: 'error', targets: null, err: (e && e.message) || String(e) }; }
 }
 
-// Factor organic por (país, ym): copia de organicConverter_ (P&L_Accounting/Codigo_organic.js) sobre readFxTable_ / _fxNorm_
-// del Hub (Codigo.js), con el alias de regiones del P&L Accounting (el del Hub no trae 'ops+rg'). target 'budget' = TC Actuals /
-// TC Budget del mes; 'ly' = TC Actuals / TC Actuals del mismo mes del año anterior. País sin TC → 1; país con TC al que le
-// falta uno → 1 y queda en missing.
-var KRS_RR_FX_ALIAS = { 'ops': 'brasil', 'rg': 'brasil', 'ops + rg': 'brasil', 'ops+rg': 'brasil' };
-function krsRROrganicConv_(target) {
-  var fx = readFxTable_();
-  var act = fx.actuals, tgt = (target === 'ly') ? null : fx[target];
-  var paisesFx = {};
-  Object.keys(act).forEach(function(k) { paisesFx[k.split('§')[0]] = true; });
-  var missing = {};
-  function f(pais, ym) {
-    var pai = _fxNorm_(pais);
-    pai = KRS_RR_FX_ALIAS[pai] || pai;
-    if (!paisesFx[pai]) return 1;
-    var a = act[pai + '§' + ym];
-    var t = tgt ? tgt[pai + '§' + ym] : act[pai + '§' + _krsShiftYm_(ym, -1)];
-    if (!a || !t) {
-      missing[pai + ' ' + ym + (a ? '' : ' (actuals)') + (t ? '' : ' (' + (target === 'ly' ? 'actuals LY' : target) + ')')] = true;
-      return 1;
-    }
-    return a / t;
-  }
-  return { f: f, missing: missing };
+// ── Base contable (cubo del Hub) ────────────────────────────────────────────────────────────────────
+// { pais: { nr, oc } } del canal HTML (lob b2b · canal min) en el mes, desde un mapa de buildMap_ (claves ya normalizadas).
+function krsContByPais_(mapData, ym) {
+  var acc = {};
+  (queryIndex_(mapData.map).byYm[ym] || []).forEach(function(e) {
+    if (e.lob !== 'b2b' || e.can !== 'min') return;
+    var o = acc[e.pai] || (acc[e.pai] = { 'net revenue': 0, 'cost of revenue': 0, 'sales & marketing': 0 });
+    if (Object.prototype.hasOwnProperty.call(o, e.n3)) o[e.n3] += e.v;
+  });
+  var out = {};
+  Object.keys(acc).forEach(function(p) { out[p] = { nr: acc[p]['net revenue'], oc: calcOC(acc[p]) }; });
+  return out;
+}
+// { pais: { act, bud } } de New Product Growth HTML (estimado) en el mes, desde las filas de readOKRH2Json_ (Pais = Total afuera).
+function krsNpgByPais_(rows, ym) {
+  var out = {};
+  (rows || []).forEach(function(r) {
+    if (r.ym !== ym || r.lob !== 'b2b html' || r.kr !== 'new product growth html') return;
+    var p = krsPaisKey_(r.pais);
+    if (!p || p === 'total') return;
+    var o = out[p] || (out[p] = { act: 0, bud: 0 });
+    if (r.escenario === 'run rate/actuals') o.act += r.valor;
+    else if (r.escenario === 'budget') o.bud += r.valor;
+  });
+  return out;
 }
 
 /**
- * Endpoint de la ventana "KRs HTML · RR" (google.script.run desde public/hub-krs-rr.js, Ownia).
- * ym: 'YYYY-MM' (vacío → mes en curso si el RR lo cubre, si no el primero que cubra). organic: bool (default true).
+ * Endpoint de la ventana "KRs HTML" (google.script.run desde public/hub-krs-rr.js, Ownia). Contable (ver encabezado).
+ * ym: 'YYYY-MM' de H2 (vacío → mes en curso si es de H2, si no el primero). organic: bool (default true).
  */
 function getKRsHtmlRR(ym, organic) {
   var t0 = Date.now();
-  var src = krsRRLoad_();
-  var months = src.months;
+  var months = fyMonths_().slice(6, 12);   // H2: oct … mar
   var cur = Utilities.formatDate(new Date(), 'America/Argentina/Buenos_Aires', 'yyyy-MM');
-  if (!ym || months.indexOf(ym) === -1) ym = months.indexOf(cur) !== -1 ? cur : (months[0] || cur);
-  var org = { on: organic !== false, missing: [], error: '' };
-  var convB = null, convY = null;
+  if (!ym || months.indexOf(ym) === -1) ym = months.indexOf(cur) !== -1 ? cur : months[0];
+  var lyYm = _krsShiftYm_(ym, -1);
+
+  var blRows = readJson_(JSON_IDS.baseline), budRows = readJson_(JSON_IDS.budget), lyRows = readJson_(JSON_IDS.ly);
+  var org = { on: organic !== false, missing: [], error: '' }, miss = {};
+  var blB = blRows, blY = blRows;
   if (org.on) {
     try {
-      var cB = krsRROrganicConv_('budget'), cY = krsRROrganicConv_('ly');
-      convB = cB.f; convY = cY.f;
-      org._m = [cB.missing, cY.missing];
+      var oB = applyOrganic_(blRows, 'budget', 'actuals'), oY = applyOrganic_(blRows, 'ly', 'actuals');
+      blB = oB.rows; blY = oY.rows;
+      oB.missing.concat(oY.missing).forEach(function(k) { miss[k] = 1; });
     } catch (e) { org.on = false; org.error = 'No se pudo leer el archivo de tipos de cambio: ' + ((e && e.message) || e); }
   }
+  var act = krsContByPais_(buildMap_(blB), ym), actY = org.on ? krsContByPais_(buildMap_(blY), ym) : act;
+  var bud = krsContByPais_(buildMap_(budRows), ym), ly = krsContByPais_(buildMap_(lyRows), lyYm);
+  var paises = {};
+  [act, bud, ly].forEach(function(s) { Object.keys(s).forEach(function(p) { paises[p] = 1; }); });
+  var cells = { nr: {}, oc: {}, np: {} };
+  Object.keys(paises).forEach(function(p) {
+    ['nr', 'oc'].forEach(function(k) {
+      cells[k][p] = { act: act[p] ? act[p][k] : 0, actY: actY[p] ? actY[p][k] : 0, bud: bud[p] ? bud[p][k] : 0, ly: ly[p] ? ly[p][k] : 0 };
+    });
+  });
+
+  // New Product Growth HTML (estimado): OKR_H2_FY27.json, la misma fila que la tabla del OKR Status
+  var npError = '', okrGen = '';
+  try {
+    var okrRows = readOKRH2Json_();
+    if (org.on) { var oo = applyOrganicOKR_(okrRows); okrRows = oo.rows; oo.missing.forEach(function(k) { miss[k] = 1; }); }
+    var np = krsNpgByPais_(okrRows, ym);
+    Object.keys(np).forEach(function(p) { cells.np[p] = { act: np[p].act, actY: np[p].act, bud: np[p].bud, ly: 0 }; });
+    try { okrGen = Utilities.formatDate(DriveApp.getFileById(OKR_H2_FILE_ID).getLastUpdated(), 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd HH:mm'); } catch (e2) { okrGen = ''; }
+  } catch (e) { npError = (e && e.message) || String(e); }
+  org.missing = Object.keys(miss).sort();
+
   var rec = krsRRRecur_(), tg = krsRRTargets_();
-  var res = computeKRsHtmlRR_({ ym: ym, rr: src.rr, bud: src.bud, ly: src.ly, lyTo: src.lyTo, budFallback: !!src.budFallback,
-    recurRows: rec.rows, recurState: rec.state, targets: tg.targets, targetsState: tg.state, targetsErr: tg.err,
-    convB: convB, convY: convY });
-  if (org._m) {
-    var miss = {};
-    org._m.forEach(function(m) { Object.keys(m).forEach(function(k) { miss[k] = 1; }); });
-    org.missing = Object.keys(miss).sort();
-    delete org._m;
-  }
+  var res = computeKRsHtmlCont_({ ym: ym, estado: ym <= LAST_ACTUALS_YM ? 'real' : 'rr', cells: cells,
+    lyAvailable: { nr: Object.keys(ly).length > 0, oc: Object.keys(ly).length > 0, np: false }, npError: npError,
+    recurRows: rec.rows, recurState: rec.state, targets: tg.targets, targetsState: tg.state, targetsErr: tg.err });
+  var fuente = '';
+  try { fuente = (typeof __owniaPnlCanon_ === 'function' && __owniaPnlCanon_()) ? 'consolidador' : 'Drive'; } catch (e) { fuente = 'Drive'; }
   res.months = months;
   res.currentYm = cur;
   res.organic = org;
-  res.meta = { generated_at: src.meta.generated_at || '', last_actuals_date: src.meta.last_actuals_date || '',
-               ly_to: src.lyTo || '', budgetSource: src.okrH2 ? KRS_RR_FILES.okr : KRS_RR_FILES.daily, ms: Date.now() - t0 };
+  res.meta = { fuente: fuente, lastActuals: LAST_ACTUALS_YM, okrGenerado: okrGen, ms: Date.now() - t0 };
   return res;
 }
