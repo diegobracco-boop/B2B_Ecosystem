@@ -25,7 +25,7 @@ const sandbox = {
   Utilities: { formatDate: (d) => d.toISOString().substring(0, 7) }, console,
 };
 const ns = new Function(...Object.keys(sandbox), SRC + `
-  return { computeKRsHtmlCont_, krsContByPais_, krsNpgByPais_, krsRRParseTargets_, okrScore_, realScore_, cumplRatio, recurH2_, recurCumpl_,
+  return { computeKRsHtmlCont_, krsContByPais_, krsNpgByPais_, krsAddCells_, krsMesesSel_, krsRRParseTargets_, okrScore_, realScore_, cumplRatio, recurH2_, recurCumpl_,
            KRS_RR_DETAIL, KRS_RR_NOGEST_PESOS };`)(...Object.values(sandbox));
 
 let fails = 0, passes = 0;
@@ -195,6 +195,21 @@ test('Accelerate Recurrence: semana cerrada + parcial; mes abierto → Rolling L
   near(r.overall.value, Math.min(exp, 1.3)); near(r.overall.pesoSum, 0.80); assert.strictEqual(r.overall.exclRecur, false);
   const sinRec = ns.computeKRsHtmlCont_(base());
   near(sinRec.overall.pesoSum, 0.65); assert.strictEqual(sinRec.overall.exclRecur, true);
+});
+test('Varios meses: krsMesesSel_ filtra a H2 y ordena; krsAddCells_ acumula por país; yms y Recurrence del último mes', () => {
+  const H2 = ['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03'];
+  assert.deepStrictEqual(ns.krsMesesSel_(['2027-01', '2026-10', '2026-10', '2026-05'], H2, '2026-11'), ['2026-10', '2027-01']);
+  assert.deepStrictEqual(ns.krsMesesSel_('2026-12', H2, '2026-11'), ['2026-12']);
+  assert.deepStrictEqual(ns.krsMesesSel_('', H2, '2026-11'), ['2026-11']);
+  assert.deepStrictEqual(ns.krsMesesSel_([], H2, '2027-07'), ['2026-10']);
+  const cells = { nr: {}, oc: {}, np: {} };
+  ns.krsAddCells_(cells, 'nr', { brasil: { nr: 10, oc: 1 } }, 'act', 'nr');
+  ns.krsAddCells_(cells, 'nr', { brasil: { nr: 5 }, mexico: { nr: 2 } }, 'act', 'nr');
+  ns.krsAddCells_(cells, 'nr', { brasil: { nr: 7 } }, 'bud', 'nr');
+  assert.deepStrictEqual(cells.nr, { brasil: { act: 15, actY: 0, bud: 7, ly: 0 }, mexico: { act: 2, actY: 0, bud: 0, ly: 0 } });
+  const r = ns.computeKRsHtmlCont_(Object.assign(base(), { ym: '2026-12', yms: ['2026-11', '2026-12'], estado: 'mix' }));
+  assert.deepStrictEqual(r.yms, ['2026-11', '2026-12']); assert.strictEqual(r.ym, '2026-12'); assert.strictEqual(r.estado, 'mix');
+  assert.deepStrictEqual(ns.computeKRsHtmlCont_(base()).yms, ['2026-11']);
 });
 test('Input_OKR: No Gestionadas se reparte entre países (suma exacta) y la fila Total queda', () => {
   const vals = [['Periodo', 'Escenario', 'LoB', 'Pais', 'Producto', 'KR', 'Valor'],

@@ -3,8 +3,9 @@
  *
  * Botón "Ver detalle" en la cabecera del OKR Status (#okr-col, salvo con B2B2C) → ventana con formato slide (16:9) con los KRs H2
  * del canal HTML contables (NR y Operating Contribution de la base contable: real cerrado + Run Rate de conso; New Product Growth
- * de OKR_H2_FY27; Accelerate Recurrence gestional) vs el Budget del mes: selector de mes (H2), Organic YES/NO, tabla resumen
- * (KR | Peso | Real o RR mes | Budget mes | Cumpl. + OVERALL) y los recuadros por país.
+ * de OKR_H2_FY27; Accelerate Recurrence gestional) vs el Budget: selector de meses de H2 (uno o varios, con atajos Q3 / Q4 / H2;
+ * con varios, montos acumulados y Recurrence del último mes elegido), Organic YES/NO, tabla resumen
+ * (KR | Peso | Real o RR | Budget | Cumpl. + OVERALL) y los recuadros por país.
  * Backend: getKRsHtmlRR(ym, organic) en Dashboard_B2B_WLs/Codigo_krs_rr.js (cálculo puro computeKRsHtmlCont_, test_krsHtmlRR.js).
  * La lámina se arma a 1400 px de ancho y se escala (transform) para entrar entera en la ventana: nunca scroll lateral.
  * Cierra con ✕, Esc o clic en el fondo.
@@ -28,6 +29,7 @@
     '.krr-top select{border:1px solid rgba(196,181,253,.4);border-radius:7px;padding:4px 8px;font:600 12px inherit;font-family:inherit;color:#1E1B4B;background:#fff;cursor:pointer}',
     '.krr-sw{display:inline-flex;gap:2px;background:rgba(255,255,255,.08);border:1px solid rgba(196,181,253,.25);border-radius:7px;padding:2px}',
     '.krr-sw button{border:none;background:transparent;color:rgba(255,255,255,.7);font-size:11px;font-weight:700;padding:4px 10px;border-radius:5px;cursor:pointer;font-family:inherit}',
+    '.krr-ms button{padding:4px 7px}.krr-pre button{padding:4px 8px;color:rgba(255,255,255,.85)}',
     '.krr-sw button.active{background:#7C3AED;color:#fff}.krr-sw button:hover:not(.active){background:rgba(255,255,255,.12);color:#fff}',
     '.krr-close{border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;font-size:16px;line-height:1;width:30px;height:30px;border-radius:7px;cursor:pointer}',
     '.krr-close:hover{background:rgba(255,255,255,.15)}',
@@ -79,11 +81,26 @@
   (document.head || document.documentElement).appendChild(css);
 
   // ── Estado de la ventana ──
-  var st = { ym: '', organic: true, seq: 0, last: null, loading: false, err: '' };
+  var st = { yms: [], organic: true, seq: 0, last: null, loading: false, err: '' };   // yms: meses elegidos (vacío = el backend elige)
 
   // ── Formatos (movidos tal cual del P&L Accounting; fmtKRVal / cumplBg / cumplCellHtml / yoyIcon / yoyColor del Tracker) ──
   var _KRR_MESES_ = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
   function _krrYmLbl_(ym){ return ym ? _KRR_MESES_[+ym.substring(5,7)-1] + ' ' + ym.substring(0,4) : '—'; }
+  var _KRR_MCORTO_ = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  function _krrMesCorto_(ym){ return _KRR_MCORTO_[+ym.substring(5,7)-1]; }
+  // Rótulo de la selección: un mes → "Noviembre 2026"; consecutivos → "Oct–Dic 2026" / "Dic 2026–Feb 2027"; salteados → "Oct, Dic 2026, Feb 2027"
+  function _krrSelLbl_(yms, months){
+    yms = yms || [];
+    if(yms.length <= 1) return _krrYmLbl_(yms[0]);
+    var ix = yms.map(function(m){ return (months || []).indexOf(m); });
+    var seguidos = ix.every(function(v, i){ return v >= 0 && (i === 0 || v === ix[i-1] + 1); });
+    var a = yms[0], b = yms[yms.length-1];
+    if(seguidos) return a.substring(0,4) === b.substring(0,4) ? _krrMesCorto_(a) + '–' + _krrMesCorto_(b) + ' ' + b.substring(0,4)
+                                                            : _krrMesCorto_(a) + ' ' + a.substring(0,4) + '–' + _krrMesCorto_(b) + ' ' + b.substring(0,4);
+    var out = [];
+    yms.forEach(function(m, i){ var nx = yms[i+1]; out.push(_krrMesCorto_(m) + (!nx || nx.substring(0,4) !== m.substring(0,4) ? ' ' + m.substring(0,4) : '')); });
+    return out.join(', ');
+  }
   function _krrEsc_(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
   // montos en USD: '$M' en millones, '$Kint' en miles enteros, 'int' enteros
   function _krrFmt_(v, unit){
@@ -116,13 +133,16 @@
   function slideHtml(r){
     var org = r.organic || {}, meta = r.meta || {};
     var m = [];
-    var actLbl = r.estado === 'real' ? 'Real' : 'Run Rate';
-    m.push('Contable (' + _krrEsc_(meta.fuente || 's/d') + '): real cerrado hasta ' + _krrYmLbl_(meta.lastActuals) + ' + Run Rate de conso · ' + _krrYmLbl_(r.ym) + ' = ' + actLbl + ' vs Budget del mes');
+    var yms = r.yms || [r.ym], multi = yms.length > 1, selLbl = _krrSelLbl_(yms, r.months);
+    var actLbl = r.estado === 'real' ? 'Real' : r.estado === 'mix' ? 'Real + RR' : 'Run Rate', suf = multi ? ' acum.' : ' mes';
+    m.push('Contable (' + _krrEsc_(meta.fuente || 's/d') + '): real cerrado hasta ' + _krrYmLbl_(meta.lastActuals) + ' + Run Rate de conso · ' + selLbl + ' = ' + actLbl +
+      (multi ? ' vs Budget, suma de ' + yms.length + ' meses' : ' vs Budget del mes'));
     m.push('NR y Operating Contribution: los de la tabla del OKR Status en HTML · New Product Growth: OKR_H2_FY27' + (meta.okrGenerado ? ' (' + _krrEsc_(meta.okrGenerado) + ')' : ''));
     if(org.error) m.push('<span class="warn">' + _krrEsc_(org.error) + ' · nominal</span>');
     else if(org.on) m.push('Organic: ' + actLbl + ' × TC Actuals / TC Budget · YoY a TC Actuals LY' + (org.missing && org.missing.length ? ' · sin TC: ' + _krrEsc_(org.missing.slice(0, 4).join(', ')) + (org.missing.length > 4 ? ' …' : '') : ''));
     else m.push('Organic: NO (USD tal cual)');
-    if(!r.lyAvailable) m.push('<span class="warn">YoY en —: la base contable no trae ' + _krrYmLbl_(r.lyYm) + '</span>');
+    if(!r.lyAvailable) m.push('<span class="warn">YoY en —: la base contable no trae ' + (multi ? 'el año anterior de todos los meses elegidos' : _krrYmLbl_(r.lyYm)) + '</span>');
+    if(multi) m.push('Accelerate Recurrence es un stock: se muestra el de ' + _krrYmLbl_(r.ym) + ' (último mes elegido)');
     (r.warnings || []).forEach(function(w){ m.push('<span class="warn">&#9888; ' + _krrEsc_(w) + '</span>'); });
 
     // Tabla principal: KR | Peso | Real o RR mes | Budget mes | Cumpl. (realScore_) + OVERALL (okrScore_)
@@ -133,7 +153,7 @@
         _krrCumplTd_(k.cumpl, _krrPct_(k.cumpl), false) + '</tr>';
     });
     var rc = r.recur || {};
-    var recName = '<td>Accelerate Recurrence <span class="krr-note">(HTML)</span></td><td class="krr-peso">15%</td>';
+    var recName = '<td>Accelerate Recurrence <span class="krr-note">(HTML' + (multi ? ' · ' + _krrMesCorto_(r.ym) : '') + ')</span></td><td class="krr-peso">15%</td>';
     var noTgt = rc.targetsState === 'error' ? 'Sin target: no se pudo leer Input_OKR' + (rc.targetsErr ? ' (' + _krrEsc_(rc.targetsErr) + ')' : '') : 'Sin target en Input_OKR para ' + _krrYmLbl_(r.ym);
     if(!rc.cumpl){
       rows.push('<tr>' + recName + '<td colspan="3" style="text-align:center;color:#9ca3af;font-style:italic">' +
@@ -153,7 +173,7 @@
     rows.push('<tr class="krr-overall"><td>OVERALL' + (ov.exclRecur ? ' <span class="krr-note" style="font-weight:400">(excl. Recurrence)</span>' : '') + '</td>' +
       '<td class="krr-peso" title="Ponderado sobre los KRs del canal HTML con dato (como la tabla del OKR Status): se normaliza sobre lo que suman sus pesos">' + Math.round((ov.pesoSum || 0) * 100) + '%</td>' +
       '<td>—</td><td>—</td>' + _krrCumplTd_(ov.value, _krrPct_(ov.value), false) + '</tr>');
-    var sum = '<div class="krr-card krr-sum"><table class="krr-table"><thead><tr><th>KR</th><th>Peso</th><th>' + actLbl + ' mes</th><th>Budget mes</th><th>Cumpl.</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+    var sum = '<div class="krr-card krr-sum"><table class="krr-table"><thead><tr><th>KR</th><th>Peso</th><th>' + actLbl + suf + '</th><th>Budget' + suf + '</th><th>Cumpl.</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
     var read = '<div class="krr-read"><div class="krr-ov-big"><span class="lbl">Overall HTML</span>' + _krrChip_(ov.value, '<strong>' + _krrPct_(ov.value) + '</strong>') + '</div>' +
       '<p>' + m.map(function(x){ return x; }).join('<br>') + '</p></div>';
 
@@ -179,7 +199,7 @@
         '<tbody>' + tr + '</tbody></table></div>';
     });
     // Accelerate Recurrence: País | Rolling L4W | % Cumpl. | Target (recurDetailBox_)
-    var rb = '<div class="krr-box krr-box--rec"><div class="krr-box-hd"><span class="krr-badge">Accelerate Recurrence (HTML)</span></div>';
+    var rb = '<div class="krr-box krr-box--rec"><div class="krr-box-hd"><span class="krr-badge">Accelerate Recurrence (HTML' + (multi ? ' · ' + _krrMesCorto_(r.ym) : '') + ')</span></div>';
     if(!rc.cumpl){
       rb += '<div style="padding:8px 2px;color:#9ca3af;font-size:.78rem;font-style:italic">' + (rc.state === 'error' ? 'Sin datos todavía (falta recurrencia_b2b.json en Drive)' : 'Sin datos de alta frecuencia para el mes') + '</div></div>';
     } else {
@@ -198,7 +218,7 @@
     var fy = W.FY_TAG ? ' ' + W.FY_TAG : '';
     return '<div class="krr-slide" id="krr-slide">' +
       '<div class="s-kicker">OKR H2' + fy + ' · B2B · Canal HTML (MIN) · Contable · ' + actLbl + ' vs Budget</div>' +
-      '<div class="s-title">KRs HTML · ' + _krrYmLbl_(r.ym) + '</div>' +
+      '<div class="s-title">KRs HTML · ' + selLbl + '</div>' +
       '<div class="krr-row1">' + sum + read + '</div>' +
       '<div class="krr-grid">' + boxes.join('') + '</div>' +
       '<div class="s-foot">KRs H2 del canal HTML (B2B-MIN), contables: Net Revenue y Operating Contribution (NR + Cost of Revenue + S&amp;M) de la base contable del P&amp;L Dashboard, el mismo número que la tabla del OKR Status en HTML; ' +
@@ -209,13 +229,17 @@
   // ── Ventana ──
   function ovEl() { return document.getElementById('krr-ov'); }
   function topHtml() {
-    var r = st.last, ym = (r && r.ym) || st.ym;
-    var opts = (r && r.months || []).map(function(m){
-      return '<option value="' + m + '"' + (m === ym ? ' selected' : '') + '>' + _krrYmLbl_(m) + (r && m === r.currentYm ? ' (en curso)' : '') + '</option>';
+    var r = st.last, months = (r && r.months) || [], sel = st.yms.length ? st.yms : ((r && r.yms) || []);
+    var chips = months.map(function(m){
+      return '<button type="button" data-ym="' + m + '" class="' + (sel.indexOf(m) !== -1 ? 'active' : '') + '" title="' + _krrYmLbl_(m) +
+        (r && m === r.currentYm ? ' (en curso)' : '') + ' · clic para sumarlo o sacarlo">' + _krrMesCorto_(m) + '</button>';
     }).join('');
+    var pre = months.length === 6 ? '<div class="krr-sw krr-pre"><button type="button" data-pre="0,3" title="Oct–Dic">Q3</button>' +
+      '<button type="button" data-pre="3,6" title="Ene–Mar">Q4</button><button type="button" data-pre="0,6" title="Los 6 meses de H2">H2</button></div>' : '';
+    var estTxt = r ? (r.estado === 'real' ? ' · real cerrado' : r.estado === 'mix' ? ' · real + Run Rate de conso' : ' · Run Rate de conso') : '';
     var on = st.organic;
-    return '<div class="krr-top"><h3>KRs HTML · Contable vs Budget<small>' + (ym ? _krrYmLbl_(ym) + (r && ym === r.currentYm ? ' · mes en curso' : '') + (r && r.ym === ym ? (r.estado === 'real' ? ' · real cerrado' : ' · Run Rate de conso') : '') : 'Cargando…') + ' · OKR Status H2 (contable)</small></h3>' +
-      (opts ? '<label for="krr-month">Mes</label><select id="krr-month">' + opts + '</select>' : '') +
+    return '<div class="krr-top"><h3>KRs HTML · Contable vs Budget<small>' + (sel.length ? _krrSelLbl_(sel, months) + estTxt : 'Cargando…') + ' · OKR Status H2 (contable)</small></h3>' +
+      (chips ? '<label>Meses</label><div class="krr-sw krr-ms" role="group" aria-label="Meses">' + chips + '</div>' + pre : '') +
       '<label>Organic</label><div class="krr-sw"><button type="button" data-org="1" class="' + (on ? 'active' : '') + '" title="Real / Run Rate × TC Actuals / TC Budget del mes (como el P&amp;L Dashboard con Goal Budget); YoY a TC Actuals LY">YES</button>' +
       '<button type="button" data-org="0" class="' + (on ? '' : 'active') + '" title="USD tal cual">NO</button></div>' +
       '<button type="button" class="krr-close" title="Cerrar (Esc)" aria-label="Cerrar">✕</button></div>';
@@ -232,9 +256,19 @@
     }
     ov.innerHTML = '<div class="krr-dlg" role="document">' + topHtml() + body + '</div>';
     if (st.loading && st.last) ov.querySelector('.krr-stage').style.opacity = '.45';
-    var sel = ov.querySelector('#krr-month');
-    if (sel) sel.onchange = function () { st.ym = sel.value; load(); };
-    Array.prototype.forEach.call(ov.querySelectorAll('.krr-sw button'), function (b) {
+    var months = (st.last && st.last.months) || [];
+    Array.prototype.forEach.call(ov.querySelectorAll('.krr-ms button'), function (b) {
+      b.onclick = function () {   // suma o saca el mes; siempre queda al menos uno
+        var m = b.getAttribute('data-ym'), cur = st.yms.length ? st.yms.slice() : ((st.last && st.last.yms) || []).slice(), i = cur.indexOf(m);
+        if (i !== -1) { if (cur.length === 1) return; cur.splice(i, 1); } else cur.push(m);
+        st.yms = months.filter(function (x) { return cur.indexOf(x) !== -1; });
+        load();
+      };
+    });
+    Array.prototype.forEach.call(ov.querySelectorAll('.krr-pre button'), function (b) {
+      b.onclick = function () { var p = b.getAttribute('data-pre').split(','); st.yms = months.slice(+p[0], +p[1]); load(); };
+    });
+    Array.prototype.forEach.call(ov.querySelectorAll('.krr-sw button[data-org]'), function (b) {
       b.onclick = function () { var v = b.getAttribute('data-org') === '1'; if (v !== st.organic) { st.organic = v; load(); } };
     });
     ov.querySelector('.krr-close').onclick = close;
@@ -262,11 +296,11 @@
         if (seq !== st.seq) return;
         st.loading = false;
         if (!r) { st.err = 'Sin respuesta'; render(); return; }
-        st.last = r; st.ym = r.ym;   // st.organic queda como lo pidió el usuario (si falla el TC, la lámina avisa que salió nominal)
+        st.last = r; st.yms = r.yms || [r.ym];   // st.organic queda como lo pidió el usuario (si falla el TC, la lámina avisa que salió nominal)
         render();
       })
       .withFailureHandler(function (e) { if (seq !== st.seq) return; st.loading = false; st.err = (e && e.message) || String(e); render(); })
-      .getKRsHtmlRR(st.ym, st.organic);
+      .getKRsHtmlRR(st.yms.length ? st.yms : '', st.organic);
   }
   function open() {
     var ov = ovEl();

@@ -123,7 +123,8 @@ function krsPaisKey_(p) { var s = normPais_(p); return s === 'others countries' 
 
 /**
  * Cálculo puro de la vista (sin Drive): testeable en Node (test_krsHtmlRR.js).
- * inp = { ym, estado, cells, lyAvailable, recurRows, recurState, targets, targetsState, targetsErr }
+ * inp = { ym, yms, estado, cells, lyAvailable, recurRows, recurState, targets, targetsState, targetsErr }
+ *   ym = el último mes elegido (Recurrence es un stock: se muestra el de ese mes); yms = todos los meses elegidos (cells ya acumuladas).
  *   cells = { nr | oc | np: { pais: { act, actY, bud, ly } } }: act = real/RR del mes (organic si aplica), actY = el mismo a TC
  *   Actuals LY (para el YoY; si falta, act), bud = Budget del mes, ly = real del mismo mes del año anterior.
  *   lyAvailable = { nr, oc, np }: si la fuente trae el LY del mes (si no, el YoY de ese KR queda en "—").
@@ -200,8 +201,9 @@ function computeKRsHtmlCont_(inp) {
   if (Object.keys(sinRecuadro).length) warnings.push('países sin recuadro (el TOTAL por país no da el de la tabla): ' + Object.keys(sinRecuadro).join(', '));
   var anyAct = Object.keys(cells.nr || {}).some(function(p){ return cells.nr[p].act; });
   var anyBud = Object.keys(cells.nr || {}).some(function(p){ return cells.nr[p].bud; });
-  if (!anyAct) warnings.push('la base contable no trae real ni Run Rate de HTML para ' + ym);
-  if (!anyBud) warnings.push('el Budget contable no trae HTML para ' + ym);
+  var ymsTxt = (inp.yms && inp.yms.length ? inp.yms : [ym]).join(', ');
+  if (!anyAct) warnings.push('la base contable no trae real ni Run Rate de HTML para ' + ymsTxt);
+  if (!anyBud) warnings.push('el Budget contable no trae HTML para ' + ymsTxt);
   if (inp.npError) warnings.push('New Product Growth sin datos: ' + inp.npError);
 
   // Accelerate Recurrence (HTML): el mismo número que muestra el Tracker para el mes (Rolling L4W vs Target mientras el mes no cerró)
@@ -248,7 +250,7 @@ function computeKRsHtmlCont_(inp) {
   parts.forEach(function(p){ if (p[0] !== null) { wSum += p[1]; wC += p[0] * p[1]; } });
   var overall = { value: wSum > 0 ? Math.min(wC / wSum, 1.30) : null, pesoSum: wSum, exclRecur: recScore === null };
 
-  return { ym: ym, lyYm: lyYm, estado: inp.estado || '', lyAvailable: !!(lyAv.nr || lyAv.oc),
+  return { ym: ym, yms: (inp.yms && inp.yms.length ? inp.yms : [ym]), lyYm: lyYm, estado: inp.estado || '', lyAvailable: !!(lyAv.nr || lyAv.oc),
            krs: krs, boxes: boxes, recur: recur, overall: overall, warnings: warnings };
 }
 
@@ -369,16 +371,30 @@ function krsNpgByPais_(rows, ym) {
   return out;
 }
 
+// Suma una fuente { pais: { … } } a las celdas: cells[k][pais][campo] += src[pais][from].
+function krsAddCells_(cells, k, src, campo, from) {
+  Object.keys(src || {}).forEach(function(p) {
+    var c = cells[k][p] || (cells[k][p] = { act: 0, actY: 0, bud: 0, ly: 0 });
+    c[campo] += src[p][from] || 0;
+  });
+}
+// Meses elegidos: los de H2 que vengan (string 'YYYY-MM' o array), sin repetir y en orden; ninguno válido → mes en curso o el primero.
+function krsMesesSel_(ym, months, cur) {
+  var pedidos = Array.isArray(ym) ? ym : (ym ? [ym] : []);
+  var sel = months.filter(function(m) { return pedidos.indexOf(m) !== -1; });
+  return sel.length ? sel : [months.indexOf(cur) !== -1 ? cur : months[0]];
+}
+
 /**
  * Endpoint de la ventana "KRs HTML" (google.script.run desde public/hub-krs-rr.js, Ownia). Contable (ver encabezado).
- * ym: 'YYYY-MM' de H2 (vacío → mes en curso si es de H2, si no el primero). organic: bool (default true).
+ * ym: 'YYYY-MM' o array de meses de H2 (2026-11-30: varios meses → montos acumulados; Recurrence = el último mes elegido).
+ * organic: bool (default true).
  */
 function getKRsHtmlRR(ym, organic) {
   var t0 = Date.now();
   var months = fyMonths_().slice(6, 12);   // H2: oct … mar
   var cur = Utilities.formatDate(new Date(), 'America/Argentina/Buenos_Aires', 'yyyy-MM');
-  if (!ym || months.indexOf(ym) === -1) ym = months.indexOf(cur) !== -1 ? cur : months[0];
-  var lyYm = _krsShiftYm_(ym, -1);
+  var yms = krsMesesSel_(ym, months, cur), last = yms[yms.length - 1];
 
   var blRows = readJson_(JSON_IDS.baseline), budRows = readJson_(JSON_IDS.budget), lyRows = readJson_(JSON_IDS.ly);
   var org = { on: organic !== false, missing: [], error: '' }, miss = {};
@@ -390,14 +406,15 @@ function getKRsHtmlRR(ym, organic) {
       oB.missing.concat(oY.missing).forEach(function(k) { miss[k] = 1; });
     } catch (e) { org.on = false; org.error = 'No se pudo leer el archivo de tipos de cambio: ' + ((e && e.message) || e); }
   }
-  var act = krsContByPais_(buildMap_(blB), ym), actY = org.on ? krsContByPais_(buildMap_(blY), ym) : act;
-  var bud = krsContByPais_(buildMap_(budRows), ym), ly = krsContByPais_(buildMap_(lyRows), lyYm);
-  var paises = {};
-  [act, bud, ly].forEach(function(s) { Object.keys(s).forEach(function(p) { paises[p] = 1; }); });
-  var cells = { nr: {}, oc: {}, np: {} };
-  Object.keys(paises).forEach(function(p) {
+  var mB = buildMap_(blB), mY = org.on ? buildMap_(blY) : mB, mBud = buildMap_(budRows), mLy = buildMap_(lyRows);
+  var cells = { nr: {}, oc: {}, np: {} }, lyTodos = true;
+  yms.forEach(function(m) {
+    var act = krsContByPais_(mB, m), actY = org.on ? krsContByPais_(mY, m) : act;
+    var bud = krsContByPais_(mBud, m), ly = krsContByPais_(mLy, _krsShiftYm_(m, -1));
+    if (!Object.keys(ly).length) lyTodos = false;   // el YoY de un acumulado solo vale si están todos los meses LY
     ['nr', 'oc'].forEach(function(k) {
-      cells[k][p] = { act: act[p] ? act[p][k] : 0, actY: actY[p] ? actY[p][k] : 0, bud: bud[p] ? bud[p][k] : 0, ly: ly[p] ? ly[p][k] : 0 };
+      krsAddCells_(cells, k, act, 'act', k); krsAddCells_(cells, k, actY, 'actY', k);
+      krsAddCells_(cells, k, bud, 'bud', k); krsAddCells_(cells, k, ly, 'ly', k);
     });
   });
 
@@ -406,15 +423,18 @@ function getKRsHtmlRR(ym, organic) {
   try {
     var okrRows = readOKRH2Json_();
     if (org.on) { var oo = applyOrganicOKR_(okrRows); okrRows = oo.rows; oo.missing.forEach(function(k) { miss[k] = 1; }); }
-    var np = krsNpgByPais_(okrRows, ym);
-    Object.keys(np).forEach(function(p) { cells.np[p] = { act: np[p].act, actY: np[p].act, bud: np[p].bud, ly: 0 }; });
+    yms.forEach(function(m) {
+      var np = krsNpgByPais_(okrRows, m);
+      krsAddCells_(cells, 'np', np, 'act', 'act'); krsAddCells_(cells, 'np', np, 'actY', 'act'); krsAddCells_(cells, 'np', np, 'bud', 'bud');
+    });
     try { okrGen = Utilities.formatDate(DriveApp.getFileById(OKR_H2_FILE_ID).getLastUpdated(), 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd HH:mm'); } catch (e2) { okrGen = ''; }
   } catch (e) { npError = (e && e.message) || String(e); }
   org.missing = Object.keys(miss).sort();
 
+  var nReal = yms.filter(function(m) { return m <= LAST_ACTUALS_YM; }).length;
   var rec = krsRRRecur_(), tg = krsRRTargets_();
-  var res = computeKRsHtmlCont_({ ym: ym, estado: ym <= LAST_ACTUALS_YM ? 'real' : 'rr', cells: cells,
-    lyAvailable: { nr: Object.keys(ly).length > 0, oc: Object.keys(ly).length > 0, np: false }, npError: npError,
+  var res = computeKRsHtmlCont_({ ym: last, yms: yms, estado: nReal === yms.length ? 'real' : (nReal ? 'mix' : 'rr'), cells: cells,
+    lyAvailable: { nr: lyTodos, oc: lyTodos, np: false }, npError: npError,
     recurRows: rec.rows, recurState: rec.state, targets: tg.targets, targetsState: tg.state, targetsErr: tg.err });
   var fuente = '';
   try { fuente = (typeof __owniaPnlCanon_ === 'function' && __owniaPnlCanon_()) ? 'consolidador' : 'Drive'; } catch (e) { fuente = 'Drive'; }
