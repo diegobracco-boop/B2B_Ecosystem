@@ -105,7 +105,7 @@ var OKR_CONFIG_H2 = {
 // (lob 'globales') del que se copia el actual mientras no haya fuente propia (hoy ninguno: todos tienen fuente o están sin dato).
 var GLOBALES_NUEVOS_TARGETS = {
   'grow +44% api global clients portfolio': { t: { '2026-10':150, '2026-11':160, '2026-12':170, '2027-01':180, '2027-02':190, '2027-03':200 } },
-  '+6k new direct properties':              { t: { '2026-10':250, '2026-11':1250, '2026-12':2000, '2027-01':3000, '2027-02':4000, '2027-03':6000 } },
+  '+6k new direct properties':              { t: { '2026-10':1450, '2026-11':2450, '2026-12':3200, '2027-01':4200, '2027-02':5200, '2027-03':7200 } },
   'price competitiveness destino globales': { t: { '2026-10':52.2, '2026-11':50.1, '2026-12':46.7, '2027-01':42.8, '2027-02':40.2, '2027-03':39.2 } },
   'sales density on top 100 hotels':        { t: { '2026-10':16, '2026-11':17, '2026-12':18, '2027-01':18.5, '2027-02':19.5, '2027-03':20 } }
 };
