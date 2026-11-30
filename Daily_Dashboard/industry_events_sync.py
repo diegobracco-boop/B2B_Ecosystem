@@ -69,6 +69,9 @@ OVERRIDES = {
     ("b2b2c", "Colombia", "Black Friday", 2026): {"inicio": "2026-11-23", "fin": "2026-11-30", "pre": 0},
     ("b2b2c", "Chile", "Black Friday", 2026): {"inicio": "2026-11-23", "fin": "2026-12-06", "pre": 0},
     ("b2b2c", "Peru", "Black Friday", 2026): {"inicio": "2026-11-23", "fin": "2026-12-06", "pre": 0},
+    # 2026-11-30 (antonella.difranco): el Black Friday de Brasil B2B termina el lun 30/11 (el calendario marca Cyber Monday
+    # hasta el 2/12 y estiraba todo el evento B2B hasta esa fecha). B2B2C Brasil queda como el calendario por ahora.
+    ("b2b", "Brasil", "Black Friday", 2026): {"fin": "2026-11-30"},
 }
 
 
