@@ -30,17 +30,18 @@
     '.ys-left{flex:1.25;min-width:0;display:flex;flex-direction:column;gap:6px;min-height:0}',
     '.ys-right{flex:2;min-width:0;display:flex;flex-direction:column;gap:6px;min-height:0}',
     '.ys-row{flex:1;min-height:0;display:flex;flex-direction:column}',
-    '.ys-tbl{width:100%;border-collapse:collapse;font-size:10.5px}',
-    '.ys-tbl th{background:#550fed;color:#fff;font-weight:700;padding:3px 5px;text-align:right;white-space:nowrap}',
+    '.ys-tbl{width:100%;border-collapse:collapse;font-size:12px}',
+    '.ys-tbl th{background:#550fed;color:#fff;font-weight:700;padding:5px 7px;text-align:right;white-space:nowrap}',
     '.ys-tbl th:first-child,.ys-tbl td:first-child{text-align:left}',
-    '.ys-tbl td{padding:3px 5px;text-align:right;border-bottom:1px solid var(--fl-line);white-space:nowrap}',
+    '.ys-tbl td{padding:6px 7px;text-align:right;border-bottom:1px solid var(--fl-line);white-space:nowrap}',
     '.ys-tbl .ys-sep{border-left:2px solid #d9d2fb}',
     '.ys-tbl tr.tot td{font-weight:800;border-top:1.5px solid #550fed;background:#f6f3ff}',
-    '.ys-tbl .ys-sub th{background:#ece6ff;color:#3d2a8a;font-size:9.5px}',
+    '.ys-tbl .ys-sub th{background:#ece6ff;color:#3d2a8a;font-size:10.5px}',
     '.ys-pos{color:var(--fl-green);font-weight:700}.ys-neg{color:var(--fl-red);font-weight:700}',
     '.ys-sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}',
-    '.ys-notes{font-size:11px;line-height:1.35;color:var(--fl-ink2);border-top:1px solid var(--fl-line);padding-top:6px}',
-    '.ys-notes p{margin:0 0 5px}.ys-notes b{color:#3d2a8a}',
+    '.ys-notes{font-size:14px;line-height:1.4;color:#3d2a8a;padding:22px 0 0 4px}',
+    '.ys-notes ul{margin:0;padding-left:22px}.ys-notes li{margin:0 0 8px}.ys-notes b{color:#550fed}',
+    '.ys-notes .ys-foot{font-size:10px;color:var(--fl-ink3);margin-top:10px}',
   ].join('\n');
   (document.head || document.documentElement).appendChild(css);
 
@@ -98,7 +99,7 @@
       return { seg: o, n: n, proj: proj, parts: parts };
     }
     var ms = fy.map(function (d) { return d.date.slice(0, 7); });
-    return { fy: fy, ytd: ytd(sub, mk, L, fxG), h2: period(ms.slice(6)) };
+    return { fy: fy, ytd: ytd(sub, mk, L, fxG), h1: period(ms.slice(0, 6)), h2: period(ms.slice(6)) };
   }
 
   // YTD: abril → último día con actuals, contra los MISMOS días del LY (actuals_ly diario) y el Budget de esos días.
@@ -124,7 +125,7 @@
   function table(tag, pers) {
     var head = '<tr><th rowspan="2" style="vertical-align:bottom">' + esc(tag) + '</th>' + pers.map(function (p) {
       return '<th colspan="5" class="ys-sep" style="text-align:center">' + esc(p.lbl) + '</th>'; }).join('') + '</tr>' +
-      '<tr class="ys-sub">' + pers.map(function () { return '<th class="ys-sep">Real</th><th>Δ YoY</th><th>YoY %</th><th>Δ YoY Bud</th><th>Gap</th>'; }).join('') + '</tr>';
+      '<tr class="ys-sub">' + pers.map(function () { return '<th class="ys-sep">Real</th><th>Δ YoY</th><th>YoY %</th><th>Δ YoY Bud</th><th>Gap vs Bud</th>'; }).join('') + '</tr>';
     function cells(x) {
       var d = x.real - x.ly, db = x.bud - x.ly, g = x.real - x.bud;
       return '<td class="ys-sep">' + W.fmtShort(x.real) + '</td><td class="' + cls(d) + '">' + money(d) + '</td><td class="' + cls(pct(x.real, x.ly)) + '">' + pcN(x.real, x.ly) + '</td>' +
@@ -145,29 +146,25 @@
   function nrRitmo(a, b) { var r = ritmo(a, b, 10); return r === 'sostiene' ? 'creciendo en línea' : r === 'acelera' ? 'acelerando' : 'desacelerando'; }
   function ritmo(a, b, dif) { return b - a > dif ? 'acelera' : a - b > dif ? 'desacelera' : 'sostiene'; }
 
-  // Lectura en tres bloques: FVM de Existentes (por qué acelera: margen FVM/NR), NR de Existentes (en línea), y dónde está el gap vs Budget
-  function notes(S, fyL, ytdLbl) {
-    var nY = S.nr.ytd.seg, nH = S.nr.h2.seg, fY = S.fvm.ytd.seg, fH = S.fvm.h2.seg, out = [];
-    var mY = mg(fY.f.real, nY.f.real), mH = mg(fH.f.real, nH.f.real), mL = mg(fH.f.ly, nH.f.ly);
-    out.push('<p><b>FVM de Existentes ' + ritmo(yy(fY.f), yy(fH.f), 5) + ':</b> ' + pc(yy(fY.f)) + ' YoY ' + ytdLbl + ' (' + money(fY.f.real - fY.f.ly) + ') → ' + pc(yy(fH.f)) +
-      ' en H2 Act+Proy (' + money(fH.f.real - fH.f.ly) + '). Crece más que el NR porque mejora el margen: FVM / NR de Existentes ' + pp(mY) + ' ' + ytdLbl + ' y ' + pp(mH) +
-      ' en H2, contra ' + pp(mL) + ' en el H2 del LY.</p>');
-    out.push('<p><b>NR de Existentes ' + nrRitmo(yy(nY.f), yy(nH.f)) + ':</b> ' + pc(yy(nY.f)) + ' ' + ytdLbl + ' → ' + pc(yy(nH.f)) + ' en H2, ' + money(nH.f.real - nH.f.bud) + ' vs el crecimiento del Budget en H2 (' +
-      pc(yy(nH.f)) + ' real vs ' + pc(pct(nH.f.bud, nH.f.ly)) + ' Budget).</p>');
-    var tH = sum(S.nr.h2), gT = nH.t.real - nH.t.bud, gH = nH.h.real - nH.h.bud;
-    out.push('<p><b>El gap de NR vs Budget en H2 (' + money(tH.real - tH.bud) + ') está en las cuentas nuevas:</b> TBD ' + money(gT) + ' (Budget de partners por firmar ' + W.fmtShort(nH.t.bud) + '; real a la fecha ' + W.fmtShort(nH.t.act) +
-      ' y ' + W.fmtShort(nH.t.real - nH.t.act) + ' proyectado por el Run Rate) y Onboarding ' + money(gH) + ' (crece ' + money(nH.h.real - nH.h.ly) + ' vs ' + money(nH.h.bud - nH.h.ly) + ' esperado).</p>');
-    // Cómo se arma el gap de H2: lo que ya pasó (oct → último día) vs lo que pone la proyección Run Rate (resto del H2)
-    function split(per) { var a = 0, ba = 0, r = 0, b = 0; SEGS.forEach(function (k) { var x = per.seg[k]; a += x.act; ba += x.budAct; r += x.real; b += x.bud; });
-      return { tot: r - b, act: a - ba, proj: (r - a) - (b - ba) }; }
-    var gN = split(S.nr.h2), gF = split(S.fvm.h2), Lm = dLbl(W._rawB2BC.meta.last_actuals_date);
-    out.push('<p><b>De dónde sale el gap de H2 vs Budget:</b> NR ' + money(gN.tot) + ' = ' + money(gN.act) + ' real de oct a ' + Lm + ' ' + money(gN.proj) + ' de la proyección Run Rate; FVM ' +
-      money(gF.tot) + ' = ' + money(gF.act) + ' real ' + money(gF.proj) + ' de la proyección' + (gF.act < 0 && gF.tot > 0 ? ' (lo que ya pasó viene abajo del Budget: el positivo depende del Run Rate de lo que falta)' : '') + '.</p>');
-    var lag = S.nr.h2.parts.filter(function (x) { return x.gap < 0; }).sort(function (a, b) { return a.gap - b.gap; }).slice(0, 5);
-    if (lag.length) out.push('<p><b>Onboarding más atrasado en H2</b> (NR real vs Budget): ' + lag.map(function (x) { return esc(x.p) + ' ' + money(x.gap); }).join(', ') + '.</p>');
-    out.push('<p style="color:var(--fl-ink3);font-size:10px">YTD = abr → último día vs mismos días del LY. H2 = actual + Run Rate. ' +
-      'Δ YoY Bud = Budget − LY · Gap = Real − Budget. Existentes = mismas cuentas los dos años. ' + (W._orgTargetFlow_() === 'budget' ? 'Organic: todo a TC Budget (gap = oficial del Flow).' : 'Montos sin Organic a TC Budget.') + (S.nr.ytd.lyOk ? '' : ' ⚠ El LY diario no cubre todo el YTD.') + '</p>');
-    return '<div class="ys-notes">' + out.join('') + '</div>';
+  // Lectura (formato del equipo, 2026-11-30): dónde está el faltante de NR en H2 (TBD / Onboarding / Existing, % vs Budget),
+  // cómo vino el H1 contra el Budget y los partners Onboarding más atrasados en H2
+  function gp(x) { return x.bud ? (x.real / x.bud - 1) * 100 : null; }   // % vs Budget
+  function notes(S) {
+    var h1 = S.nr.h1.seg, h2 = S.nr.h2.seg, t1 = sum(S.nr.h1), t2 = sum(S.nr.h2), gap2 = t2.real - t2.bud, out = [];
+    var gT = h2.t.real - h2.t.bud, gH = h2.h.real - h2.h.bud, gF = h2.f.real - h2.f.bud;
+    var shT = gap2 < 0 && gT < 0 ? Math.round(gT / gap2 * 20) * 5 : null;   // participación del TBD en el gap, redondeada a 5pp
+    if (gap2 < 0) out.push('<li><b>Net Revenues:</b> El faltante está en las cuentas nuevas:<br>' +
+      'TBD: ' + pc(gp(h2.t)) + ' vs Budget.' + (shT != null && shT >= 30 ? ' Explica cerca del ' + Math.min(shT, 100) + '% del gap.' : '') + (h2.t.bud > h2.t.real ? ' Los partners por firmar todavía no generan revenue.' : '') + '<br>' +
+      'Onboarding: ' + pc(gp(h2.h)) + ' vs Budget.<br>' +
+      'Existing: ' + (gF >= 0 ? 'compensa con ' : '') + pc(gp(h2.f)) + (gF >= 0 ? '.' : ' vs Budget.') + '</li>');
+    else out.push('<li><b>Net Revenues:</b> H2 ' + money(gap2) + ' arriba del Budget (' + pc(gp(t2)) + ').</li>');
+    var up = ['f', 'h'].filter(function (k) { return h1[k].real >= h1[k].bud; });
+    out.push('<li>H1 fue ' + (t1.real >= t1.bud ? 'mejor' : 'peor') + ' que el budget: NR ' + pc(yy(t1)) + ' YoY' +
+      (up.length === 2 ? ', con Existing y Onboarding los dos arriba del Budget' : up.length === 1 ? ', con ' + (up[0] === 'f' ? 'Existing' : 'Onboarding') + ' arriba del Budget' : ', con Existing y Onboarding abajo del Budget') + '</li>');
+    var lag = S.nr.h2.parts.filter(function (x) { return x.gap < 0; }).sort(function (a, b) { return a.gap - b.gap; }).slice(0, 5).map(function (x) { return esc(x.p); });
+    if (lag.length) out.push('<li><b>Onboarding más atrasado en H2</b>: ' + (lag.length > 1 ? lag.slice(0, -1).join(', ') + ' y ' + lag[lag.length - 1] : lag[0]) + '.</li>');
+    return '<div class="ys-notes"><ul>' + out.join('') + '</ul><div class="ys-foot">H1 = real abr–sep. H2 = actual + Run Rate. Δ YoY Bud = Budget − LY · Gap vs Bud = Real − Budget. Existing = mismas cuentas los dos años. ' +
+      (W._orgTargetFlow_() === 'budget' ? 'Organic: todo a TC Budget (gap = oficial del Flow).' : 'Montos sin Organic a TC Budget.') + '</div></div>';
   }
 
   // Control: Real y Budget por segmento tienen que dar lo mismo que los números oficiales del Flow vs Budget
@@ -187,7 +184,7 @@
     var S = {}; MK.forEach(function (mk) { S[mk] = build(mk); });
     check(S);
     var fyL = W.flFyLbl_(W._rawB2BC.meta.last_actuals_date), n2 = S.nr.h2.seg;
-    var L = W._rawB2BC.meta.last_actuals_date, ytdLbl = 'YTD a ' + dLbl(L);
+    var L = W._rawB2BC.meta.last_actuals_date;
     // Título con el formato del equipo: "FY 27 WLs | Farming acelera el FVM en H2 al +79% vs un YTD al +19% con un NR creciendo en línea"
     var fyT = fyL.replace(/^FY/, 'FY '), fv = [yy(S.fvm.ytd.seg.f), yy(S.fvm.h2.seg.f)], nv = [yy(S.nr.ytd.seg.f), yy(n2.f)];
     var nrTxt = nrRitmo(nv[0], nv[1]);
@@ -202,12 +199,10 @@
       return '<div class="ys-row"><div class="fl-chart-title">' + W.FLOW_MET[mk].label + ', en $</div>' + legend +
         '<div class="fl-canvas-wrap" style="flex:1;min-width:0;min-height:0"><canvas id="' + cid + '"></canvas></div></div>';
     }).join('');
-    var tables = MK.map(function (mk) {
-      return table(mk === 'nr' ? 'NR' : 'FVM', [{ lbl: 'YTD ' + fyL + ' (abr → ' + dLbl(L) + ')', d: S[mk].ytd }, { lbl: 'H2 ' + fyL + ' (Act+Proy)', d: S[mk].h2 }]);
-    }).join('');
+    var tables = table('NR', [{ lbl: 'H1 ' + fyL + ' (abr–sep, real)', d: S.nr.h1 }, { lbl: 'H2 ' + fyL + ' (oct–mar, Act+Proy)', d: S.nr.h2 }]);
     return '<div class="flow-slide"><div class="fl-head"><div class="fl-title flm-t2" title="' + esc(title) + '"><small>' + esc(kick) + '</small>' + esc(title) + '</div>' +
       '<div class="fl-brand">' + W.flLogo_() + '</div></div><div class="fl-rule"></div>' +
-      '<div class="fl-body ys-body"><div class="ys-left">' + charts + '</div><div class="ys-right">' + tables + notes(S, fyL, ytdLbl) + '</div></div></div>';
+      '<div class="fl-body ys-body"><div class="ys-left">' + charts + '</div><div class="ys-right">' + tables + notes(S) + '</div></div></div>';
   }
 
   var def = { kind: 'b2b2c_yoy_seg', name: 'B2B2C — Crecimiento YoY por segmento' };
