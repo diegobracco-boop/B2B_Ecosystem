@@ -17,8 +17,9 @@ Ownia: la solapa la agrega Ownia_B2B_Ecosystem/public/daily-layout.js; Apps Scri
 
 No toca daily_sync.py ni los JSON que leen las landings de Apps Script.
 
-Run: py industry_events_sync.py [--calendarios <carpeta>] [--ly-year 2025] [--no-upload] [--out archivo]
-Correrlo de nuevo cuando cambien los calendarios (el LY no cambia).
+Run: py industry_events_sync.py [--calendarios <carpeta>] [--ly-year 2025] [--reuse-ly] [--no-upload] [--out archivo]
+Correrlo de nuevo cuando cambien los calendarios, OVERRIDES o AGREGAR (el LY no cambia: con --reuse-ly se toma
+del JSON ya publicado y no hace falta el Datalake).
 """
 import sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
@@ -42,7 +43,7 @@ FILE_NAME = "industry_events.json"
 _INICIO = "\nimport os"
 _FIN = '\nprint(f"\\n--- Actuals FY'
 # Definiciones que están DESPUÉS del corte (subida a Drive): se extraen por nombre.
-_DEFS_DRIVE = ("DRIVE_SCOPES", "_get_drive_service", "upload_to_drive")
+_DEFS_DRIVE = ("DRIVE_SCOPES", "_get_drive_service", "upload_to_drive", "_download_json_from_drive")
 
 CALENDARIOS = {
     # lob → (archivo, hojas). B2C de referencia usa el calendario de WLs (mismos eventos de retail).
@@ -73,6 +74,32 @@ OVERRIDES = {
     # hasta el 2/12 y estiraba todo el evento B2B hasta esa fecha). B2B2C Brasil queda como el calendario por ahora.
     ("b2b", "Brasil", "Black Friday", 2026): {"fin": "2026-11-30"},
 }
+
+# Eventos que el calendario no tiene y se suman a mano: (lob, país, familia, inicio, fin), sin pre ni post.
+# Si el calendario ya trae ese evento (mismo lob, país, familia y año), manda el calendario.
+AGREGAR = [
+    # 2026-12-01 (antonella.difranco): Black Friday B2B también para México (en el calendario B2B solo tiene El Buen Fin)
+    # y Globales (Other Countries, no figura en el calendario B2B), con los días de Chile/Colombia/Ecuador/Perú.
+    # 2025 con los mismos días de la semana, para que comparen contra ese evento.
+    ("b2b", "Mexico", "Black Friday", "2025-11-28", "2025-12-01"),
+    ("b2b", "Mexico", "Black Friday", "2026-11-27", "2026-11-30"),
+    ("b2b", "Other Countries", "Black Friday", "2025-11-28", "2025-12-01"),
+    ("b2b", "Other Countries", "Black Friday", "2026-11-27", "2026-11-30"),
+]
+
+
+def agregar_eventos(eventos):
+    ya = {(e["lob"], e["pais"], e["familia"], e["anio"]) for e in eventos}
+    out = []
+    for lob, pais, fam, ini, fin in AGREGAR:
+        i, f = pd.Timestamp(ini), pd.Timestamp(fin)
+        if (lob, pais, fam, i.year) in ya:
+            print(f"  AGREGAR: {lob} {pais} {fam} {i.year} ya está en el calendario, queda el del calendario")
+            continue
+        out.append({"lob": lob, "pais": pais, "familia": fam, "nombre": fam, "anio": int(i.year),
+                    "inicio": ini, "fin": fin, "dias": (f - i).days + 1,
+                    "pre": 0, "post": 0, "pre_cal": True, "post_cal": True})
+    return out
 
 
 def _defs_daily_sync():
@@ -261,6 +288,8 @@ def main():
     ap.add_argument("--calendarios", help="carpeta con los dos Excel de calendario (default: OneDrive 'Estacionalidad Diaria')")
     ap.add_argument("--ly-year", type=int, default=date.today().year - 1, help="año del LY a completar (default: año pasado)")
     ap.add_argument("--no-upload", action="store_true", help="no sube a Drive (solo escribe --out)")
+    ap.add_argument("--reuse-ly", action="store_true",
+                    help="reusa el LY (ly_ext) del industry_events.json ya publicado en Drive, sin ir al Datalake (sirve cuando solo cambian los eventos)")
     ap.add_argument("--out", help="además guarda el JSON en este archivo")
     args = ap.parse_args()
 
@@ -272,11 +301,24 @@ def main():
         ev = armar_eventos(cal, lob)
         print(f"  {lob}: {len(ev)} eventos ({archivo})")
         eventos += ev
+    extra = agregar_eventos(eventos)
+    if extra:
+        print(f"  a mano (AGREGAR): {len(extra)} eventos")
+    eventos += extra
     eventos.sort(key=lambda e: (e["lob"], e["inicio"], e["pais"]))
 
     ds = _defs_daily_sync()
     desde, hasta = date(args.ly_year, 11, 1), date(args.ly_year, 12, 31)
-    ly = bajar_ly(ds, desde, hasta)
+    ly = None
+    if args.reuse_ly:
+        prev = ds["_download_json_from_drive"](FILE_NAME)
+        if prev and prev.get("ly_ext") and prev.get("meta", {}).get("ly_ext_from") == str(desde):
+            ly = prev["ly_ext"]
+            print(f"  LY {desde} → {hasta}: reusado del {FILE_NAME} publicado (generado {prev['meta'].get('generated_at')})")
+        else:
+            raise SystemExit(f"--reuse-ly: no encuentro en Drive un {FILE_NAME} con el LY desde {desde}; correr sin --reuse-ly")
+    if ly is None:
+        ly = bajar_ly(ds, desde, hasta)
 
     payload = {
         "meta": {

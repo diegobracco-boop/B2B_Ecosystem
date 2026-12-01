@@ -33,6 +33,10 @@
   function segOf(key) { return SEGS.filter(function (s) { return s.key === key; })[0]; }
   var OTHER = { USA: 'Other Countries', Paraguay: 'Other Countries', Uruguay: 'Other Countries' };
   var TOTAL = '__total';
+  // Nombre que se ve (2026-12-01, antonella.difranco): Other Countries se muestra como "Globales", como en el Benchmark.
+  // El dato y el value del selector siguen siendo 'Other Countries'.
+  var PAIS_LBL = { 'Other Countries': 'Globales' };
+  function paisLbl(p) { return PAIS_LBL[p] || p; }
   var GROUP_GAP = 10;   // eventos de la misma familia que arrancan con ≤ 10 días de diferencia = mismo grupo
   var MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -493,7 +497,7 @@
       var gs = groups.filter(function (g) { return status(g.pairs[0]).k === k; });
       if (!gs.length) return;
       h += '<optgroup label="' + ST_LBL[k] + '">' + gs.map(function (g) {
-        var who = g.pairs.length > 1 ? g.pairs.length + ' países' : g.pairs[0].cy.pais;
+        var who = g.pairs.length > 1 ? g.pairs.length + ' países' : paisLbl(g.pairs[0].cy.pais);
         return '<option value="' + esc(g.id) + '"' + (g.id === st.sel.g ? ' selected' : '') + '>' +
           esc(g.familia + ' · ' + who + ' · ' + fmtRange(g.inicio, g.fin)) + '</option>';
       }).join('') + '</optgroup>';
@@ -504,7 +508,7 @@
       var ps = g.pairs.slice().sort(function (a, b) { return pairStats(st.lob, b).lyFull - pairStats(st.lob, a).lyFull; });
       h += '<span class="iet-ctrl-lbl">País</span><select class="iet-select" data-fn="pais">' +
         '<option value="' + TOTAL + '">Total ' + g.pairs.length + ' países</option>' +
-        ps.map(function (p) { return '<option value="' + esc(p.cy.pais) + '"' + (st.sel.pais === p.cy.pais ? ' selected' : '') + '>' + esc(p.cy.pais) + '</option>'; }).join('') +
+        ps.map(function (p) { return '<option value="' + esc(p.cy.pais) + '"' + (st.sel.pais === p.cy.pais ? ' selected' : '') + '>' + esc(paisLbl(p.cy.pais)) + '</option>'; }).join('') +
         '</select>';
     }
     return h;
@@ -538,7 +542,7 @@
   function headlineHtml(g, pairs, ks, kb, gap, y, vb) {
     var s0 = status(pairs[0]), single = pairs.length === 1 ? pairs[0] : null, L = lobName(st.lob);
     var when = s0.k === 'live' ? 'día ' + s0.done + ' de ' + pairs[0].cy.dias : s0.k === 'done' ? 'terminado' : (s0.days ? 'empieza en ' + s0.days + ' días' : 'empieza hoy');
-    var h = '<b>' + esc(g.familia + (single ? ' ' + single.cy.pais : '')) + '</b> · ' + when + ': ';
+    var h = '<b>' + esc(g.familia + (single ? ' ' + paisLbl(single.cy.pais) : '')) + '</b> · ' + when + ': ';
     if (s0.k === 'next') {
       var lyT = 0; pairs.forEach(function (p) { lyT += pairStats(st.lob, p).lyFull; });
       return '<div class="iet-hl">' + h + 'en ' + (y - 1) + ' ' + L + ' vendió ' + fmtMoney(lyT) + ' en este evento.</div>';
@@ -549,7 +553,7 @@
     h += '.';
     var l2 = [];
     if (!single) {   // países que más suman / restan
-      var cs = pairs.map(function (p) { var x = pairStats(st.lob, p); return [p.cy.pais, x.cy != null && !x.perDay ? x.cyD - x.ly : null]; }).filter(function (x) { return x[1] != null; });
+      var cs = pairs.map(function (p) { var x = pairStats(st.lob, p); return [paisLbl(p.cy.pais), x.cy != null && !x.perDay ? x.cyD - x.ly : null]; }).filter(function (x) { return x[1] != null; });
       var up = cs.filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 2);
       var dn = cs.filter(function (x) { return x[1] < 0; }).sort(function (a, b) { return a[1] - b[1]; }).slice(0, 2);
       if (up.length || dn.length) l2.push('Por país: ' + (up.length ? 'suman ' + listD(up) : '') + (up.length && dn.length ? '; ' : '') + (dn.length ? 'restan ' + listD(dn) : '') + '.');
@@ -601,7 +605,7 @@
       var s = seriesAt(st.lob, pairs, ps);
       return { ps: ps, cy: s.cy, cyD: s.cyD, ly: s.ly };
     });
-    var title = g.familia + ' · ' + (single ? single.cy.pais : 'Total ' + g.pairs.length + ' países');
+    var title = g.familia + ' · ' + (single ? paisLbl(single.cy.pais) : 'Total ' + g.pairs.length + ' países');
     var sub = single
       ? fmtRange(single.cy.inicio, single.cy.fin) + ' ' + y + ' vs ' + fmtRange(single.ly.inicio, single.ly.fin) + ' ' + (y - 1) + (single.ly.match ? '' : ' (mismas fechas −364 d)')
       : 'Suma de los países, cada uno alineado a su propio día de evento';
@@ -629,7 +633,7 @@
     if (live) foot.push('En curso: ' + y + ' a la fecha vs los mismos días de evento de ' + (y - 1) + '.');
     foot.push('vs Budget = real vs Budget diario del Daily en los mismos días (B2C no tiene Budget diario). vs B2C = YoY de la línea menos YoY de B2C en los mismos días (pp). Participación vs B2C = la línea / (la línea + B2C) en los mismos días, con su cambio en pp vs el mismo día de evento de ' + (y - 1) + '. Share = % del total B2B2C + B2B MIN + B2B API + B2C; en el detalle por día solo se calcula si las cuatro líneas tienen dato. B2B en base GD.');
     foot.push(orgOn()
-      ? 'Organic YES (en "+ Filtros"), mismo criterio que el Daily: los montos de ' + y + ' van a TC Budget del mes (real × TC Actuals / TC Budget) y el Budget y ' + (y - 1) + ' quedan nominales, así los números coinciden con el Daily. El YoY se calcula como en el Daily (opción B): ' + y + ' a TC Actuals de ' + (y - 1) + ' del mismo mes contra ' + (y - 1) + ', por eso no sale de dividir los dos montos que se ven. Países sin TC (Other Countries, USA): sin convertir.'
+      ? 'Organic YES (en "+ Filtros"), mismo criterio que el Daily: los montos de ' + y + ' van a TC Budget del mes (real × TC Actuals / TC Budget) y el Budget y ' + (y - 1) + ' quedan nominales, así los números coinciden con el Daily. El YoY se calcula como en el Daily (opción B): ' + y + ' a TC Actuals de ' + (y - 1) + ' del mismo mes contra ' + (y - 1) + ', por eso no sale de dividir los dos montos que se ven. Países sin TC (Globales: Other Countries, USA): sin convertir.'
       : 'Organic NO: todo en USD nominales (con el efecto del tipo de cambio).');
     if (days.fallback.length) foot.push('Sin este evento en su calendario, ' + days.fallback.join(' y ') + ' usa las fechas del calendario elegido.');
     var h = '<div class="tcard iet-card"><div class="card-hdr"><span class="card-ttl">' + esc(title) + ' ' + statusHtml(pairs[0]) + '</span><span class="bench-sub">' + esc(sub) + '</span></div>' +
