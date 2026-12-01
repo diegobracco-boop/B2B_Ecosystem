@@ -20,9 +20,10 @@
  *   Datalake, OC del contable, tablas H1 / H2. El "at risk" del título lo calcula esa página (NR) y
  *   el OC se estima con el margen OC/NR del Budget H2 de B2B2C del contable (&ocm=).
  *   Switch "COI Brasil" del deck (default Excluir): afecta esa slide (&coibr=) y el FVM gestional de la sección EVOLUTIVO MENSUAL.
- *   Después de "Proyección vs Forecast BTB": sección "EVOLUTIVO MENSUAL · Managerial Information" (2026-11-30, Diego): carátula y NR y FVM
- *   mensual vs Budget y LY del P&L GESTIONAL de White Labels, API y HTML (sMgrMonthly, getData de P&L Managerial; B2B por RI). Hasta el
- *   30/11 eran NR y OC contable (sOcMonthly). Barras baseline (real + Run Rate) vs Budget y LY por mes, YoY debajo, columna FY.
+ *   Después de "Proyección vs Forecast BTB": NR y OC mensual CONTABLE vs Budget y LY de White Labels, API y HTML (sOcMonthly) y después la
+ *   sección "EVOLUTIVO MENSUAL · Managerial Information" (2026-11-30, Diego): carátula y NR y FVM mensual del P&L GESTIONAL de las mismas
+ *   tres (sMgrMonthly, getData de P&L Managerial; B2B por RI). Desde el 2026-12-01 van las dos versiones. Barras baseline (real + Run
+ *   Rate) vs Budget y LY por mes, YoY debajo, columna FY.
  *   Después: "B2B2C FVM vs OC" (sFvmOc, getFvmOcBridge del Hub): mes cerrado + 2 de Run Rate, FVM y OC vs año anterior y el puente del Δ OC.
  *   Al final (2026-11-03): las slides de "Mis slides" marcadas "Agregar al final del Flow mensual" (inFlow, de cualquier
  *   dueño), con el render de public/hub-builder.js (OwniaBuilder.flowSlides). Van al final para no correr los índices
@@ -140,6 +141,9 @@
       REG.forEach(function (r) { keys.push(c + '_' + r[0]); list.push(params({ lob: 'b2b', canal: c, pais: r[2] })); });
     });
     MAY_Q.forEach(function (q) { keys.push(q[0]); list.push(params({ lob: 'b2b', canal: 'may', pais: q[1], producto: q[2] })); });
+    // Títulos de NR y OC mensual contable (sOcMonthly): siempre con crecimiento orgánico. Con Organic apagado se piden aparte las
+    // tres series con Organic (mismo pedido); con Organic prendido, se usan las del deck.
+    if (!organicOn()) ['b2b2c', 'may', 'min'].forEach(function (k) { var p = params(SEG[k]); p.organic = 'forecast'; keys.push('org_' + k); list.push(p); });
     return callEvo(list).then(function (res) {
       var d = {};
       keys.forEach(function (k, i) { d[k] = { s: series(res[i]), raw: res[i] }; });
@@ -351,10 +355,10 @@
   //   4. solo el FVM crece · 5. el último mes cerrado crece · 6. los meses de Run Rate crecen. Nunca muestra un YoY negativo; si nada
   //   crece, queda el título descriptivo.
   var OM_SHORT = { b2b2c: 'White Labels', may: 'API', min: 'HTML' };
-  function omTitle(n, s, k2, lbl2, ci) {
+  function omTitle(n, s, k2, lbl2, ci, siempreOrg) {
     var ok = function (v) { return isFinite(v) && v > 0 && v < 1000; };
     var p = function (v) { return pc(v, v < 10 ? 1 : 0); };
-    var org = organicOn() ? ' orgánico' : '';
+    var org = (siempreOrg || organicOn()) ? ' orgánico' : '';
     var fyN = agg(s.nr, range(0, 11)), fyO = agg(s[k2], range(0, 11)), gN = fyN.yoy, gO = fyO.yoy;
     var streak = 0;
     for (var i = ci; i >= 0; i--) { if (ok(yoyOf(s.nr[i]))) streak++; else break; }
@@ -367,6 +371,26 @@
     if (ok(lastM)) return n + ': ' + MES[+fyPeriods()[ci].slice(5) - 1].toLowerCase() + ' cerró con NR ' + p(lastM) + org + ' vs LY';
     if (ci < 11 && ok(rr)) return n + ': el Run Rate proyecta NR ' + p(rr) + org + ' vs LY';
     return '';
+  }
+  // NR y OC mensual CONTABLE vs Budget y LY (2026-11-03; vuelve el 2026-12-01, Diego: el Flow lleva las dos versiones, contable y
+  // gestional). Mismo gráfico (omPanel); título con el crecimiento orgánico siempre (con Organic apagado, de las series org_ de loadAll).
+  function sOcMonthly(c) {
+    var s = state.data[c].s, ci = closedIdx(), P = fyPeriods(), nextM = P[ci + 1];
+    var hatch = 'background:repeating-linear-gradient(45deg,' + OM_C.base + ' 0 2px,#efeafd 2px 4.5px);outline:1px solid ' + OM_C.base;
+    var desc = fyTag().replace("FY'", 'FY ') + ' | ' + (OM_NAME[c] || SEG[c].name) + ' · NR y OC mensual vs Budget y LY', t = '';
+    try { t = omTitle(OM_SHORT[c], (state.data[organicOn() ? c : 'org_' + c] || state.data[c]).s, 'oc', 'OC', ci, true); } catch (e) { console.warn('[hub-slides] título NR y OC mensual:', e); }
+    // títulos largos, un poco más chicos para que entren en una línea al lado del logo
+    return head(t ? '<span' + (t.length > 52 ? ' style="font-size:25px"' : '') + '>' + esc(t) + '</span>' : desc,
+        (t ? desc + ' · ' : '') +
+        'Baseline = real cerrado hasta ' + monthLabel(state.month) + (nextM ? ' + Run Rate desde ' + monthLabel(nextM) : '')) +
+      '<div class="hs-omleg"><span><i class="hs-omi" style="background:' + OM_C.ly + '"></i>LY</span>' +
+      '<span><i class="hs-omi" style="background:' + OM_C.base + '"></i>Baseline · real</span><span><i class="hs-omi" style="' + hatch + '"></i>Baseline · Run Rate</span>' +
+      '<span><i class="hs-omi" style="background:' + OM_C.bud + '"></i>Budget</span><span class="hs-omu">USD $M</span></div>' +
+      omPanel(c, 'nr', s.nr, 'Net Revenue', ci, P) + omPanel(c, 'oc', s.oc, 'Operating Contribution', ci, P) +
+      // Highlights (2026-11-27, Diego): cuadro editable debajo de OC, guardado por mes como el resto de los textos del deck
+      '<div class="hs-omhl">' + noteBox('om_' + c + '_highlights', 'Highlights', '') + '</div>' +
+      '<div class="hs-otn">YoY = real vs mismo mes del año anterior' + (organicOn() ? ' (Organic: el real a TC del año anterior)' : '') +
+      ' · FY = real + Run Rate; Budget % = Baseline / Budget − 1 · n/d: base negativa o cero</div>' + foot();
   }
   // Sección "EVOLUTIVO MENSUAL · Managerial Information" (2026-11-30, Diego): carátula + NR y FVM mensual del P&L GESTIONAL
   // (getData de P&L Managerial, loadMgr) de White Labels, API y HTML, con el mismo gráfico que tenían NR y OC contable. B2B por
@@ -880,6 +904,10 @@
       ['B2B-MAY por región', sRegions('may')],
       ['Proyección vs Budget', sOutlook('budget'), false, 'budget'],
       ['Proyección vs Forecast', sOutlook('btb'), false, 'btb'],
+      // NR y OC mensual contable (vuelven el 2026-12-01: el Flow lleva las dos versiones)
+      ['White Labels NR y OC mensual vs Budget y LY', sOcMonthly('b2b2c')],
+      ['API NR y OC mensual vs Budget y LY', sOcMonthly('may')],
+      ['HTML NR y OC mensual vs Budget y LY', sOcMonthly('min')],
       // Sección EVOLUTIVO MENSUAL · Managerial Information (2026-11-30): carátula + NR y FVM gestional (B2B por RI)
       ['EVOLUTIVO MENSUAL · Managerial Information', sMgrCover(), false, null, true],
       ['White Labels NR y FVM mensual (Managerial)', sMgrMonthly('b2b2c')],
