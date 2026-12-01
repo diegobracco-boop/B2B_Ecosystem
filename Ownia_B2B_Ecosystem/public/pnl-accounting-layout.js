@@ -524,6 +524,7 @@
     });
     var ex = document.createElement('button');
     ex.type = 'button';
+    ex.id = 'pa-excel';
     ex.className = 'prd-btn';
     ex.textContent = '⬇ Excel';
     ex.title = 'Descarga la tabla en CSV (se abre en Excel / Google Sheets), con los valores sin redondear';
@@ -829,5 +830,91 @@
     new MutationObserver(fitSoon).observe(document.body, { childList: true, subtree: true });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSoon);   // las webfonts cambian los anchos
     fitSoon();
+  });
+})();
+
+/* "⬇ OC / GB" (2026-12-01, Antonella): solo en la sección API (B2B MAY). Al lado del "⬇ Excel", baja un CSV largo
+ * País × Mes × Escenario con Gross Bookings, Operating Contribution y OC/GB, con los mismos filtros que la tabla
+ * (Baseline / Goal elegidos, Organic, País, Producto). Sale del by_country de la última respuesta: los países son los
+ * grupos del dashboard (PAIS_GROUPS_BG: "Peru + Ecuador", "Other Countries"), más el Total. GB y OC se calculan con
+ * buildChartFromMonthly_JS_ (el mismo cálculo de los gráficos de evolución). Separador ; y coma decimal, como "⬇ Excel".
+ */
+(function () {
+  'use strict';
+  var W = window, last = null;
+  var EXPLICIT = ['brasil', 'mexico', 'argentina', 'colombia', 'chile', 'peru', 'ecuador', 'rg'];
+
+  function isApi() { return !!document.querySelector('#pa-sec-api.cont-stab-active'); }
+  function paisMatch(label, sel) {
+    if (!sel.length) return true;
+    var l = String(label).toLowerCase();
+    if (l === 'other countries') return sel.some(function (p) { return EXPLICIT.indexOf(p) < 0; });
+    return l.split(' + ').some(function (p) { return sel.indexOf(p) >= 0; });
+  }
+  function hasGb(g) {
+    var m = (((g || {}).baseline || {}).rr_monthly || {}).gross_bookings || {};
+    return Object.keys(m).some(function (k) { return Math.abs(m[k] || 0) > 0.5; });
+  }
+  function n(v, dec) { return isFinite(v) ? String(Math.round(v * Math.pow(10, dec)) / Math.pow(10, dec)).replace('.', ',') : ''; }
+  function cell(v) { var s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+
+  function exportOcGb() {
+    var d = last;
+    if (!d || !d.total || !d.by_country) { alert('La tabla todavía está cargando.'); return; }
+    var months = W._CONT_MONTHS_ORD || [], cutIdx = d.actuals_cutoff ? months.indexOf(d.actuals_cutoff) : -1;
+    var sel = ((W.getContableFilters().pais) || []).map(function (p) { return String(p).toLowerCase(); });
+    var ents = [];
+    Object.keys(d.by_country).forEach(function (k) { if (k !== 'Total' && hasGb(d.by_country[k]) && paisMatch(k, sel)) ents.push([k, d.by_country[k]]); });
+    ents.push(['Total', d.total]);
+    var scens = [['Baseline', W._epmBaselineLabel(), 'baseline'], ['Goal', W._epmGoalLabel(), 'goal']];
+    var lines = [['País', 'Mes', 'Escenario', 'Tipo', 'Gross Bookings (USD)', 'Operating Contribution (USD)', 'OC / GB'].map(cell).join(';')];
+    ents.forEach(function (e) {
+      scens.forEach(function (sc) {
+        var g = e[1][sc[2]] || {}, ser = W.buildChartFromMonthly_JS_(g.rr_monthly, g.ct_monthly);
+        ser.forEach(function (p, i) {
+          var gb = p['gross bookings'] || 0, oc = p['operating contribution'] || 0;
+          var tipo = sc[2] === 'goal' ? 'Goal' : (cutIdx >= 0 && i <= cutIdx ? 'Real' : 'Proyección');
+          lines.push([e[0], months[i] || i, sc[0] + ' (' + sc[1] + ')', tipo, n(gb, 2), n(oc, 2), Math.abs(gb) > 0.5 ? n(oc / gb, 6) : ''].map(cell).join(';'));
+        });
+      });
+    });
+    var org = typeof W._orgOn_ === 'function' && W._orgOn_() ? '_Organic' : '';
+    var name = ('PnL_API_OC_GB_por_pais_y_mes_' + (W.FY_TAG || '') + org).replace(/[^\w\-]+/g, '_') + '.csv';
+    var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  function sync() { var b = document.getElementById('pa-excel-ocgb'); if (b) b.style.display = isApi() ? '' : 'none'; }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var ex = document.getElementById('pa-excel');
+    if (!ex || typeof W.renderBaselineGoalTable !== 'function' || typeof W.buildChartFromMonthly_JS_ !== 'function' || typeof W.getContableFilters !== 'function') {
+      console.warn('[pnl-accounting-layout] sin "⬇ OC / GB": falta el botón Excel o alguna función del dashboard');
+      return;
+    }
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'pa-excel-ocgb';
+    b.className = 'prd-btn';
+    b.textContent = '⬇ OC / GB';
+    b.title = 'Descarga en CSV (se abre en Excel) Gross Bookings, Operating Contribution y OC/GB por país y por mes, Baseline y Goal, con los filtros de la tabla';
+    b.style.cssText = 'border:1px solid #d9d3ee;border-radius:999px';
+    b.addEventListener('click', exportOcGb);
+    ex.parentNode.insertBefore(b, ex.nextSibling);
+    var orig = W.renderBaselineGoalTable;
+    W.renderBaselineGoalTable = function (d) {
+      if (d && d.total) last = d;
+      var r = orig.apply(this, arguments);
+      sync();
+      return r;
+    };
+    var tabs = document.getElementById('header-subtabs');
+    if (tabs) tabs.addEventListener('click', function () { last = null; setTimeout(sync, 0); });
+    sync();
   });
 })();
