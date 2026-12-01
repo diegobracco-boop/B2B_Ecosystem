@@ -10,7 +10,9 @@
 // Last Run Rate sale de lastrunrate.json de Drive (= LastRunRate_OC). Volver a false cuando conso cargue la ronda correcta.
 // 2026-11-25: false. El LRR del consolidador ahora es actuals hasta el último cerrado + LRR de la tabla desde el mes siguiente
 // (especificacion en pnl-consolidador.js); en nov-mar ya coincide con lastrunrate.json. Con true vuelve a leer Drive.
-var LRR_DESDE_DRIVE_ = false;
+// 2026-11-30 (Diego): true otra vez. El LRR que conso cargó el 30/11 no cuadra con lo presentado (OC H2 oct-mar 33,76 nominal contra
+// 32,84 de lastrunrate.json = LastRunRate_OC del 3/11 + Reverso AxI, 31,44 organic): el Last RR vuelve a salir de Drive.
+var LRR_DESDE_DRIVE_ = true;
 var _consOrigRead_ = _readCanonical_;
 var _consOrigMaxMod_ = _canonicalsMaxMod_;
 

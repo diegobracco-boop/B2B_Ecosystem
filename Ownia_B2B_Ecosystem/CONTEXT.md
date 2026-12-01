@@ -301,6 +301,7 @@ Escenarios ACT, BGT, FC1, LRR, RR; años FY26 y FY27. **Pendiente con conso:** l
 ya usa solo AS REPORTED apenas la columna exista y `/consolidador/estado` avisa mientras falte.
 
 **LRR desde Drive (2026-11-24, Diego):** el escenario `LRR` de la tabla no es la ronda del RR que usa el equipo (`LastRunRate_OC`: septiembre y octubre vienen proyectados y no cerrados). Hasta que conso cargue la ronda correcta, el Last Run Rate del P&L Accounting y el Goal "Last Run Rate" del Hub salen de `lastrunrate.json` de Drive: `LRR_DESDE_DRIVE_ = true` en `gas-extras/pnl-accounting-consolidador.js` y `gas-extras/hub-consolidador.js` (los caches siguen también la fecha del archivo). Las otras series siguen en la tabla. Para volver: poner las dos en `false`. `/ingest/canon/lrr` sigue dando el de la tabla (ningún script lo usa).
+**Estado (2026-11-30, Diego): `LRR_DESDE_DRIVE_ = true`.** Se apagó el 25/11 (el LRR de la tabla coincidía con `lastrunrate.json` en nov-mar) y se volvió a prender el 30/11: el LRR que conso cargó ese día da OC H2 oct-mar 33,76 M nominal (B2B + B2B2C) contra 32,84 de `lastrunrate.json` (31,44 organic, lo presentado). `lastrunrate.json` = `LastRunRate_OC.csv` + Reverso AxI (+0,74 en H2, Other Incentives), el mismo ajuste que la app suma al RR: comparar contra el CSV crudo (32,10) mezcla bases.
 
 **Cómo se lee (código):**
 - `consolidador_compartido.py` — cliente del consolidador. **Copiar sin cambios** del instructivo de conso; si sacan uno nuevo, reemplazarlo entero.
