@@ -180,7 +180,7 @@ function lastRunRateRowsOrg_(baseRows) {
 
 function makeCacheKey_(p) {
   return JSON.stringify({
-    v:        37,   // 37: bridge de OC con palancas por negocio y barra de TC (fxBridge). 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
+    v:        38,   // 38: Fee SaaS en palancas (mapa por Managerial View). 37: bridge de OC con palancas por negocio y barra de TC (fxBridge). 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
     lob:      p.lob      || 'all',
     pais:     p.pais     || 'all',
     producto: p.producto || 'all',
@@ -958,6 +958,9 @@ function buildManMapRaw_(rows) {
     if (_OC_N3_.indexOf(n3) < 0) return;
     var n2 = String(r['p&l n2']||'').trim().toLowerCase() || n3;  // fallback a n3 si n2 vacío
     var mv = String(r['p&l managerial view']||'').trim() || 'Otros';
+    // Fee SaaS (income from outsourced services) siempre en palancas (2026-11-30, Diego): conso y el Budget ya lo traen ahí,
+    // pero lastrunrate.json de Drive (Glosario) le pone su propio Managerial View y en el bridge salía como concepto aparte.
+    if (mv.toLowerCase().indexOf('outsourced') >= 0) mv = 'palancas';
     var d   = new Date(r['fecha']);
     var ym  = d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0');
     var lob  = String(r['lob']     ||'').trim().toLowerCase();
@@ -1478,7 +1481,7 @@ function computeOcConceptWf_(p, actManMap, rrManMap, budManMap, lyManMap, fcManM
 // son los nominales: Goal nominal → Tipo de cambio → conceptos a TC constante → Baseline nominal. El concepto de TC lleva
 // baseline / goal = nominal − organic, así las sumas de la tabla cierran con los totales.
 function withFxConcept_(org, nom) {
-  var fx = { label: 'Tipo de cambio', fx: true,
+  var fx = { label: 'FX', fx: true,
              baseline: nom.baseTotal - org.baseTotal, budget: nom.budTotal - org.budTotal, runRate: nom.rrTotal - org.rrTotal,
              forecast: nom.fcTotal - org.fcTotal, lastYear: nom.lyTotal - org.lyTotal, components: [] };
   fx.deltaVsBud = fx.baseline - fx.budget; fx.deltaVsRR = fx.baseline - fx.runRate;

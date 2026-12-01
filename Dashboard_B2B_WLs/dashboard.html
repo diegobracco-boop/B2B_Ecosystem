@@ -3655,7 +3655,7 @@ function renderWf() {
       cCard.className = 'chart-card';
       cCard.innerHTML =
         '<h3>Operating Contribution <small>por concepto — '+goalLabel+' vs '+baseLabel+
-        (ocwf.fxBridge ? ' · Tipo de cambio = efecto de TC; el resto a TC Budget' : '')+'</small></h3>'+
+        (ocwf.fxBridge ? ' · FX = efecto de tipo de cambio; el resto a TC Budget' : '')+'</small></h3>'+
         '<div class="chart-wrap"><canvas id="wfc-oc-concept"></canvas></div>'+
         '<table class="mini-tbl" id="wft-oc-concept"></table>';
       row.appendChild(cCard);
@@ -3806,11 +3806,13 @@ function renderWf() {
       var baseTotal_c = ocwf.baseTotal;
       var deltaKey_c  = goalKey_c === 'lastYear' ? 'deltaVsLY' : goalKey_c === 'budget' ? 'deltaVsBud' : goalKey_c === 'forecast' ? 'deltaVsForecast' : 'deltaVsRR';
 
-      // La barra de Tipo de cambio (ocwf.fxBridge) va siempre primera; el resto, por tamaño del Δ
-      var concepts_c = ocwf.concepts.filter(function(c){ return !c.fx; }).sort(function(a,b){
-        return Math.abs(b[deltaKey_c]) - Math.abs(a[deltaKey_c]);
+      // Orden fijo (2026-11-30, Diego): Palancas B2B2C, B2B-MAY, B2B-MIN, Marketing, Variables regionales, Fixed cost y FX
+      // (ocwf.fxBridge) al final. Lo que no esté en la lista va antes de FX, por tamaño del Δ.
+      var _OC_ORDER_ = ['palancas b2b2c', 'palancas b2b-may', 'palancas b2b-min', 'palancas otros', 'palancas', 'marketing', 'variables regionales', 'fixed cost'];
+      var _ocRank_ = function(c){ if (c.fx) return 1000; var i = _OC_ORDER_.indexOf(String(c.label || '').toLowerCase()); return i < 0 ? 500 : i; };
+      var concepts_c = ocwf.concepts.slice().sort(function(a,b){
+        return (_ocRank_(a) - _ocRank_(b)) || (Math.abs(b[deltaKey_c]) - Math.abs(a[deltaKey_c]));
       });
-      concepts_c = ocwf.concepts.filter(function(c){ return c.fx; }).concat(concepts_c);
 
       // Normalize OC concept labels to match NR bridge naming
       var _OC_LABEL_NORMS_ = [
