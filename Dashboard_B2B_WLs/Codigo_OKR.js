@@ -80,7 +80,9 @@ var OKR_CONFIG_H2 = {
       { kr: 'hoteles directos vendidos destino latam',            label: 'Hoteles Directos vendidos destino LATAM',            weight: 15, cumulative: true },
       { kr: '% hoteles directos vendidos destino globales',       label: '% Hoteles Directos vendidos destino Globales',       weight: 15, cumulative: true, pct: true },
       { kr: 'net revenues api hoteles',                           label: 'Net Revenues API Hoteles',                           weight: 15 },
-      { kr: 'new onboarded properties global & regional chains',  label: 'New Onboarded Properties Global & Regional Chains',  weight: 15, cumulative: true },
+      // 2026-12-01 (Diego): New Onboarded Properties Global & Regional Chains (manual, Input_OKR) se reemplaza por +6k New Direct Properties
+      // (altas de Sourcing, query; mismas filas Globales de OKR_H2_FY27.json que el set nuevo), mismo peso.
+      { kr: '+6k new direct properties',                          label: '+6k New Direct Properties',                          weight: 15, cumulative: true },
       { kr: 'price competitiveness ex-latam (destino gl)',        label: 'Price Competitiveness ex-Latam (Destino GL)',        weight: 20, cumulative: true, pct: true, inverse: true }
     ]
   },

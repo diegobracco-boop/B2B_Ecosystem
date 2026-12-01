@@ -36,7 +36,7 @@ RR, BUD = "Run Rate/Actuals", "Budget"
 H2_MANUAL_KRS = {
     "deploy new partnership", "unique buyers", "accelerate recurrence", "accelerate hunting partners api",
     "hoteles directos vendidos destino latam", "% hoteles directos vendidos destino globales",
-    "new onboarded properties global & regional chains", "price competitiveness ex-latam (destino gl)",
+    "price competitiveness ex-latam (destino gl)",
 }
 UB_RATIO_MONTHS = 6          # meses cerrados para el ratio UB / orders
 

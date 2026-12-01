@@ -100,7 +100,6 @@ MANUAL_KRS = {
     "Accelerate Hunting Partners API",
     "Hoteles Directos vendidos destino LATAM",
     "% Hoteles Directos vendidos destino Globales",
-    "New Onboarded Properties Global & Regional Chains",
     "Price Competitiveness ex-Latam (Destino GL)",
     # Grafías alternativas (la de la sheet vieja y la de la slide del OKR) → ver KR_CANON.
     "Hoteles Directo Vendidos destino LATAM",
@@ -118,7 +117,7 @@ KR_CANON = {
 
 # Si en la sheet estos KRs vienen con LoB='B2B', el OKR igual los agrupa en 'Globales'.
 GLOBALES_KRS_LC = {k.lower() for k in MANUAL_KRS if k.lower().startswith(
-    ("accelerate hunting", "hoteles directo", "% hoteles directos", "new onboarded properties", "price competitiveness"))}
+    ("accelerate hunting", "hoteles directo", "% hoteles directos", "price competitiveness"))}
 
 # KR Global B2B API "Net Revenues API Hoteles" = canal API ('may') + producto Hotels, TODOS los países
 # (2026-10-23: el target es de todo API, no solo de Others Countries). Misma definición que el tab
@@ -626,11 +625,8 @@ GLOBALES_TARGET_DEFAULT = {
 # Targets (Budget) que PISAN lo que traiga Input_OKR para esos meses (pedido de antonella.difranco, 2026-11-17:
 # nuevo target de New Onboarded Properties, mismos valores que el cambio de la slide del OKR; Oct queda en 250
 # como la sheet). A diferencia de GLOBALES_TARGET_DEFAULT, acá gana este dict: para volver a la sheet, borrar la entrada.
-GLOBALES_TARGET_OVERRIDE = {
-    "New Onboarded Properties Global & Regional Chains": {
-        "2026-11": 1250, "2026-12": 2000, "2027-01": 3000, "2027-02": 4000, "2027-03": 6000,
-    },
-}
+# 2026-12-01 (Diego): New Onboarded Properties se dio de baja (lo reemplaza +6k New Direct Properties): sin overrides.
+GLOBALES_TARGET_OVERRIDE = {}
 
 
 def _apply_globales_target_override(rows_manual):
@@ -648,9 +644,8 @@ def _apply_globales_target_override(rows_manual):
 # Actuals (Run Rate/Actuals) que PISAN lo que traiga Input_OKR (pedido de antonella.difranco, 2026-11-17: New Onboarded
 # Properties de octubre = 1620; el KR no tiene fuente automática y la sheet no se puede escribir por código). Para volver
 # a la sheet, borrar la entrada (o cargar el valor en Input_OKR y sacarla).
-GLOBALES_ACTUAL_OVERRIDE = {
-    "New Onboarded Properties Global & Regional Chains": {"2026-10": 1620},
-}
+# 2026-12-01: vacío (era New Onboarded Properties oct-26 = 1620; el KR se dio de baja).
+GLOBALES_ACTUAL_OVERRIDE = {}
 
 
 def _apply_globales_actual_override(rows_manual):

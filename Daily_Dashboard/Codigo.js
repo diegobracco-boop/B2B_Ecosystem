@@ -1494,7 +1494,8 @@ var GLOBALES_KRS_DEF = [
   { id:'pct_hoteles_directos_globales',   kr:'% hoteles directos vendidos destino globales',      name:'% Hoteles Directos vendidos destino Globales',      weight:0.15, unit:'%' },
   // actual: lo calcula el cliente desde el daily (API · Hoteles · todos los países), MTD
   { id:'net_revenues_api_hoteles',        kr:'net revenues api hoteles',                          name:'Net Revenues API Hoteles',                          weight:0.15, unit:'$M', scale:1e6 },
-  { id:'new_onboarded_properties',        kr:'new onboarded properties global & regional chains', name:'New Onboarded Properties Global & Regional Chains', weight:0.15, unit:'# Hoteles' },
+  // 2026-12-01 (Diego): reemplaza a New Onboarded Properties Global & Regional Chains (manual); okr.json trae las filas Globales del KR.
+  { id:'new_direct_properties',           kr:'+6k new direct properties',                         name:'+6k New Direct Properties',                         weight:0.15, unit:'# Hoteles' },
   { id:'price_competitiveness_ex_latam',  kr:'price competitiveness ex-latam (destino gl)',       name:'Price Competitiveness ex-Latam (Destino GL)',       weight:0.20, unit:'%', inverse:true,
     baseline:50, baseline_label:"Ago'26", medicion:'Medición a mes cerrado' }
 ];
