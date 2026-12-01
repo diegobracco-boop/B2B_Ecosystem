@@ -16,13 +16,14 @@ const { IDS } = require('./pnl-drive-dimensiones');
 // Ajustes propios que se suman a la tabla (la tabla es AS REPORTED y estas partidas las pone el pipeline de Drive):
 //   - pnl-ajustes-actuals.json: reclasificación de GB y Orders de API B2B-MAY, abril-junio (conso no la incorpora).
 //   - pnl-ajustes-axi.json: "Reverso AxI" (SIN PPA), hoy solo Other Incentives de B2B y B2B2C: hoja Budget -> FY27, hoja RunRate -> FY26.
+//   - pnl-ajustes-rr-othertax.json: Other Tax (S&M) del RR dic-mar que falta en la tabla v23 (archivo de conso - tabla), de única vez (2026-12-01). Borrar cuando conso lo publique bien.
 //   - pnl-ajustes-rr-fixedcost.json (2026-11-26, Diego): fixed cost de API B2B-MAY nov-mar (Channels, Fulfillment Center Fees, Marketing
 //     Personnel) redistribuido por país con el peso de los actuals abr-oct; total por línea y mes igual. Se suma al RR y a las proyecciones
 //     del ACT, solo en meses todavía no cerrados. Se le pasó a conso para su reporte (no toca el consolidador).
 // Cada archivo dice en su `meta` a qué escenarios del año aplica (`escenarios_por_anio`), si solo hasta el último mes cerrado
 // (`hasta_ultimo_cerrado`, por defecto sí) o solo después (`solo_meses_abiertos`). Puede traer `n3` (nivel 3 de la tabla) para el Hub.
 // Los dos primeros se regeneran con scripts/generar-ajustes-pnl.py cuando cambian sus fuentes.
-const AJUSTES_ARCHIVOS = ['pnl-ajustes-actuals.json', 'pnl-ajustes-axi.json', 'pnl-ajustes-rr-fixedcost.json'];
+const AJUSTES_ARCHIVOS = ['pnl-ajustes-actuals.json', 'pnl-ajustes-axi.json', 'pnl-ajustes-rr-fixedcost.json', 'pnl-ajustes-rr-othertax.json'];
 const AJUSTE_DEFAULT = { escenarios_por_anio: { FY27: ['ACT', 'FC1'] }, hasta_ultimo_cerrado: true };
 function cargarAjustes() {
   return AJUSTES_ARCHIVOS.map((n) => {
