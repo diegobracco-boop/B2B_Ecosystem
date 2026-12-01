@@ -370,7 +370,9 @@ positivo; Drive es inconsistente (budget negativo, año anterior positivo); el m
 
 **Activado el 2026-11-17** en `pnl-accounting` (`fuente: 'consolidador'` + `pnl-accounting-consolidador.js` en `gasExtras`). **Vuelta atrás:** quitar ambos de `pnl-accounting` en `modules.js`
 y redeployar (`pnl-accounting-drive` ya muestra cómo quedaba). Sin datos de conso, el P&L Accounting responde 503 con el motivo: **no cae a Drive en silencio**.
-**La tabla vigente es `compartido.app_b2b_ecosystem_166`** (la elige `APP_SECRETS.CONSOLIDADOR_DATASET`); la original `app_b2b_ecosystem` suma versiones, no usarla.
+**La tabla vigente es `compartido.app_b2b_ecosystem_397`** (desde 2026-12-01; la elige `APP_SECRETS.CONSOLIDADOR_DATASET`): mismo P&L que la #166 más la tabla de tipos de cambio `compartido.fx_b2b_ecosystem_397` (scenario, year, mes, currency, rate). La original `app_b2b_ecosystem` suma versiones, no usarla.
+
+**FX del consolidador:** `consolidador_pnl.py` es el bloque Lectura del instructivo de conso **sin cambios** (si sacan uno nuevo, reemplazarlo entero); `consolidador_leer.py fx` usa su `leer_fx()`. `server/pnl-fx.js` lo pasa al formato de `readFxTable_` (`{actuals, budget, forecast, lrr}` con claves `pais§AAAA-MM`) y `/consolidador/fx-comparar` lo compara clave por clave con `tc_plana_flat.xlsx`. Mapeo: ACT→actuals, BGT→budget, FC1→forecast, LRR→lrr; `currency` en inglés o ISO → país en castellano.
 Cambios que ve el usuario respecto de Drive: run rate de noviembre a marzo (la OC, entre 0,2 % y 2,6 %), la LRR (la de conso es real) y algunas líneas del año anterior.
 
 | Error | Causa → acción |

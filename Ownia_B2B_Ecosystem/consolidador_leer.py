@@ -200,7 +200,14 @@ def rr_excel():
             "xlsx_b64": base64.b64encode(buf.getvalue()).decode("ascii")}
 
 
-COMANDOS = {"rr_excel": rr_excel, "versiones": versiones, "resumen": por_pais_y_mes, "dimensiones": dimensiones, "cubo": cubo, "cubo_mgr": cubo_managerial, "cubo_hub": cubo_hub, "detalle": detalle, "control": control}
+def fx():
+    """Tipos de cambio del consolidador (compartido.fx_b2b_ecosystem_397, la tabla de FX entera) con leer_fx() de consolidador_pnl.py
+    (el bloque Lectura del instructivo de conso, sin cambios). Lo arma server/pnl-fx.js en el formato de readFxTable_."""
+    import consolidador_pnl as pnl
+    return {"dataset": pnl.FX_DATASET, "version": pnl.cdb().version(pnl.FX_DATASET), "rows": pnl.leer_fx()}
+
+
+COMANDOS = {"fx": fx, "rr_excel": rr_excel, "versiones": versiones, "resumen": por_pais_y_mes, "dimensiones": dimensiones, "cubo": cubo, "cubo_mgr": cubo_managerial, "cubo_hub": cubo_hub, "detalle": detalle, "control": control}
 
 
 def main(argv):

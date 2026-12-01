@@ -61,6 +61,7 @@ const { createConsolidador } = require('./consolidador');
 const { driveDimensiones } = require('./pnl-drive-dimensiones');
 const { buildCanonicals, comparar: compararCanonicos } = require('./pnl-consolidador');
 const { createPnlFuente } = require('./pnl-fuente');
+const { FX_FILE_ID, fxDesdeConso, fxDesdeXlsx, compararFx, vocabulario } = require('./pnl-fx');
 const { createSlidesJobs } = require('./gslides-export');
 const { createResumenAgent } = require('./resumen-agent');
 const { createAcciones } = require('./acciones-comerciales');
@@ -547,6 +548,16 @@ function createApp(opts = {}) {
         const q = (n) => (/^\d{4}-\d{2}-01$/.test(url.searchParams.get(n) || '') ? url.searchParams.get(n) : undefined);
         const { canon, sinMapear } = buildCanonicals(c.data, { ultimoCerrado: q('ultimoCerrado'), rrDesde: q('rrDesde'), lrrHasta: q('lrrHasta') });
         return sendJson(res, 200, { versionTabla: c.data.version, filasCubo: c.data.rows.length, sinMapear, comparacion: compararCanonicos(canon, fileStore) });
+      }
+      // Tipos de cambio del consolidador (compartido.fx_b2b_ecosystem_397) contra tc_plana_flat.xlsx, en el formato de readFxTable_ (pnl-fx.js).
+      if (route === '/consolidador/fx-comparar') {
+        const r = await consolidador.leer('fx');
+        if (!r.ok) return sendJson(res, r.code, { error: r.error });
+        const f = fileStore && fileStore.get(FX_FILE_ID);
+        if (!f) return sendJson(res, 503, { error: 'tc_plana_flat.xlsx no está en el almacén' });
+        const conso = fxDesdeConso(r.data.rows);
+        return sendJson(res, 200, { dataset: r.data.dataset, versionTabla: r.data.version, vocabulario: vocabulario(r.data.rows),
+          sinMapear: conso.sinMapear, duplicadas: conso.duplicadas.slice(0, 30), comparacion: compararFx(conso.fx, fxDesdeXlsx(f.buf)) });
       }
       // El run rate (RR FY27, nov a mar, B2B y B2B2C) tal como lo deja la tabla, en Excel (consolidador_leer.py rr_excel, 2026-11-23)
       if (route === '/consolidador/rr-excel') {
