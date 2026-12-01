@@ -819,6 +819,8 @@ function _computeGetData_(filters) {
     forecastPartnerCM:    fcstPartnerCM,
     forecastPartnerMonthly: fcstPartnerMonthly,
     actual_months:        json.actual_months || [],
+    // Mes en curso del baseline = real MTD + RR por día (actuals_gestional_upload.py, 2026-11-30): {ym, real_hasta, rr_desde}
+    mes_en_curso:         json.mes_en_curso || null,
     gateway_mode:         gwMode,
     gateway_sel:          gwMode ? (Array.isArray(f.gateway) ? f.gateway : [f.gateway]) : [],
     viaje_sel:            fViaje.length && (useMay || useMin) ? (Array.isArray(f.viaje) ? f.viaje : [f.viaje]) : [],

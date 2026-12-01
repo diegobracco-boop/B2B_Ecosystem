@@ -1340,7 +1340,7 @@ def _stitch_forecast(ac_rows, fcraw_rows, ym_idx):
     return out
 
 
-def _stitch_baseline(ac_rows, rr_rows, fc_rows, bgt_rows, ym_idx):
+def _stitch_baseline(ac_rows, rr_rows, fc_rows, bgt_rows, ym_idx, cur=None):
     """Baseline = actuals for closed months, then the first available projection
     source (run rate → forecast → budget) for each remaining FY27 month.
 
@@ -1352,6 +1352,12 @@ def _stitch_baseline(ac_rows, rr_rows, fc_rows, bgt_rows, ym_idx):
     # Future months: pick the first source that has data for that month.
     for ym in FY_MONTHS:
         if ym <= LAST_ACTUAL_YM:
+            continue
+        # Mes en curso (CUR_MTD_RR, 2026-11-30): real del 1 a ayer + RR por día del resto, sin caer al Forecast / Budget
+        # (sumaría el mes dos veces). cur = (filas reales MTD, filas del RR de hoy a fin de mes).
+        if cur is not None and CUR_MTD_RR and ym == CUR_MTD_RR["ym"]:
+            out.extend(r for r in cur[0] if r[ym_idx] == ym)
+            out.extend(r for r in cur[1] if r[ym_idx] == ym)
             continue
         for src in (rr_rows, fc_rows, bgt_rows):
             src_ym = [r for r in src if r[ym_idx] == ym]
@@ -1703,6 +1709,38 @@ else:
     fcraw_b2b2c, fcraw_may, fcraw_may_ri, fcraw_min, FC_SOURCE = _forecast_publicado()
 print(f"  WLs (b2b2c): {len(fcraw_b2b2c)}  API GD: {len(fcraw_may)}  API RI: {len(fcraw_may_ri)}  HTML GD: {len(fcraw_min)}")
 
+# ── Mes en curso del baseline = real MTD + RR del resto del mes (2026-11-30, Diego) ──
+# Sin --mtd el mes en curso del baseline (bl / bl_ri) era el RR del mes entero. Ahora es el real del 1 a ayer (las
+# queries de reales ya llegan hasta ayer) + el RR distribuido por día (raw.b2brr_*, `fecha` diaria) de hoy a fin de
+# mes. `ac`, `rr` y `actual_months` no cambian (el mes sigue abierto; el Goal Run Rate sigue siendo el mes entero).
+# Con --mtd no aplica: ahí el mes en curso ya entra entero como real.
+CUR_MTD_RR = None
+if MTD is None and CURRENT_YM in FY_SET and CURRENT_YM > LAST_ACTUAL_YM:
+    CUR_MTD_RR = {"ym": CURRENT_YM, "real_desde": str(_first_of_current),
+                  "real_hasta": str(YESTERDAY) if TODAY.day > 1 else None, "rr_desde": str(TODAY)}
+    print(f"[Mes en curso] {CURRENT_YM} del baseline = real {_first_of_current} -> {YESTERDAY} + RR por día desde {TODAY}")
+
+
+def _rr_desde_hoy(df: pd.DataFrame) -> pd.DataFrame:
+    """Filas del RR (raw.b2brr_*, por día) del mes en curso desde hoy."""
+    col = next(c for c in df.columns if c.lower().strip() == "fecha")
+    f = _parse_fecha_budget(df[col])
+    return df[((f.dt.strftime("%Y-%m") == CURRENT_YM) & (f >= pd.Timestamp(TODAY))).values]
+
+
+def _cur_b2b2c():
+    if not CUR_MTD_RR:
+        return None
+    return (_build_b2b2c_rows(df_b2b2c, filter_set={CURRENT_YM}), _build_b2b2c_budget_rows(_rr_desde_hoy(df_rr_b2b2c)))
+
+
+def _cur_b2b(df_real, year_col, month_col, canal, df_rr, lob):
+    if not CUR_MTD_RR:
+        return None
+    return (_build_b2b_rows(df_real, year_col, month_col, channel_filter=canal, filter_set={CURRENT_YM}),
+            _build_b2b_budget_rows(_rr_desde_hoy(df_rr), lob_filter=lob))
+
+
 # ── Post-procesando ───────────────────────────────────────────────────────────
 print("\n--- Post-procesando ---")
 
@@ -1717,7 +1755,7 @@ rr_min_ri = _build_b2b_budget_rows(df_rr_ri, lob_filter="B2B-MIN")
 ac_b2b2c  = _build_b2b2c_rows(df_b2b2c)                                             # actuals (closed)
 ly_b2b2c  = _build_b2b2c_rows(df_b2b2c_ly, filter_set=LY_FULL_SET | PRE_LY_SET, ym_shift_years=1)
 bgt_b2b2c = _build_b2b2c_budget_rows(df_b2b2c_budget)                               # budget (full FY)
-bl_b2b2c  = _stitch_baseline(ac_b2b2c, rr_b2b2c, fcraw_b2b2c, bgt_b2b2c, ym_idx=3)  # actuals→RR→FC→bgt
+bl_b2b2c  = _stitch_baseline(ac_b2b2c, rr_b2b2c, fcraw_b2b2c, bgt_b2b2c, ym_idx=3, cur=_cur_b2b2c())  # actuals→(MTD+RR)→RR→FC→bgt
 fc_b2b2c  = _stitch_forecast(ac_b2b2c, fcraw_b2b2c, ym_idx=3)                       # goal: actuals≤Jun + FC
 
 # B2B MAY (GD + RI basis)
@@ -1727,8 +1765,10 @@ ly_may     = _build_b2b_rows(df_b2b_gd_ly, "anio_gd", "mes_gd", channel_filter="
                              filter_set=LY_FULL_SET | PRE_LY_SET, ym_shift_years=1)
 bgt_may    = _build_b2b_budget_rows(df_b2b_budget_gd, lob_filter="B2B-MAY")
 bgt_may_ri = _build_b2b_budget_rows(df_b2b_budget_ri, lob_filter="B2B-MAY")
-bl_may     = _stitch_baseline(ac_may,    rr_may,    fcraw_may,    bgt_may,    ym_idx=2)
-bl_may_ri  = _stitch_baseline(ac_may_ri, rr_may_ri, fcraw_may_ri, bgt_may_ri, ym_idx=2)
+bl_may     = _stitch_baseline(ac_may,    rr_may,    fcraw_may,    bgt_may,    ym_idx=2,
+                               cur=_cur_b2b(df_b2b_gd, "anio_gd", "mes_gd", "API", df_rr_gd, "B2B-MAY"))
+bl_may_ri  = _stitch_baseline(ac_may_ri, rr_may_ri, fcraw_may_ri, bgt_may_ri, ym_idx=2,
+                               cur=_cur_b2b(df_b2b_ri, "anio_ri", "mes_ri", "API", df_rr_ri, "B2B-MAY"))
 fc_may     = _stitch_forecast(ac_may,    fcraw_may,    ym_idx=2)
 fc_may_ri  = _stitch_forecast(ac_may_ri, fcraw_may_ri, ym_idx=2)
 
@@ -1742,8 +1782,10 @@ bgt_min_ri = _build_b2b_budget_rows(df_b2b_budget_ri, lob_filter="B2B-MIN")
 # El modelo HTML no tiene solapa "P&L RI" → para el forecast del baseline RI se
 # reusa la proyección GD (es proyección; no hay variante RI del forecast de MIN).
 fcraw_min_ri = fcraw_min
-bl_min     = _stitch_baseline(ac_min,    rr_min,    fcraw_min,    bgt_min,    ym_idx=2)
-bl_min_ri  = _stitch_baseline(ac_min_ri, rr_min_ri, fcraw_min_ri, bgt_min_ri, ym_idx=2)
+bl_min     = _stitch_baseline(ac_min,    rr_min,    fcraw_min,    bgt_min,    ym_idx=2,
+                               cur=_cur_b2b(df_b2b_gd, "anio_gd", "mes_gd", "Agencias afiliadas", df_rr_gd, "B2B-MIN"))
+bl_min_ri  = _stitch_baseline(ac_min_ri, rr_min_ri, fcraw_min_ri, bgt_min_ri, ym_idx=2,
+                               cur=_cur_b2b(df_b2b_ri, "anio_ri", "mes_ri", "Agencias afiliadas", df_rr_ri, "B2B-MIN"))
 fc_min     = _stitch_forecast(ac_min,    fcraw_min,    ym_idx=2)
 fc_min_ri  = _stitch_forecast(ac_min_ri, fcraw_min_ri, ym_idx=2)
 
@@ -1854,6 +1896,7 @@ output = {
     "actual_months": actual_months,
     "last_actual_ym": LAST_CLOSED_YM,   # último mes cerrado (corte de okr_builder.py); con --mtd el mes en curso va en "mtd"
     "mtd":           MTD,
+    "mes_en_curso":  CUR_MTD_RR,   # mes en curso del baseline = real MTD + RR por día (None con --mtd o fuera del FY)
     "months":        FY_MONTHS,
     "pre_months":    PRE_MONTHS,    # Ene–Mar previos al FY: solo en bl/bl_ri, ly, *_gw y *_tp (no en ac)
     "metrics":       METRIC_COLS,

@@ -385,7 +385,9 @@
     try { t = omTitle(OM_SHORT[c], m.s, 'fvm', 'FVM', ci); } catch (e) { console.warn('[hub-slides] título NR y FVM mensual:', e); }
     // .hs-mg: marca para rehacer la slide al cambiar el switch COI Brasil. Títulos largos, un poco más chicos para que entren en una línea.
     return '<div class="hs-mg" data-mg="' + c + '"></div>' + head(t ? '<span' + (t.length > 52 ? ' style="font-size:25px"' : '') + '>' + esc(t) + '</span>' : desc,
-        (t ? desc + ' · ' : '') + (ci >= 0 ? 'Baseline = real gestional hasta ' + monthLabel(P[ci]) + (nextM ? ' + Run Rate desde ' + monthLabel(nextM) : '') : 'Baseline = Run Rate')) +
+        (t ? desc + ' · ' : '') + (ci >= 0 ? 'Baseline = real gestional hasta ' + monthLabel(P[ci]) + (nextM ? ' + Run Rate desde ' + monthLabel(nextM) : '') : 'Baseline = Run Rate') +
+        // mes en curso = real MTD + RR por día del resto (P&L Managerial, mes_en_curso)
+        (m.cur && m.cur.real_hasta ? ' (' + monthLabel(m.cur.ym) + ' = real al ' + m.cur.real_hasta.slice(8, 10) + '/' + m.cur.real_hasta.slice(5, 7) + ' + RR)' : '')) +
       '<div class="hs-omleg"><span><i class="hs-omi" style="background:' + OM_C.ly + '"></i>LY</span>' +
       '<span><i class="hs-omi" style="background:' + OM_C.base + '"></i>Baseline · real</span><span><i class="hs-omi" style="' + hatch + '"></i>Baseline · Run Rate</span>' +
       '<span><i class="hs-omi" style="background:' + OM_C.bud + '"></i>Budget</span><span class="hs-omu">USD $M</span></div>' +
@@ -750,7 +752,7 @@
         return { act: g(d.agg), bud: g(d.budget), fc: 0, ly: g(d.ly), yoyN: g(Y) };
       });
     }
-    return { s: { nr: ser('net_revenue'), fvm: ser('npv') }, ci: ci };
+    return { s: { nr: ser('net_revenue'), fvm: ser('npv') }, ci: ci, cur: d.mes_en_curso || null };
   }
   function loadMgr() {
     var cs = Object.keys(MG_LOB);
