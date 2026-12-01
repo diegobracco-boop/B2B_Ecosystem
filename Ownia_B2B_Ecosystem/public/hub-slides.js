@@ -19,9 +19,10 @@
  *   del Datalake y Farming por diferencia), FVM Farming / Hunting / TBD del
  *   Datalake, OC del contable, tablas H1 / H2. El "at risk" del título lo calcula esa página (NR) y
  *   el OC se estima con el margen OC/NR del Budget H2 de B2B2C del contable (&ocm=).
- *   Switch "COI Brasil" del deck (default Excluir): solo afecta esa slide (&coibr=).
- *   Después de "Proyección vs Forecast BTB" (2026-11-03, provisorio hasta reordenar con el material oficial): NR y OC mensual vs Budget y LY de White Labels, API y HTML (sOcMonthly; desde 2026-11-27 NR arriba y OC abajo, con LY): barras
- *   baseline (real + Run Rate) vs Budget por mes, y debajo OC vs Budget %, YoY NR y YoY OC; columna FY.
+ *   Switch "COI Brasil" del deck (default Excluir): afecta esa slide (&coibr=) y el FVM gestional de la sección EVOLUTIVO MENSUAL.
+ *   Después de "Proyección vs Forecast BTB": sección "EVOLUTIVO MENSUAL · Managerial Information" (2026-11-30, Diego): carátula y NR y FVM
+ *   mensual vs Budget y LY del P&L GESTIONAL de White Labels, API y HTML (sMgrMonthly, getData de P&L Managerial; B2B por RI). Hasta el
+ *   30/11 eran NR y OC contable (sOcMonthly). Barras baseline (real + Run Rate) vs Budget y LY por mes, YoY debajo, columna FY.
  *   Después: "B2B2C FVM vs OC" (sFvmOc, getFvmOcBridge del Hub): mes cerrado + 2 de Run Rate, FVM y OC vs año anterior y el puente del Δ OC.
  *   Al final (2026-11-03): las slides de "Mis slides" marcadas "Agregar al final del Flow mensual" (inFlow, de cualquier
  *   dueño), con el render de public/hub-builder.js (OwniaBuilder.flowSlides). Van al final para no correr los índices
@@ -139,9 +140,6 @@
       REG.forEach(function (r) { keys.push(c + '_' + r[0]); list.push(params({ lob: 'b2b', canal: c, pais: r[2] })); });
     });
     MAY_Q.forEach(function (q) { keys.push(q[0]); list.push(params({ lob: 'b2b', canal: 'may', pais: q[1], producto: q[2] })); });
-    // Títulos de las slides NR y OC mensual (omTitle): siempre con crecimiento orgánico. Con Organic apagado se piden aparte las
-    // tres series con Organic (mismo pedido); con Organic prendido, omTitle usa las del deck.
-    if (!organicOn()) ['b2b2c', 'may', 'min'].forEach(function (k) { var p = params(SEG[k]); p.organic = 'forecast'; keys.push('org_' + k); list.push(p); });
     return callEvo(list).then(function (res) {
       var d = {};
       keys.forEach(function (k, i) { d[k] = { s: series(res[i]), raw: res[i] }; });
@@ -295,11 +293,11 @@
       '<div class="hs-evmid">' + evoChart('Net Revenue', s, 'nr') + evoChart('Operating Contribution', s, 'oc') + '</div>' +
       '<div class="hs-evright">' + noteBox(field, noteTitle, h2Draft(c)) + '</div></div>' + foot();
   }
-  // NR y OC mensual vs Budget y LY (2026-11-03, Diego; rediseño 2026-11-27): una por negocio (White Labels / API / HTML). Dos
-  // paneles, Net Revenue arriba y Operating Contribution abajo, con tres barras por mes: LY (gris claro), Baseline (violeta
+  // Mensual vs Budget y LY (2026-11-03, Diego; rediseño 2026-11-27; desde 2026-11-30 NR y FVM gestional, ver sMgrMonthly): una por
+  // negocio (White Labels / API / HTML). Dos paneles, Net Revenue arriba y FVM abajo, con tres barras por mes: LY (gris claro), Baseline (violeta
   // Despegar; rayada en los meses de Run Rate) y Budget (violeta claro); negativos debajo de la línea de cero. Debajo de cada
   // panel, el YoY % (real vs LY; con Organic, real a TC LY, igual que el resto del deck). Última columna: el FY. Etiqueta en las tres
-  // barras y, debajo de OC, un cuadro de Highlights editable (2026-11-27).
+  // barras y, debajo, un cuadro de Highlights editable (2026-11-27).
   function yoyOf(x) { return x && x.ly > 0 && x.yoyN != null && isFinite(x.yoyN) ? (x.yoyN / x.ly - 1) * 100 : NaN; }
   var OM_NAME = { b2b2c: 'White Labels', may: 'API (MAY)', min: 'HTML (MIN)' };
   var OM_C = { ly: '#d9dbe0', base: '#5626e9', bud: '#c4b8f7' };
@@ -347,46 +345,55 @@
     svg += '<line x1="4" x2="' + (Wc - fyW) + '" y1="' + (bot + 26) + '" y2="' + (bot + 26) + '" stroke="#ece7fd"/></svg>';
     return svg;
   }
-  // Título "inspirador" (2026-11-27, Diego): cuenta lo positivo del crecimiento orgánico (real a TC del año anterior, aunque el
-  // deck esté en nominal) con el FY = real cerrado + Run Rate. Elige solo, en este orden, la primera historia que dé positiva:
-  //   1. NR y OC crecen y el OC más rápido · 2. NR crece con racha de 3+ meses cerrados seguidos creciendo · 3. NR crece (+ US$ vs LY)
-  //   4. solo el OC crece · 5. el último mes cerrado crece · 6. los meses de Run Rate crecen. Nunca muestra un YoY negativo; si nada
+  // Título "inspirador" (2026-11-27, Diego): cuenta lo positivo del crecimiento con el FY = real cerrado + Run Rate (con Organic,
+  // real a TC del año anterior). Elige solo, en este orden, la primera historia que dé positiva:
+  //   1. NR y FVM crecen y el FVM más rápido · 2. NR crece con racha de 3+ meses cerrados seguidos creciendo · 3. NR crece (+ US$ vs LY)
+  //   4. solo el FVM crece · 5. el último mes cerrado crece · 6. los meses de Run Rate crecen. Nunca muestra un YoY negativo; si nada
   //   crece, queda el título descriptivo.
   var OM_SHORT = { b2b2c: 'White Labels', may: 'API', min: 'HTML' };
-  function omTitle(c) {
-    var d = state.data[organicOn() ? c : 'org_' + c] || state.data[c], s = d.s, ci = closedIdx(), n = OM_SHORT[c] || SEG[c].name;
+  function omTitle(n, s, k2, lbl2, ci) {
     var ok = function (v) { return isFinite(v) && v > 0 && v < 1000; };
     var p = function (v) { return pc(v, v < 10 ? 1 : 0); };
-    var fyN = agg(s.nr, range(0, 11)), fyO = agg(s.oc, range(0, 11)), gN = fyN.yoy, gO = fyO.yoy;
+    var org = organicOn() ? ' orgánico' : '';
+    var fyN = agg(s.nr, range(0, 11)), fyO = agg(s[k2], range(0, 11)), gN = fyN.yoy, gO = fyO.yoy;
     var streak = 0;
     for (var i = ci; i >= 0; i--) { if (ok(yoyOf(s.nr[i]))) streak++; else break; }
     var lastM = ci >= 0 ? yoyOf(s.nr[ci]) : NaN, rr = agg(s.nr, range(ci + 1, 11)).yoy;
     var usd = fyN.yoyOk ? money(fyN.yoyN - fyN.ly).replace('+$', '+US$ ') : '';
-    if (ok(gN) && ok(gO) && gO > gN) return n + ': NR ' + p(gN) + ' orgánico en el FY y el OC crece aún más (' + p(gO) + ')';
-    if (ok(gN) && streak >= 3) return n + ': NR ' + p(gN) + ' orgánico en el FY, ' + streak + ' meses seguidos creciendo';
-    if (ok(gN)) return n + ': NR ' + p(gN) + ' orgánico en el FY' + (usd ? ' (' + usd + ' vs LY)' : '') + (ok(gO) ? ' · OC ' + p(gO) : '');
-    if (ok(gO)) return n + ': el OC crece ' + p(gO) + ' orgánico en el FY';
-    if (ok(lastM)) return n + ': ' + MES[+state.month.slice(5) - 1].toLowerCase() + ' cerró con NR ' + p(lastM) + ' orgánico vs LY';
-    if (ci < 11 && ok(rr)) return n + ': el Run Rate proyecta NR ' + p(rr) + ' orgánico vs LY';
+    if (ok(gN) && ok(gO) && gO > gN) return n + ': NR ' + p(gN) + org + ' en el FY y el ' + lbl2 + ' crece aún más (' + p(gO) + ')';
+    if (ok(gN) && streak >= 3) return n + ': NR ' + p(gN) + org + ' en el FY, ' + streak + ' meses seguidos creciendo';
+    if (ok(gN)) return n + ': NR ' + p(gN) + org + ' en el FY' + (usd ? ' (' + usd + ' vs LY)' : '') + (ok(gO) ? ' · ' + lbl2 + ' ' + p(gO) : '');
+    if (ok(gO)) return n + ': el ' + lbl2 + ' crece ' + p(gO) + org + ' en el FY';
+    if (ok(lastM)) return n + ': ' + MES[+fyPeriods()[ci].slice(5) - 1].toLowerCase() + ' cerró con NR ' + p(lastM) + org + ' vs LY';
+    if (ci < 11 && ok(rr)) return n + ': el Run Rate proyecta NR ' + p(rr) + org + ' vs LY';
     return '';
   }
-  function sOcMonthly(c) {
-    var s = state.data[c].s, ci = closedIdx(), P = fyPeriods(), nextM = P[ci + 1];
+  // Sección "EVOLUTIVO MENSUAL · Managerial Information" (2026-11-30, Diego): carátula + NR y FVM mensual del P&L GESTIONAL
+  // (getData de P&L Managerial, loadMgr) de White Labels, API y HTML, con el mismo gráfico que tenían NR y OC contable. B2B por
+  // fecha de reconocimiento (RI); White Labels tiene una sola fecha. Real = meses cerrados del gestional (actual_months).
+  function sMgrCover() {
+    var p = state.month.split('-');
+    return '<div class="hs-cover"><div class="hs-cv1">EVOLUTIVO MENSUAL</div><div class="hs-cv2">Managerial Information</div>' +
+      '<div class="hs-cv3">' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · White Labels · API · HTML</div><div class="hs-cvlogo">despegar</div></div>';
+  }
+  function sMgrMonthly(c) {
+    var m = state.mg && state.mg[c], P = fyPeriods();
+    var desc = fyTag().replace("FY'", 'FY ') + ' | ' + OM_NAME[c] + ' · NR y FVM mensual vs Budget y LY · Managerial' + (c === 'b2b2c' ? '' : ' por RI');
+    if (!m || m.error) return '<div class="hs-mg" data-mg="' + c + '"></div>' + head(desc, 'P&L Managerial') +'<div class="hs-err">No se pudo leer el P&L Managerial: ' + esc((m && m.error) || 'sin datos') + '</div>' + foot();
+    var ci = m.ci, nextM = P[ci + 1], t = '';
     var hatch = 'background:repeating-linear-gradient(45deg,' + OM_C.base + ' 0 2px,#efeafd 2px 4.5px);outline:1px solid ' + OM_C.base;
-    var desc = fyTag().replace("FY'", 'FY ') + ' | ' + (OM_NAME[c] || SEG[c].name) + ' · NR y OC mensual vs Budget y LY', t = '';
-    try { t = omTitle(c); } catch (e) { console.warn('[hub-slides] título NR y OC mensual:', e); }
-    // títulos largos, un poco más chicos para que entren en una línea al lado del logo
-    return head(t ? '<span' + (t.length > 52 ? ' style="font-size:25px"' : '') + '>' + esc(t) + '</span>' : desc,
-        (t ? desc + ' · ' : '') +
-        'Baseline = real cerrado hasta ' + monthLabel(state.month) + (nextM ? ' + Run Rate desde ' + monthLabel(nextM) : '')) +
+    try { t = omTitle(OM_SHORT[c], m.s, 'fvm', 'FVM', ci); } catch (e) { console.warn('[hub-slides] título NR y FVM mensual:', e); }
+    // .hs-mg: marca para rehacer la slide al cambiar el switch COI Brasil. Títulos largos, un poco más chicos para que entren en una línea.
+    return '<div class="hs-mg" data-mg="' + c + '"></div>' + head(t ? '<span' + (t.length > 52 ? ' style="font-size:25px"' : '') + '>' + esc(t) + '</span>' : desc,
+        (t ? desc + ' · ' : '') + (ci >= 0 ? 'Baseline = real gestional hasta ' + monthLabel(P[ci]) + (nextM ? ' + Run Rate desde ' + monthLabel(nextM) : '') : 'Baseline = Run Rate')) +
       '<div class="hs-omleg"><span><i class="hs-omi" style="background:' + OM_C.ly + '"></i>LY</span>' +
       '<span><i class="hs-omi" style="background:' + OM_C.base + '"></i>Baseline · real</span><span><i class="hs-omi" style="' + hatch + '"></i>Baseline · Run Rate</span>' +
       '<span><i class="hs-omi" style="background:' + OM_C.bud + '"></i>Budget</span><span class="hs-omu">USD $M</span></div>' +
-      omPanel(c, 'nr', s.nr, 'Net Revenue', ci, P) + omPanel(c, 'oc', s.oc, 'Operating Contribution', ci, P) +
-      // Highlights (2026-11-27, Diego): cuadro editable debajo de OC, guardado por mes como el resto de los textos del deck
-      '<div class="hs-omhl">' + noteBox('om_' + c + '_highlights', 'Highlights', '') + '</div>' +
-      '<div class="hs-otn">YoY = real vs mismo mes del año anterior' + (organicOn() ? ' (Organic: el real a TC del año anterior)' : '') +
-      ' · FY = real + Run Rate; Budget % = Baseline / Budget − 1 · n/d: base negativa o cero</div>' + foot();
+      omPanel('mg' + c, 'nr', m.s.nr, 'Net Revenue', ci, P) + omPanel('mg' + c, 'fvm', m.s.fvm, 'FVM', ci, P) +
+      '<div class="hs-omhl">' + noteBox('mg_' + c + '_highlights', 'Highlights', '') + '</div>' +
+      '<div class="hs-otn">P&L Managerial' + (c === 'b2b2c' ? '' : ' · B2B por fecha de reconocimiento (RI); el LY es por fecha de gestión (el gestional no tiene LY por RI)') +
+      ' · FVM ' + (state.coibr === 'excl' ? 'sin' : 'con') + ' COI Brasil · YoY = real vs mismo mes del año anterior' + (organicOn() ? ' (Organic: el real a TC del año anterior)' : '') +
+      ' · FY = real + Run Rate · n/d: base negativa o cero</div>' + foot();
   }
   function sResults(title, cols) { return head(title, ytdLabel() + ' · y el mes de ' + monthLabel(state.month)) + '<div class="hs-res">' + grid(cols) + '</div>' + foot(); }
   function col(k) { return { name: SEG[k].name, s: state.data[k].s }; }
@@ -721,6 +728,43 @@
       .then(function (res) { var d = typeof res === 'string' ? JSON.parse(res) : res; cache[key] = d; return d; })
       .catch(function (e) { console.warn('[hub-slides] bridge B2B:', e); return { error: (e && e.message) || String(e) }; });
   }
+  // P&L Managerial (getData de ese módulo) para la sección EVOLUTIVO MENSUAL: <base>/api/pnl-managerial/<fn> (desde el respaldo
+  // hub-drive, pnl-managerial-drive). Un pedido por negocio: White Labels (B2B2C, fecha única), API y HTML por RI. Organic = TC Budget,
+  // como el resto del deck; el YoY con Organic usa `yoy.agg` (baseline a TC Actuals LY). COI Brasil = el switch del deck.
+  var MG_LOB = { b2b2c: ['B2B2C', 'gd'], may: ['B2B-MAY', 'ri'], min: ['B2B-MIN', 'ri'] };
+  function mgrApi(fn) {
+    var m = /^(.*)\/hub(-drive)?(\/|$)/.exec(location.pathname);
+    return (m ? m[1] : basePath()) + '/api/pnl-managerial' + (m && m[2] ? m[2] : '') + '/' + fn;
+  }
+  // {s: {nr, fvm: {act, bud, ly, yoyN}[12]}, ci: índice del último mes real del gestional en el FY}
+  function mgSeries(d) {
+    if (typeof d === 'string') d = JSON.parse(d);
+    if (!d || !d.agg) throw new Error('respuesta sin datos');
+    var P = fyPeriods(), Y = (d.yoy && d.yoy.agg) || d.agg, real = {}, ci = -1;
+    (d.actual_months || []).forEach(function (ym) { real[ym] = true; });
+    P.forEach(function (ym, i) { if (real[ym]) ci = i; });
+    // el gestional indexa por etiqueta "Abr-26"
+    function ser(k) {
+      return P.map(function (ym) {
+        var l = MES[+ym.slice(5) - 1] + '-' + ym.slice(2, 4), g = function (o) { return (o && o[l] && o[l][k]) || 0; };
+        return { act: g(d.agg), bud: g(d.budget), fc: 0, ly: g(d.ly), yoyN: g(Y) };
+      });
+    }
+    return { s: { nr: ser('net_revenue'), fvm: ser('npv') }, ci: ci };
+  }
+  function loadMgr() {
+    var cs = Object.keys(MG_LOB);
+    return Promise.all(cs.map(function (c) {
+      var f = { lob_tipo: [MG_LOB[c][0]], date_type: MG_LOB[c][1], organic: organicOn() ? 'budget' : '', coibr: state.coibr };
+      var key = 'mg' + JSON.stringify(f);
+      var p = cache[key] ? Promise.resolve(cache[key]) : fetch(mgrApi('getData'), {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'google.script.run' }, body: JSON.stringify({ args: [f] }),
+      }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j.result; }); })
+        .then(function (res) { cache[key] = res; return res; });
+      return p.then(mgSeries).catch(function (e) { console.warn('[hub-slides] P&L Managerial ' + c + ':', e); return { error: (e && e.message) || String(e) }; });
+    })).then(function (r) { var o = {}; cs.forEach(function (c, i) { o[c] = r[i]; }); return o; });
+  }
   function wrap2(t) { var i = t.indexOf(' '); return i < 0 ? [t] : [t.slice(0, i), t.slice(i + 1)]; }
   function m2(v) { var m = Math.round(v / 1e4) / 100; return (m > 0 ? '+' : m < 0 ? '−' : '') + Math.abs(m).toFixed(2); }
   function bridgeSvg(r) {
@@ -834,10 +878,11 @@
       ['B2B-MAY por región', sRegions('may')],
       ['Proyección vs Budget', sOutlook('budget'), false, 'budget'],
       ['Proyección vs Forecast', sOutlook('btb'), false, 'btb'],
-      // Al final por ahora (2026-11-03): se reordena el deck cuando cierre el material oficial del mes
-      ['White Labels NR y OC mensual vs Budget y LY', sOcMonthly('b2b2c')],
-      ['API NR y OC mensual vs Budget y LY', sOcMonthly('may')],
-      ['HTML NR y OC mensual vs Budget y LY', sOcMonthly('min')],
+      // Sección EVOLUTIVO MENSUAL · Managerial Information (2026-11-30): carátula + NR y FVM gestional (B2B por RI)
+      ['EVOLUTIVO MENSUAL · Managerial Information', sMgrCover(), false, null, true],
+      ['White Labels NR y FVM mensual (Managerial)', sMgrMonthly('b2b2c')],
+      ['API NR y FVM mensual (Managerial, RI)', sMgrMonthly('may')],
+      ['HTML NR y FVM mensual (Managerial, RI)', sMgrMonthly('min')],
       ['B2B2C FVM vs OC', sFvmOc(fo)],
     ].concat(b2bSection(br));   // sección B2B (2026-11-25): después del deck fijo, antes de las de Mis slides
     (extra || []).forEach(function (x) { list.push([x.title, x.html]); });
@@ -889,8 +934,10 @@
       ? window.OwniaBuilder.flowSlides().catch(function (e) { console.warn('[hub-slides] Mis slides en el Flow:', e); return []; }) : Promise.resolve([]);
     // Sección B2B: solo lo que usan sus slides (P&L del Hub, notas y el bridge del P&L Accounting)
     var b2bOnly = state.section === 'b2b', none = Promise.resolve(null);
-    Promise.all([loadAll(), loadNotes(), b2bOnly ? none : h2, b2bOnly ? none : h2b, b2bOnly ? Promise.resolve([]) : fb, b2bOnly ? none : loadFvmOc(), loadB2BBridge()]).then(function (r) {
+    Promise.all([loadAll(), loadNotes(), b2bOnly ? none : h2, b2bOnly ? none : h2b, b2bOnly ? Promise.resolve([]) : fb, b2bOnly ? none : loadFvmOc(), loadB2BBridge(),
+      b2bOnly ? none : loadMgr()]).then(function (r) {
       state.data = r[0];
+      state.mg = r[7];
       deck.innerHTML = slidesHtml(r[2], r[3], r[4], r[5], r[6]);
       fit();
       watchSlides();
@@ -1047,7 +1094,7 @@
       '#hs .hs-fobt{position:relative;height:12px;background:linear-gradient(#d0d0d8,#d0d0d8) 50% 0/1px 100% no-repeat}#hs .hs-fobt i{position:absolute;top:1px;height:10px;border-radius:2px}',
       '#hs .hs-fop{background:#1a9e5a}#hs .hs-fon{background:#d4373a}#hs .hs-fobv{text-align:right;font-weight:700}',
       '#hs .hs-foside .hs-note{height:100%}',
-      // OC mensual vs Budget (sOcMonthly)
+      // NR y FVM mensual vs Budget y LY (sMgrMonthly)
       '#hs .hs-om{display:block;width:100%;height:auto;margin-top:4px}',
       '#hs .hs-omleg{display:flex;gap:18px;align-items:center;font-size:12.5px;color:#55555c}#hs .hs-omi{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}',
       '#hs .hs-omu{margin-left:auto;color:#8e8e93;font-size:11.5px}',
@@ -1126,6 +1173,11 @@
         var f = panel.querySelector('.hs-ifr:not(.hs-ifr-nrq)');
         if (f && state.data) f.parentNode.innerHTML = sB2B2CMonthly();
         Array.prototype.forEach.call(panel.querySelectorAll('.hs-ifr-nrq'), function (n) { n.parentNode.innerHTML = sNrQuarter(n.getAttribute('data-region') || ''); });
+        // y el FVM gestional de la sección EVOLUTIVO MENSUAL (país RG del P&L Managerial)
+        if (state.data && state.section !== 'b2b') loadMgr().then(function (mg) {
+          state.mg = mg;
+          Array.prototype.forEach.call(panel.querySelectorAll('.hs-mg'), function (n) { n.parentNode.innerHTML = sMgrMonthly(n.getAttribute('data-mg')); });
+        });
       };
     });
     Array.prototype.forEach.call(panel.querySelectorAll('.hs-detb'), function (b) {
