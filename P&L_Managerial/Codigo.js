@@ -610,6 +610,9 @@ function _computeGetData_(filters) {
   var blKey  = dateType === 'ri' ? 'bl_ri'  : 'bl';
   var bgtKey = dateType === 'ri' ? 'bgt_ri' : 'bgt';
   var fcKey  = dateType === 'ri' ? 'fc_ri'  : 'fc';
+  // LY por RI (2026-11-30, Diego): con RI el LY también va por RI, así el YoY compara la misma base de fecha.
+  // JSON publicado antes (sin ly_ri): sigue el LY por GD.
+  var lyKeyB2B = function(sec) { return (dateType === 'ri' && sec && sec.ly_ri) ? 'ly_ri' : 'ly'; };
 
   // Filtros normalizados
   var fPais    = normFilter_(f['pais']);
@@ -736,7 +739,7 @@ function _computeGetData_(filters) {
     } else {
       queryB2B_(json.b2b_may, blKey,  fPais, fProduto, fcAgg_may,   allPaises, allProdutos, null, fViaje);
       queryB2B_(json.b2b_may, bgtKey, fPais, fProduto, bgtAgg_may,  {}, {}, null, fViaje);
-      queryB2B_(json.b2b_may, 'ly',   fPais, fProduto, lyAgg_may,   {}, {}, null, fViaje);
+      queryB2B_(json.b2b_may, lyKeyB2B(json.b2b_may), fPais, fProduto, lyAgg_may, {}, {}, null, fViaje);
       queryB2B_(json.b2b_may, fcKey,  fPais, fProduto, fcstAgg_may, {}, {}, null, fViaje);
     }
     mergeAgg_(fcAgg_may,   fcAgg);
@@ -753,7 +756,7 @@ function _computeGetData_(filters) {
     } else {
       queryB2B_(json.b2b_min, blKey,  fPais, fProduto, fcAgg_min,   allPaises, allProdutos, null, fViaje);
       queryB2B_(json.b2b_min, bgtKey, fPais, fProduto, bgtAgg_min,  {}, {}, null, fViaje);
-      queryB2B_(json.b2b_min, 'ly',   fPais, fProduto, lyAgg_min,   {}, {}, null, fViaje);
+      queryB2B_(json.b2b_min, lyKeyB2B(json.b2b_min), fPais, fProduto, lyAgg_min, {}, {}, null, fViaje);
       queryB2B_(json.b2b_min, fcKey,  fPais, fProduto, fcstAgg_min, {}, {}, null, fViaje);
     }
     mergeAgg_(fcAgg_min,   fcAgg);

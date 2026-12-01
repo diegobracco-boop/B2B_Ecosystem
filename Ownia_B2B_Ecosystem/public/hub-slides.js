@@ -370,7 +370,7 @@
   }
   // Sección "EVOLUTIVO MENSUAL · Managerial Information" (2026-11-30, Diego): carátula + NR y FVM mensual del P&L GESTIONAL
   // (getData de P&L Managerial, loadMgr) de White Labels, API y HTML, con el mismo gráfico que tenían NR y OC contable. B2B por
-  // fecha de reconocimiento (RI); White Labels tiene una sola fecha. Real = meses cerrados del gestional (actual_months).
+  // fecha de reconocimiento (RI), LY incluido (ly_ri del gestional, 2026-11-30); White Labels tiene una sola fecha. Real = meses cerrados del gestional (actual_months).
   function sMgrCover() {
     var p = state.month.split('-');
     return '<div class="hs-cover"><div class="hs-cv1">EVOLUTIVO MENSUAL</div><div class="hs-cv2">Managerial Information</div>' +
@@ -393,7 +393,7 @@
       '<span><i class="hs-omi" style="background:' + OM_C.bud + '"></i>Budget</span><span class="hs-omu">USD $M</span></div>' +
       omPanel('mg' + c, 'nr', m.s.nr, 'Net Revenue', ci, P) + omPanel('mg' + c, 'fvm', m.s.fvm, 'FVM', ci, P) +
       '<div class="hs-omhl">' + noteBox('mg_' + c + '_highlights', 'Highlights', '') + '</div>' +
-      '<div class="hs-otn">P&L Managerial' + (c === 'b2b2c' ? '' : ' · B2B por fecha de reconocimiento (RI); el LY es por fecha de gestión (el gestional no tiene LY por RI)') +
+      '<div class="hs-otn">P&L Managerial' + (c === 'b2b2c' ? '' : ' · B2B por fecha de reconocimiento (RI), también el LY') +
       ' · FVM ' + (state.coibr === 'excl' ? 'sin' : 'con') + ' COI Brasil · YoY = real vs mismo mes del año anterior' + (organicOn() ? ' (Organic: el real a TC del año anterior)' : '') +
       ' · FY = real + Run Rate · n/d: base negativa o cero</div>' + foot();
   }

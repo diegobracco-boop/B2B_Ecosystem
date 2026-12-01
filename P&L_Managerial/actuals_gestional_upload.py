@@ -10,7 +10,8 @@ uploads _actuals_gestional.json to Google Drive.
 Scenario model (per LOB group) — mirrors P&L Accounting (baseline + goal):
   ac      actuals (real, closed FY27 months only)
   ac_ri   actuals on RI basis            (B2B-MAY: check-in para API; B2B-MIN: recognition_date)
-  ly      last year (real prior period, ym shifted +1y)
+  ly      last year (real prior period, ym shifted +1y; B2B on GD basis)
+  ly_ri   last year on RI basis           (B2B-MAY y B2B-MIN; misma query RI que ac_ri, 2026-11-30)
   bgt     budget GD  (full FY27, datalake raw.b2b_budget_gd)
   bgt_ri  budget RI  (full FY27, datalake raw.b2b_budget_ri; B2B-MAY y B2B-MIN)
   rr      run rate   (near-term, raw.b2brr_gd; Aug-Oct)  — raw rows for stitch
@@ -1663,8 +1664,10 @@ df_b2b_gd_ly_d = fetch(build_b2b_gd_query(LY_FETCH_FROM, LY_TO),   "B2B GD LY") 
 
 print("\n--- B2B RI ---")
 df_b2b_ri_d = fetch(build_b2b_ri_query(ACTUALS_FROM, YESTERDAY), "B2B RI actuals")
-# (RI LY not fetched: Last Year is GD-basis only)
-df_b2b_ri_pre = fetch(build_b2b_ri_query(PRE_FROM, LY_TO), "B2B RI pre-FY (Ene–Mar)")
+# LY por RI (2026-11-30, Diego): con B2B por RI, el YoY comparaba el año en curso por RI contra el LY por GD (en API
+# Hoteles RI = check-in, así que no son comparables). Esta query trae el LY y también Ene–Mar previos (PRE_MONTHS),
+# que antes salían de una query aparte (PRE_FROM → LY_TO).
+df_b2b_ri_ly_d = fetch(build_b2b_ri_query(LY_FETCH_FROM, LY_TO), "B2B RI LY")   # + Ene–Mar (PRE_MONTHS y su LY)
 
 # --mtd: el LY del mes en curso es el mismo período del año anterior (del 1 al mismo día), no el mes completo.
 # Con el grano diario alcanza con recortar los días del LY, solo en el mensual (el semanal compara semanas enteras).
@@ -1678,7 +1681,8 @@ if MTD:
 df_b2b2c, df_b2b2c_ly = _sin_dia(df_b2b2c_d), _sin_dia(_mtd_ly(df_b2b2c_ly_d))
 df_b2b2c_tp, df_b2b2c_tp_ly = _sin_dia(df_b2b2c_tp), _sin_dia(_mtd_ly(df_b2b2c_tp_ly))
 df_b2b_gd, df_b2b_gd_ly = _sin_dia(df_b2b_gd_d), _sin_dia(_mtd_ly(df_b2b_gd_ly_d))
-df_b2b_ri, df_b2b_ri_pre = _sin_dia(df_b2b_ri_d), _sin_dia(df_b2b_ri_pre)
+df_b2b_ri, df_b2b_ri_ly = _sin_dia(df_b2b_ri_d), _sin_dia(_mtd_ly(df_b2b_ri_ly_d))
+df_b2b_ri_pre = df_b2b_ri_ly   # Ene–Mar previos al FY (filtrado por PRE_SET donde se usa)
 
 # ── Budgets ───────────────────────────────────────────────────────────────────
 print("\n--- Budgets ---")
@@ -1763,6 +1767,8 @@ ac_may     = _build_b2b_rows(df_b2b_gd, "anio_gd", "mes_gd", channel_filter="API
 ac_may_ri  = _build_b2b_rows(df_b2b_ri, "anio_ri", "mes_ri", channel_filter="API")
 ly_may     = _build_b2b_rows(df_b2b_gd_ly, "anio_gd", "mes_gd", channel_filter="API",
                              filter_set=LY_FULL_SET | PRE_LY_SET, ym_shift_years=1)
+ly_may_ri  = _build_b2b_rows(df_b2b_ri_ly, "anio_ri", "mes_ri", channel_filter="API",
+                             filter_set=LY_FULL_SET | PRE_LY_SET, ym_shift_years=1)
 bgt_may    = _build_b2b_budget_rows(df_b2b_budget_gd, lob_filter="B2B-MAY")
 bgt_may_ri = _build_b2b_budget_rows(df_b2b_budget_ri, lob_filter="B2B-MAY")
 bl_may     = _stitch_baseline(ac_may,    rr_may,    fcraw_may,    bgt_may,    ym_idx=2,
@@ -1777,6 +1783,8 @@ ac_min     = _build_b2b_rows(df_b2b_gd, "anio_gd", "mes_gd", channel_filter="Age
 ac_min_ri  = _build_b2b_rows(df_b2b_ri, "anio_ri", "mes_ri", channel_filter="Agencias afiliadas")
 ly_min  = _build_b2b_rows(df_b2b_gd_ly, "anio_gd", "mes_gd", channel_filter="Agencias afiliadas",
                           filter_set=LY_FULL_SET | PRE_LY_SET, ym_shift_years=1)
+ly_min_ri = _build_b2b_rows(df_b2b_ri_ly, "anio_ri", "mes_ri", channel_filter="Agencias afiliadas",
+                            filter_set=LY_FULL_SET | PRE_LY_SET, ym_shift_years=1)
 bgt_min    = _build_b2b_budget_rows(df_b2b_budget_gd, lob_filter="B2B-MIN")
 bgt_min_ri = _build_b2b_budget_rows(df_b2b_budget_ri, lob_filter="B2B-MIN")
 # El modelo HTML no tiene solapa "P&L RI" → para el forecast del baseline RI se
@@ -1836,8 +1844,8 @@ bl_min_ri = pre["min_ri"] + bl_min_ri
 actual_months = sorted(CLOSED_SET)
 print(f"  actual_months: {actual_months}  (last actual = {LAST_ACTUAL_YM})")
 print(f"  b2b2c:   ac={len(ac_b2b2c):,}  rr={len(rr_b2b2c):,}  fc={len(fc_b2b2c):,}  bl={len(bl_b2b2c):,}  bgt={len(bgt_b2b2c):,}  ly={len(ly_b2b2c):,}")
-print(f"  b2b_may: ac={len(ac_may):,}  ac_ri={len(ac_may_ri):,}  rr={len(rr_may):,}  fc={len(fc_may):,}  bl={len(bl_may):,}  bl_ri={len(bl_may_ri):,}  bgt={len(bgt_may):,}  bgt_ri={len(bgt_may_ri):,}  ly={len(ly_may):,}")
-print(f"  b2b_min: ac={len(ac_min):,}  ac_ri={len(ac_min_ri):,}  rr={len(rr_min):,}  rr_ri={len(rr_min_ri):,}  fc={len(fc_min):,}  fc_ri={len(fc_min_ri):,}  bl={len(bl_min):,}  bl_ri={len(bl_min_ri):,}  bgt={len(bgt_min):,}  bgt_ri={len(bgt_min_ri):,}  ly={len(ly_min):,}")
+print(f"  b2b_may: ac={len(ac_may):,}  ac_ri={len(ac_may_ri):,}  rr={len(rr_may):,}  fc={len(fc_may):,}  bl={len(bl_may):,}  bl_ri={len(bl_may_ri):,}  bgt={len(bgt_may):,}  bgt_ri={len(bgt_may_ri):,}  ly={len(ly_may):,}  ly_ri={len(ly_may_ri):,}")
+print(f"  b2b_min: ac={len(ac_min):,}  ac_ri={len(ac_min_ri):,}  rr={len(rr_min):,}  rr_ri={len(rr_min_ri):,}  fc={len(fc_min):,}  fc_ri={len(fc_min_ri):,}  bl={len(bl_min):,}  bl_ri={len(bl_min_ri):,}  bgt={len(bgt_min):,}  bgt_ri={len(bgt_min_ri):,}  ly={len(ly_min):,}  ly_ri={len(ly_min_ri):,}")
 for _sec in ("may", "min"):
     print(f"  b2b_{_sec} gateway (Hotels): " + "  ".join(f"{k}={len(v):,}" for k, v in gw[_sec].items()))
 print("  b2b2c tipo de producto / millas: " + "  ".join(f"{k}={len(v):,}" for k, v in tp_b2b2c.items()))
@@ -1908,14 +1916,14 @@ output = {
         **tp_b2b2c,
     },
     "b2b_may": {
-        "ac": ac_may, "ac_ri": ac_may_ri, "ly": ly_may,
+        "ac": ac_may, "ac_ri": ac_may_ri, "ly": ly_may, "ly_ri": ly_may_ri,
         "bgt": bgt_may, "bgt_ri": bgt_may_ri,
         "rr": rr_may, "rr_ri": rr_may_ri, "fc": fc_may, "fc_ri": fc_may_ri,
         "bl": bl_may, "bl_ri": bl_may_ri,
         **gw["may"],
     },
     "b2b_min": {
-        "ac": ac_min, "ac_ri": ac_min_ri, "ly": ly_min,
+        "ac": ac_min, "ac_ri": ac_min_ri, "ly": ly_min, "ly_ri": ly_min_ri,
         "bgt": bgt_min, "bgt_ri": bgt_min_ri,
         "rr": rr_min, "rr_ri": rr_min_ri, "fc": fc_min, "fc_ri": fc_min_ri,
         "bl": bl_min, "bl_ri": bl_min_ri,
