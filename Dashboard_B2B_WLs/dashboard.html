@@ -2799,8 +2799,17 @@ function getParams() {
     baselineSource: _state.baselineSource || 'baseline',
     fcSource: _isFcBtb_() ? 'btb' : '',
     rrSource: _isLrr_() ? 'lrr' : '',
-    organic:  _organicTarget_()
+    organic:  _organicTarget_(),
+    fxBridge: _fxBridge_()
   };
+}
+// Barra "Tipo de cambio" del bridge de OC por concepto (2026-11-30, Diego): con Organic NO y Goal Budget o Last RR el backend
+// arma el bridge con los conceptos a TC Budget y una barra que se lleva todo el efecto de TC (withFxConcept_ en Codigo.js).
+// Con Organic YES el bridge ya está a TC constante y no la lleva.
+function _fxBridge_() {
+  if (!_orgLob_() || _state.organic) return '';
+  if (_isLrr_()) return 'lastRunRate';
+  return _state.goal === 'budget' ? 'budget' : '';
 }
 
 // ── ORGANIC ──────────────────────────────────────────────────
@@ -3645,7 +3654,8 @@ function renderWf() {
       var cCard = document.createElement('div');
       cCard.className = 'chart-card';
       cCard.innerHTML =
-        '<h3>Operating Contribution <small>por concepto — '+goalLabel+' vs '+baseLabel+'</small></h3>'+
+        '<h3>Operating Contribution <small>por concepto — '+goalLabel+' vs '+baseLabel+
+        (ocwf.fxBridge ? ' · Tipo de cambio = efecto de TC; el resto a TC Budget' : '')+'</small></h3>'+
         '<div class="chart-wrap"><canvas id="wfc-oc-concept"></canvas></div>'+
         '<table class="mini-tbl" id="wft-oc-concept"></table>';
       row.appendChild(cCard);
@@ -3796,9 +3806,11 @@ function renderWf() {
       var baseTotal_c = ocwf.baseTotal;
       var deltaKey_c  = goalKey_c === 'lastYear' ? 'deltaVsLY' : goalKey_c === 'budget' ? 'deltaVsBud' : goalKey_c === 'forecast' ? 'deltaVsForecast' : 'deltaVsRR';
 
-      var concepts_c = ocwf.concepts.slice().sort(function(a,b){
+      // La barra de Tipo de cambio (ocwf.fxBridge) va siempre primera; el resto, por tamaño del Δ
+      var concepts_c = ocwf.concepts.filter(function(c){ return !c.fx; }).sort(function(a,b){
         return Math.abs(b[deltaKey_c]) - Math.abs(a[deltaKey_c]);
       });
+      concepts_c = ocwf.concepts.filter(function(c){ return c.fx; }).concat(concepts_c);
 
       // Normalize OC concept labels to match NR bridge naming
       var _OC_LABEL_NORMS_ = [
@@ -3822,7 +3834,7 @@ function renderWf() {
       concepts_c.forEach(function(c) {
         var dv = c[deltaKey_c], cf = crun, ct = crun + dv;
         cfloats.push([Math.min(cf,ct), Math.max(cf,ct)]);
-        ccolors.push(dv >= 0 ? '#10b132' : '#e06666');
+        ccolors.push(c.fx ? '#f59e0b' : dv >= 0 ? '#10b132' : '#e06666');
         cDeltasArr.push(dv);
         crun = ct;
       });
