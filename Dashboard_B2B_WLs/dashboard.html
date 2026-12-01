@@ -2799,17 +2799,8 @@ function getParams() {
     baselineSource: _state.baselineSource || 'baseline',
     fcSource: _isFcBtb_() ? 'btb' : '',
     rrSource: _isLrr_() ? 'lrr' : '',
-    organic:  _organicTarget_(),
-    fxBridge: _fxBridge_()
+    organic:  _organicTarget_()
   };
-}
-// Barra "Tipo de cambio" del bridge de OC por concepto (2026-11-30, Diego): con Organic NO y Goal Budget o Last RR el backend
-// arma el bridge con los conceptos a TC Budget y una barra que se lleva todo el efecto de TC (withFxConcept_ en Codigo.js).
-// Con Organic YES el bridge ya está a TC constante y no la lleva.
-function _fxBridge_() {
-  if (!_orgLob_() || _state.organic) return '';
-  if (_isLrr_()) return 'lastRunRate';
-  return _state.goal === 'budget' ? 'budget' : '';
 }
 
 // ── ORGANIC ──────────────────────────────────────────────────
@@ -3655,7 +3646,7 @@ function renderWf() {
       cCard.className = 'chart-card';
       cCard.innerHTML =
         '<h3>Operating Contribution <small>por concepto — '+goalLabel+' vs '+baseLabel+
-        (ocwf.fxBridge ? ' · FX = efecto de tipo de cambio; el resto a TC Budget' : '')+'</small></h3>'+
+        (ocwf.fxBridge ? ' · conceptos = Δ nominal; FX = lo que agrega el organic' : '')+'</small></h3>'+
         '<div class="chart-wrap"><canvas id="wfc-oc-concept"></canvas></div>'+
         '<table class="mini-tbl" id="wft-oc-concept"></table>';
       row.appendChild(cCard);

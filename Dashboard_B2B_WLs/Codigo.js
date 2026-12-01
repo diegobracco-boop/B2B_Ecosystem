@@ -180,7 +180,7 @@ function lastRunRateRowsOrg_(baseRows) {
 
 function makeCacheKey_(p) {
   return JSON.stringify({
-    v:        38,   // 38: Fee SaaS en palancas (mapa por Managerial View). 37: bridge de OC con palancas por negocio y barra de TC (fxBridge). 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
+    v:        39,   // 39: barra FX con Organic YES (conceptos nominales + FX). 38: Fee SaaS en palancas (mapa por Managerial View). 37: bridge de OC con palancas por negocio y barra de TC (fxBridge). 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
     lob:      p.lob      || 'all',
     pais:     p.pais     || 'all',
     producto: p.producto || 'all',
@@ -190,8 +190,7 @@ function makeCacheKey_(p) {
     bl:       p.baselineSource || 'baseline',
     fc:       p.fcSource === 'btb' ? 'btb' : '',
     rr:       p.rrSource === 'lrr' ? 'lrr' : '',
-    org:      organicTargetOf_(p) ? p.organic : '',   // goal del organic: Budget y Forecast comparten TC pero no datos
-    fx:       (!organicTargetOf_(p) && (p.fxBridge === 'budget' || p.fxBridge === 'lastRunRate')) ? p.fxBridge : ''
+    org:      organicTargetOf_(p) ? p.organic : ''   // goal del organic: Budget y Forecast comparten TC pero no datos
   });
 }
 
@@ -368,6 +367,7 @@ function getAllData(params) {
   // fcSource='btb' → todo lo que compara contra el Forecast usa forecastbtb.json. El baseline
   // "Forecast" de arriba sigue siendo el Forecast.
   if (p.fcSource === 'btb') fcRows = readJson_(JSON_IDS.forecastbtb);
+  var blRowsNom = blRows, rrRowsNom = rrRows;   // nominales, para la barra FX del bridge de OC (withFxConcept_)
 
   // ORGANIC: se convierte el baseline (todos sus meses, reales y proyectados). Budget / RR y el LY
   // quedan en USD tal cual (el LY ya está a sus propias tasas). Con Goal Forecast (o BTB) también se
@@ -406,15 +406,11 @@ function getAllData(params) {
     }
   }
 
-  // Barra "Tipo de cambio" del bridge de OC por concepto (2026-11-30, withFxConcept_): con Organic NO y Goal Budget o Last RR el
-  // front pide fxBridge; se arma también el bridge con el baseline (y el Last RR) a TC Budget. El Budget ya está a TC Budget.
+  // Barra "FX" del bridge de OC por concepto (2026-11-30, Diego; withFxConcept_): con Organic YES y Goal Budget o Last RR se arma
+  // también el bridge nominal; los conceptos muestran los deltas nominales y la barra FX lo que agrega el organic.
   var fxMaps = null;
-  if (!orgTarget && ORGANIC_LOBS_[p.lob] && (p.fxBridge === 'budget' || (p.fxBridge === 'lastRunRate' && p.rrSource === 'lrr'))) {
-    try {
-      var blOrgFx = applyOrganic_(blRows, 'budget', (p.baselineSource === 'forecast') ? 'forecast' : 'actuals').rows;
-      var rrOrgFx = (p.fxBridge === 'lastRunRate') ? lastRunRateRowsOrg_(baseRows).rows : rrRows;
-      fxMaps = { bl: buildManMap_(blOrgFx), rr: buildManMap_(rrOrgFx) };
-    } catch (e) { fxMaps = null; }   // sin tabla de TC: el bridge queda nominal, sin la barra
+  if (orgTarget && organicInfo && !organicInfo.error && (p.organic === 'budget' || (p.organic === 'lastRunRate' && p.rrSource === 'lrr'))) {
+    fxMaps = { bl: buildManMap_(blRowsNom), rr: buildManMap_(rrRowsNom) };
   }
 
   // actMap = baseline (todo FY27 blended); blendedFromMaps_(baseMap, …) usa baseline completo
@@ -446,7 +442,7 @@ function getAllData(params) {
     ocConceptWf: fxMaps
       ? withFxConcept_(computeOcConceptWf_(p, fxMaps.bl, fxMaps.rr, budManMap, lyManMap, fcManMap),
                        computeOcConceptWf_(p, baseManMap, rrManMap, budManMap, lyManMap, fcManMap))
-      : computeOcConceptWf_(p, baseManMap, rrManMap, budManMap, lyManMap, fcManMap),
+      : computeOcConceptWf_(p, baseManMap, rrManMap, budManMap, lyManMap, fcManMap),   // withFxConcept_(nominal, organic)
     nrBridgeWf : computeNRBridgeWf_(p, baseNrN2,   rrNrN2,   budNrN2,   lyNrN2,   fcNrN2),
     organic    : organicInfo
   };
@@ -1476,18 +1472,19 @@ function computeOcConceptWf_(p, actManMap, rrManMap, budManMap, lyManMap, fcManM
   return { baseTotal: baseTotal, budTotal: budTotal, rrTotal: rrTotal, fcTotal: fcTotal, lyTotal: lyTotal, concepts: concepts };
 }
 
-// Barra "Tipo de cambio" del bridge de OC por concepto (2026-11-30, Diego): `org` es el bridge con baseline y goal a TC Budget
-// (Organic) y `nom` el nominal. Los conceptos quedan a TC Budget y una barra más se lleva todo el efecto de TC, así los extremos
-// son los nominales: Goal nominal → Tipo de cambio → conceptos a TC constante → Baseline nominal. El concepto de TC lleva
-// baseline / goal = nominal − organic, así las sumas de la tabla cierran con los totales.
-function withFxConcept_(org, nom) {
+// Barra "FX" del bridge de OC por concepto (2026-11-30, Diego): con Organic YES y Goal Budget o Last RR, `nom` es el bridge nominal
+// y `org` el organic (baseline y goal a TC Budget). Los conceptos muestran los deltas NOMINALES (los de Organic NO) y la barra FX
+// es todo lo que agrega el organic (Δ organic − Δ nominal); los extremos son los organic que muestra el dashboard:
+// Goal organic → conceptos nominales → FX → Baseline organic. FX lleva baseline / goal = organic − nominal, así la tabla cierra.
+// Ej. H2 vs Last RR (30/11): 31,44 → +4,29 nominal → FX +1,50 → 37,23.
+function withFxConcept_(nom, org) {
   var fx = { label: 'FX', fx: true,
-             baseline: nom.baseTotal - org.baseTotal, budget: nom.budTotal - org.budTotal, runRate: nom.rrTotal - org.rrTotal,
-             forecast: nom.fcTotal - org.fcTotal, lastYear: nom.lyTotal - org.lyTotal, components: [] };
+             baseline: org.baseTotal - nom.baseTotal, budget: org.budTotal - nom.budTotal, runRate: org.rrTotal - nom.rrTotal,
+             forecast: org.fcTotal - nom.fcTotal, lastYear: org.lyTotal - nom.lyTotal, components: [] };
   fx.deltaVsBud = fx.baseline - fx.budget; fx.deltaVsRR = fx.baseline - fx.runRate;
   fx.deltaVsForecast = fx.baseline - fx.forecast; fx.deltaVsLY = fx.baseline - fx.lastYear;
-  return { baseTotal: nom.baseTotal, budTotal: nom.budTotal, rrTotal: nom.rrTotal, fcTotal: nom.fcTotal, lyTotal: nom.lyTotal,
-           fxBridge: true, concepts: [fx].concat(org.concepts) };
+  return { baseTotal: org.baseTotal, budTotal: org.budTotal, rrTotal: org.rrTotal, fcTotal: org.fcTotal, lyTotal: org.lyTotal,
+           fxBridge: true, concepts: nom.concepts.concat([fx]) };
 }
 
 var _NR_BRIDGE_GROUPS_ = [
