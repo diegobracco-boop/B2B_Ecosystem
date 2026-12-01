@@ -11,7 +11,7 @@ card 181140 "Tabla baseline con altas"), campo "Altas" = Altas Baseline + Altas 
     de Sourcing), segmento 'NO Latam', tipo_hotel 'cadena'. Un valor por semana (anio_semana_reporte).
   - Altas Baseline: hoteles distintos de lake.bi_sou_reporte_altas_stg_baseline_oct26mar27 (card 179012) NO Latam (flag_latam = 0)
     y de cadena (con cadena en lake.bi_sourcing_cadenas_tag). Fijo, se suma a todas las semanas (~1.439).
-Los targets del KR (1450 ... 7200) incluyen ese baseline. El process_date de cada semana es domingo: la semana cubre de
+Los targets del KR (1650 ... 7400) incluyen ese baseline. El process_date de cada semana es domingo: la semana cubre de
 process_date - 7 a process_date - 1 (domingo a sabado). Ej.: semana 44 = 25/10 a 31/10 (process_date 01/11).
 
 Valor de cada mes (regla del equipo):
