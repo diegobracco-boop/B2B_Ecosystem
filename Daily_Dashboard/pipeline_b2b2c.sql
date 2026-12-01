@@ -246,7 +246,7 @@ pais_partner_map (record_id, paispartner) AS (
     ('49237848880','BrasilCacau Lovers'),   ('49220151462','BrasilCaixa'),
     ('49241359528','BrasilITAU'),           ('49236012289','BrasilLivelo-API'),
     ('49238091788','BrasilDotz'),           ('49225814683','BrasilClaro'),
-    ('49236023097','BrasilBradesco'),       ('49236197207','MexicoBonda'),
+    ('49236023097','BrasilBradesco'),
     ('49238091789','ArgentinaYPF'),         ('49241400322','MexicoSams'),
     ('53500174250','BrasilVibe'),           ('53946448899','ChileBanco de Chile'),
     ('54352854609','MexicoViva'),           ('55113400211','BrasilBanco Pan'),

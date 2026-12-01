@@ -1967,7 +1967,7 @@ def _map_tier(df: pd.DataFrame, tmap_pais: dict, tmap: dict) -> pd.Series:
     tiene tier distinto segun el pais (Latam: Tier-1 en Brasil, Tier-3 en Argentina;
     BBVA, Mastercard, Sky, WL Hotels idem). Antes era solo por partner con MAX(), que
     le ponia a Latam Brasil el Tier-3 de otro pais. Si el partner no esta en la cartera
-    para ese pais (Bonda Mexico, Xcaret Other Countries, CUTC USA) cae al tier a nivel
+    para ese pais (Xcaret Other Countries, CUTC USA) cae al tier a nivel
     partner (MAX entre paises, el comportamiento anterior)."""
     p = df["partner"].astype(str).str.strip().str.lower()
     c = df["pais"].astype(str).str.strip().str.lower() if "pais" in df.columns else pd.Series("", index=df.index)

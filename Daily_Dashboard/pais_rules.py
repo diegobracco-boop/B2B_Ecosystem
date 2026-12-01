@@ -17,9 +17,10 @@ import pandas as pd
 # partner (normalizado: strip + lower) -> país correcto
 PAIS_OVERRIDES = {
     "cutc":  "USA",        # el plan lo carga en otro país; vende en USA
-    # Bonda NO va acá: el plan en Mexico (budget marca Despegar, forecast Best Day) es un supuesto
-    # válido aunque hoy venda en Argentina. Decisión de Gregorio 2026-10-14 (se probó pasarla a
-    # Argentina y se volvió atrás).
+    # Bonda: el plan la carga en Mexico (budget marca Despegar, forecast Best Day) pero vende solo en
+    # Argentina y en Mexico no tiene actuals ni debería. Decisión de Gregorio 2026-12-01 (revierte la
+    # del 2026-10-14, que la dejaba en Mexico).
+    "bonda": "Argentina",
 }
 
 
