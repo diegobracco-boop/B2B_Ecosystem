@@ -346,6 +346,31 @@ body.ly-active .v-ly{display:block}
 .detalle-sub-label{text-align:left !important;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding-left:14px !important;white-space:nowrap}
 .detalle-subtotal-row td{padding:5px 10px;text-align:right;border-bottom:2px solid rgba(196,181,253,.3);font-weight:700;font-size:12px;background:rgba(42,16,72,.07)}
 .detalle-td-sep{border-left:2px solid rgba(196,181,253,.25)}
+/* Detalle presentable (2026-12-01, Diego: para CEO / Chief) */
+.detalle-title{display:flex;justify-content:flex-start;align-items:flex-end;gap:12px 32px;flex-wrap:wrap;margin:4px 2px 10px}
+.detalle-title h3{margin:0;font-size:17px;font-weight:800;color:var(--navy2,#2D1B69);letter-spacing:-.01em}
+.detalle-title .dt-meta{font-size:11.5px;color:var(--muted);margin-top:3px}
+.detalle-title .dt-legend{display:flex;gap:14px;font-size:11px;color:var(--muted)}
+.detalle-title .dt-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px;border:1px solid var(--border2)}
+.detalle-table td.detalle-partner-cell,.detalle-table td.detalle-subtotal-cell{text-align:left;font-size:12.5px}
+.detalle-table td.detalle-partner-cell{font-weight:650;color:var(--navy2,#2D1B69)}
+.detalle-table .det-v{font-weight:600}
+.detalle-table tr.det-r2 td,.detalle-table tr.det-r3 td{font-size:11px}
+.detalle-table tr.det-r3 td{border-bottom:1px solid var(--border2)}
+.detalle-table td.det-proj,.detalle-table th.det-proj{background-image:linear-gradient(rgba(124,58,237,.045),rgba(124,58,237,.045))}
+.detalle-table th .det-tag{display:block;font-size:9px;font-weight:600;letter-spacing:.05em;opacity:.7;margin-top:1px}
+.detalle-table th.th-ind{text-align:left;font-size:10px;font-weight:600;opacity:.75}
+/* Compacta (2026-12-01): ancho según el contenido (no estira las columnas al 100%) y paddings chicos, para que la tabla
+   entre en una imagen de slide. */
+#detalle-table.detalle-table{width:auto;min-width:0;font-size:11.5px}
+#detalle-table.detalle-table th{padding:5px 9px}
+#detalle-table.detalle-table th:first-child,#detalle-table .th-partner{min-width:0;width:auto}
+#detalle-table td.detalle-partner-cell,#detalle-table td.detalle-subtotal-cell{min-width:0;padding:3px 12px 3px 9px}
+#detalle-table .detalle-partner-row td,#detalle-table .detalle-subtotal-row td{padding:3px 9px;font-size:11.5px}
+#detalle-table tr.det-r2 td,#detalle-table tr.det-r3 td{font-size:10.5px}
+#detalle-table .detalle-sub-label{padding-left:9px !important;font-size:9.5px}
+#detalle-table .detalle-country-band td{padding:5px 9px}
+#pane-detalle .pnl-card{width:fit-content;max-width:100%}
 
 /* chips */
 .chip{display:inline-flex;align-items:center;gap:2px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap}
@@ -1039,12 +1064,19 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
 
   <!-- ── Detalle ───────────────────────────────────────────────────────────── -->
   <div class="tab-pane" id="pane-detalle">
-    <div class="prd-toggle" style="margin-bottom:12px">
-      <button class="prd-btn detalle-metric-btn prd-active" type="button" onclick="switchDetalleMetric('gb',this)">Gross Bookings</button>
-      <button class="prd-btn detalle-metric-btn"            type="button" onclick="switchDetalleMetric('nr',this)">Net Revenue</button>
-      <button class="prd-btn detalle-metric-btn"            type="button" onclick="switchDetalleMetric('npv',this)">FVM</button>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+      <div class="prd-toggle">
+        <button class="prd-btn detalle-metric-btn prd-active" type="button" onclick="switchDetalleMetric('gb',this)">Gross Bookings</button>
+        <button class="prd-btn detalle-metric-btn"            type="button" onclick="switchDetalleMetric('nr',this)">Net Revenue</button>
+        <button class="prd-btn detalle-metric-btn"            type="button" onclick="switchDetalleMetric('npv',this)">FVM</button>
+      </div>
+      <!-- Excl. TBD (2026-12-01, Diego): saca el partner "TBD" (proyección sin partner asignado) de las filas y de los totales. Solo B2B2C. -->
+      <div class="prd-toggle" id="detalle-tbd-wrap">
+        <button class="prd-btn" id="detalle-tbd-btn" type="button" onclick="toggleDetalleTBD()" title="Saca el partner TBD (proyección sin partner asignado) de la tabla y de los totales por país">Excl. TBD</button>
+      </div>
     </div>
     <div id="detalle-gw-notice"></div>
+    <div id="detalle-title" class="detalle-title"></div>
     <div class="pnl-card" style="overflow:auto;max-height:calc(100vh - 300px)">
       <table class="detalle-table" id="detalle-table">
         <thead id="detalle-head"></thead>
@@ -2099,6 +2131,13 @@ function switchDetalleMetric(m, btn) {
   renderDetalle();
 }
 
+var _detalleExclTBD = false;
+function toggleDetalleTBD(){
+  _detalleExclTBD = !_detalleExclTBD;
+  document.getElementById('detalle-tbd-btn').classList.toggle('prd-active', _detalleExclTBD);
+  renderDetalle();
+}
+
 function setDetallePeriod(mode){
   _detallePeriod = mode;
   document.getElementById('det-period-m').classList.toggle('prd-active', mode==='month');
@@ -2220,6 +2259,9 @@ function renderDetalle() {
   var bodyEl = document.getElementById('detalle-body');
   if (!headEl || !bodyEl || !_dataD) return;
   var isB2B = (_activeLob === 'b2b');
+  var tbdWrap = document.getElementById('detalle-tbd-wrap');
+  if(tbdWrap) tbdWrap.style.display = isB2B ? 'none' : '';
+  var exclTBD = !isB2B && _detalleExclTBD;
   var gwNoticeEl = document.getElementById('detalle-gw-notice');
   if(gwNoticeEl) gwNoticeEl.innerHTML = isB2B ? _gwNoticeHtml_(_dataD) : _tpNoticeHtml_(_dataD);
 
@@ -2275,9 +2317,33 @@ function renderDetalle() {
     if(pcmYsrc) pcmY = normOther(pcmYsrc);
   }
 
+  // Períodos elegidos en el selector (2026-12-01, Diego): la tabla muestra solo esos meses / quarters / halves
+  // y el Total suma solo lo elegido. Detalle no abre por Semana / Día: ahí el selector no aplica.
+  var _detSel = (!_isWeek_() && _mgPeriodSel && _mgPeriodSel.length) ? _mgPeriodSel : null;
+  if(_detSel){
+    var _selM = {};
+    _detSel.forEach(function(p){ mgPeriodMonths_(p).forEach(function(m){ _selM[m] = 1; }); });
+    var _monthsSel = months.filter(function(m){ return _selM[m]; });
+    if(_monthsSel.length){ months = _monthsSel; colPre = months.map(isPreMonth_); }
+    else _detSel = null;
+  }
+  var totalLabel = _detSel ? 'Total selección' : 'Total ' + YEAR_TAG;
+
+  // Real vs proyección por columna (A = real, P = proyección, AP = mezcla en un quarter/half): sombrea y rotula
+  var _actLbl = {};
+  (_dataD.actual_months || []).forEach(function(ym){ _actLbl[_ymToShort(ym)] = 1; });
+  PRE_MLABELS.forEach(function(l){ _actLbl[l] = 1; });
+  function _kindOf(ms){
+    var a = ms.filter(function(m){ return _actLbl[m]; }).length;
+    return a === ms.length ? 'A' : a === 0 ? 'P' : 'AP';
+  }
+  var colKind = months.map(function(m){ return _kindOf([m]); });
+  var _allMonthsVis = months.slice();
+
   // Agrupación de período (Mes / Quarter / Half): reagrupa columnas y usa las etiquetas como "meses"
   if(_managerialBGPeriod !== 'month'){
     var _cols = detalleCols_(months);
+    colKind = _cols.map(function(c){ return _kindOf(c.months); });
     colPre = _cols.map(function(c){ return c.months.some(isPreMonth_); });
     if(pcmY) pcmY = detalleAggToPeriods_(pcmY, _cols);
     pcm = detalleAggToPeriods_(pcm, _cols);
@@ -2292,25 +2358,57 @@ function renderDetalle() {
   var gcm = _managerialGoal==='forecast' ? fcm : _managerialGoal==='ly' ? lcm : bcm;
   // En RI el Last Year sigue siendo GD (el JSON gestional no trae serie LY en RI): se rotula.
   var goalRowLabel = _managerialGoal==='forecast' ? 'Δ Forecast' : _managerialGoal==='ly' ? ('Δ Last Year' + (_activeDateType==='ri' ? ' (GD)' : '')) : 'Δ Budget';
-  var baselineRowLabel = 'Actuals + Projections';
+  var baselineRowLabel = 'Actuals + Proj.';
 
   var mk   = _detalleMetric==='gb'?'gross_bookings':_detalleMetric==='nr'?'net_revenue':'npv';
-  // GB usa fmtK (2 decimales de M) sólo en la escala por defecto 'M'; con K/Enteros
-  // sigue el selector como el resto de los valores nominales.
-  var fmt  = (_detalleMetric==='gb' && _numScale==='M') ? fmtK : fmtM;
-  var dfmt = _detalleMetric==='gb'?'K':'M';
+  // Escala M (default): todo en millones con 2 decimales y sin sufijo (la unidad va en el título), así la
+  // columna no mezcla M y K. Con K / Enteros sigue el selector como el resto de los valores nominales.
+  var fmt  = _numScale==='M'
+    ? function(v){ if(v===null||isNaN(v)) return '—'; var m=v/1e6; if(Math.abs(m)<0.005) return '0.00';
+                   return m.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+    : fmtM;
+  var unitLbl = _numScale==='M' ? 'USD M' : _numScale==='K' ? 'USD K' : 'USD';
+  var metricName = _detalleMetric==='gb' ? 'Gross Bookings' : _detalleMetric==='nr' ? 'Net Revenue' : 'FVM';
+
+  // Título (queda en la captura): qué se ve, en qué unidad, contra qué y qué es real / proyección
+  var titleEl = document.getElementById('detalle-title');
+  if(titleEl){
+    var goalTxt = _managerialGoal==='forecast' ? 'Forecast' : _managerialGoal==='ly' ? 'Last Year' : 'Budget';
+    var actM = _allMonthsVis.filter(function(m){ return _actLbl[m]; });
+    var prjM = _allMonthsVis.filter(function(m){ return !_actLbl[m]; });
+    var rng = function(a){ return a.length ? (a.length===1 ? a[0] : a[0]+' – '+a[a.length-1]) : ''; };
+    var meta = [unitLbl, 'Δ vs '+goalTxt, 'YoY vs '+yearLyTag_()];
+    if(_dataD.organic && !_dataD.organic.error) meta.push('Organic (TC '+_orgTargetLabel_()+')');
+    if(exclTBD) meta.push('sin TBD (proyección sin partner asignado)');
+    titleEl.innerHTML =
+      '<div><h3>'+(isB2B?'B2B':'B2B2C')+' · '+metricName+' por país y '+(isB2B?'canal / producto':'partner')+' · '+(_detSel?_detSel.join(', '):YEAR_TAG)+'</h3>'
+      +'<div class="dt-meta">'+meta.join(' · ')+'</div></div>'
+      +'<div class="dt-legend">'
+      +(actM.length?'<span><i style="background:var(--surface)"></i>Actuals '+rng(actM)+'</span>':'')
+      +(prjM.length?'<span><i style="background:rgba(124,58,237,.12)"></i>Proyección '+rng(prjM)+'</span>':'')
+      +'</div>';
+  }
+
+  // Nombres como vienen del JSON (title case): siglas en mayúscula
+  var NAME_FIX = {'tbd':'TBD','wl hotels':'WL Hotels','itau':'Itaú','bci':'BCI','icbc':'ICBC','cutc':'CUTC','csu':'CSU','bna':'BNA','ypf':'YPF','bbva':'BBVA','latam':'LATAM'};
+  function dispName(n){ return NAME_FIX[normD(n)] || n; }
 
   function colorNum(v, fmtFn, showPlus) {
     if(v===null||v===undefined||isNaN(v)) return '<span style="color:var(--muted2)">—</span>';
     var col=v>0?'#1a7f37':v<0?'#cf222e':'var(--muted)';
+    if(/^-?0([.,]0+)?[MK]?$/.test(fmtFn(v))) { col='var(--muted)'; v=0; }   // redondea a cero: sin color ni signo
     var prefix=(showPlus&&v>0)?'+':'';
     return '<span style="color:'+col+';font-weight:700">'+prefix+fmtFn(v)+'</span>';
   }
   function colorPct(v){
     if(v===null||v===undefined||isNaN(v)) return '<span style="color:var(--muted2)">—</span>';
     var col=v>0?'#1a7f37':v<0?'#cf222e':'var(--muted)';
-    return '<span style="color:'+col+';font-weight:700">'+(v>=0?'+':'')+v.toFixed(1)+'%</span>';
+    // Base LY chica (partner nuevo): ±999% como tope, el valor exacto queda en el tooltip
+    var txt = Math.abs(v)>999 ? (v>0?'>+999%':'<-999%') : (v>=0?'+':'')+v.toFixed(1)+'%';
+    var tip = Math.abs(v)>999 ? ' title="'+(v>=0?'+':'')+Math.round(v).toLocaleString('es-AR')+'% (base LY chica)"' : '';
+    return '<span style="color:'+col+';font-weight:700"'+tip+'>'+txt+'</span>';
   }
+  function projCls(i){ return colKind[i]==='P' ? ' class="det-proj"' : ''; }
 
   var COUNTRY_ORDER=['Brasil','Mexico',otherLabel,'Argentina','Colombia','Chile','Peru','Ecuador','Paraguay','Uruguay','RG'];
   var seen={}, countries=[];
@@ -2328,9 +2426,12 @@ function renderDetalle() {
   }
 
   var colspan = months.length + 3;
-  var hHtml = '<tr><th class="th-partner">'+(isB2B?'Canal / Producto':'Partner')+'</th><th style="min-width:80px;text-align:left;color:rgba(196,181,253,.6);font-weight:600;font-size:10px">Indicador</th>';
-  months.forEach(function(m){ hHtml+='<th>'+m+'</th>'; });
-  hHtml+='<th class="detalle-td-sep">Total '+YEAR_TAG+'</th></tr>';
+  var hHtml = '<tr><th class="th-partner">'+(isB2B?'Canal / Producto':'Partner')+'</th><th class="th-ind" style="min-width:90px">'+unitLbl+'</th>';
+  months.forEach(function(m,i){
+    var tag = colKind[i]==='P' ? 'Proy.' : colKind[i]==='AP' ? 'Act + Proy.' : 'Actual';
+    hHtml+='<th'+projCls(i)+'>'+m+'<span class="det-tag">'+tag+'</span></th>';
+  });
+  hHtml+='<th class="detalle-td-sep">'+totalLabel+'</th></tr>';
   headEl.innerHTML = hHtml;
 
   var ZERO = months.map(function(){return 0;});
@@ -2375,20 +2476,19 @@ function renderDetalle() {
     var nameCls = isSub ? 'detalle-subtotal-cell' : (o.nameClass||'detalle-partner-cell');
     var nameStyle = o.nameStyle ? ' style="'+o.nameStyle+'"' : '';
     var attrs = (o.hidden?' style="display:none"':'') + (o.attrs||'');
-    var subBg = isSub ? ' style="background:rgba(42,16,72,.13)"' : '';
     var h='';
-    h+='<tr class="'+trCls+'"'+attrs+'>';
+    h+='<tr class="'+trCls+' det-r1"'+attrs+'>';
     h+='<td rowspan="3" class="'+nameCls+'"'+nameStyle+'>'+labelHtml+'</td>';
-    h+='<td class="detalle-sub-label"'+subBg+'>'+baselineRowLabel+'</td>';
-    mFC.forEach(function(v){ h+='<td>'+(v?fmt(v):'—')+'</td>'; });
-    h+='<td class="detalle-td-sep">'+fmt(totFC)+'</td></tr>';
-    h+='<tr class="'+subTrCls+'"'+attrs+'>';
-    h+='<td class="detalle-sub-label"'+subBg+'>'+goalRowLabel+'</td>';
-    mDBgt.forEach(function(v){ h+='<td>'+colorNum(v,fmt,true)+'</td>'; });
+    h+='<td class="detalle-sub-label">'+baselineRowLabel+'</td>';
+    mFC.forEach(function(v,i){ h+='<td'+projCls(i)+'><span class="det-v">'+(v?fmt(v):'—')+'</span></td>'; });
+    h+='<td class="detalle-td-sep"><span class="det-v">'+fmt(totFC)+'</span></td></tr>';
+    h+='<tr class="'+subTrCls+' det-r2"'+attrs+'>';
+    h+='<td class="detalle-sub-label">'+goalRowLabel+'</td>';
+    mDBgt.forEach(function(v,i){ h+='<td'+projCls(i)+'>'+colorNum(v,fmt,true)+'</td>'; });
     h+='<td class="detalle-td-sep">'+colorNum(totDBgt,fmt,true)+'</td></tr>';
-    h+='<tr class="'+subTrCls+'"'+attrs+'>';
-    h+='<td class="detalle-sub-label"'+subBg+'>YoY%</td>';
-    mYoY.forEach(function(v){ h+='<td>'+colorPct(v)+'</td>'; });
+    h+='<tr class="'+subTrCls+' det-r3"'+attrs+'>';
+    h+='<td class="detalle-sub-label">YoY %</td>';
+    mYoY.forEach(function(v,i){ h+='<td'+projCls(i)+'>'+colorPct(v)+'</td>'; });
     h+='<td class="detalle-td-sep">'+colorPct(totYoY)+'</td></tr>';
     return h;
   }
@@ -2405,6 +2505,7 @@ function renderDetalle() {
       var s=seriesFor(cmap[p]||{}, lkup(cgmap,p)||{}, lkup(clmap,p)||{}, cymap ? (lkup(cymap,p)||{}) : null);
       return {name:p, s:s, tot:totOf(s)};
     }).filter(function(x){ return x.s.mFC.some(function(v){ return v!==0; }); });   // incluye partners con datos solo en Ene–Mar previos
+    if(exclTBD) pdata = pdata.filter(function(x){ return normD(x.name) !== 'tbd'; });
     // Filtro de producto (B2B): entidad = "Canal · Producto"
     if(isB2B && getProductoValues().length){
       var _selProdD = getProductoValues().map(normD);
@@ -2424,31 +2525,40 @@ function renderDetalle() {
         html+=entityRows(x.name, x.s, {});
       });
     } else {
-      // Clasificar: Farming nombrado (individual) / Onboarding-Hunting / Rest
-      var named={}, hunting=[], rest=[];
+      // Top 4 por país + Rest of Partners (2026-12-01, Diego; antes: Farming nombrado / Onboarding-Hunting / Rest).
+      // Las variantes de un mismo partner (BBVA, LATAM, Livelo…: PARTNER_FARMING_NAMED) se suman en una fila.
+      // El ranking es por Gross Bookings de los períodos visibles, así el Top 4 no cambia al pasar a NR o FVM.
+      function gbOf(p){
+        var d=cmap[p]||{};
+        return months.reduce(function(a,m){ return a+(d[m]?(d[m].gross_bookings||0):0); },0);
+      }
+      var ents={};
       pdata.forEach(function(x){
-        if(partnerIsHunting(x.name)){ hunting.push(x); return; }
-        var fl=partnerFarmingNamed(x.name);
-        if(fl){ (named[fl]=named[fl]||[]).push(x); } else { rest.push(x); }
+        var lbl=partnerFarmingNamed(x.name)||x.name;
+        (ents[lbl]=ents[lbl]||{lbl:lbl, items:[], gb:0}).items.push(x);
+        ents[lbl].gb+=gbOf(x.name);
       });
+      var ranked=Object.keys(ents).map(function(k){
+        var e=ents[k]; e.s=sumSeries(e.items.map(function(x){return x.s;})); return e;
+      }).sort(function(a,b){ return Math.abs(b.gb)-Math.abs(a.gb); });
+      var TOP_N=4;
 
-      // 1) Farming nombrado, discriminado (ordenado por |Total| desc)
-      Object.keys(named).map(function(lbl){
-        var s=sumSeries(named[lbl].map(function(x){return x.s;}));
-        return {lbl:lbl, s:s, tot:totOf(s)};
-      }).sort(function(a,b){return Math.abs(b.tot)-Math.abs(a.tot);})
-        .forEach(function(g){ html+=entityRows(g.lbl, g.s, {}); });
+      // 1) Top 4, una fila cada uno
+      ranked.slice(0,TOP_N).forEach(function(e){ html+=entityRows(dispName(e.lbl), e.s, {}); });
 
-      // 2) Onboarding/Hunting y 3) Rest of Partners (agrupados, desplegables)
-      [{key:'hunt', label:'Onboarding / Hunting', items:hunting},
-       {key:'rest', label:'Rest of Partners',     items:rest}].forEach(function(grp){
+      // 2) Rest of Partners (agrupado, desplegable)
+      var rest=[];
+      ranked.slice(TOP_N).forEach(function(e){
+        rest.push(e.items.length===1 ? e.items[0] : {name:e.lbl, s:e.s, tot:totOf(e.s)});
+      });
+      [{key:'rest', label:'Rest of Partners', items:rest}].forEach(function(grp){
         if(!grp.items.length) return;
         var cls='detg-'+slug(country)+'-'+grp.key;
         var gS=sumSeries(grp.items.map(function(x){return x.s;}));
         var lblHtml='<span class="caret-'+cls+'" style="display:inline-block;width:12px;color:var(--navy3);font-weight:800">▸</span> '+grp.label+' ('+grp.items.length+')';
         html+=entityRows(lblHtml, gS, {trClass:'detalle-grp-row', attrs:' onclick="toggleDetGroup(\''+cls+'\')"'});
         grp.items.slice().sort(function(a,b){return Math.abs(b.tot)-Math.abs(a.tot);}).forEach(function(x){
-          html+=entityRows(x.name, x.s, {trClass:'detalle-grp-detail '+cls, hidden:true, nameStyle:'padding-left:26px;font-style:italic;color:var(--muted)'});
+          html+=entityRows(dispName(x.name), x.s, {trClass:'detalle-grp-detail '+cls, hidden:true, nameStyle:'padding-left:26px;font-style:italic;color:var(--muted)'});
         });
       });
     }
