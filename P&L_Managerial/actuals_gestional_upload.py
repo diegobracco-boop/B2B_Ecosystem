@@ -1281,8 +1281,8 @@ def _build_b2b2c_budget_rows(df: pd.DataFrame, ym_from_proyectado: bool = False)
     df = df.copy()
     df.columns = [c.lower().strip() for c in df.columns]
     df = df.rename(columns=_BUDGET_RENAME)
-    apply_pais_overrides(df)
     df = _budget_ym(df, ym_from_proyectado)
+    apply_pais_overrides(df)   # después de 'ym': hay reglas por mes (Bonda solo desde oct-26)
     df["pais"] = _norm_pais(df["pais"])
     df = df[df["ym"].isin(FY_SET)]
     df["canal"] = _canal_de_lob(df["lob_canal"]) if "lob_canal" in df.columns else CANAL_ONLINE
