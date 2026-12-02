@@ -15,7 +15,7 @@
   // Solo actúa en el módulo `krs` (/krs): en el P&L Dashboard no hay botón ni vista de KRs.
   if (!/\/krs\/?$/.test(location.pathname)) return;
   var W = window;
-  document.title = 'KRs · B2B Ecosystem';
+  document.title = 'B2B Strategic Map · B2B Ecosystem';
   var homeUrl = (document.currentScript && document.currentScript.getAttribute('data-home')) || '';
   var panel = null, view = 'home';
   var okrCache = {}, paisCache = {}, loading = {};
@@ -281,7 +281,7 @@
         '<div class="ohk-krs">' + rows + '</div><button type="button" class="ohk-go" data-k="' + c.k + '">Ver detalle →</button></div>';
     }).join('');
     w.innerHTML = '<div class="ohk-slide">' +
-      '<div class="ohk-hbar">' + homeLink() + '<b>Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b><span class="ohk-hl">Period</span><span class="ohk-pl">' + pills + '</span>' + orgSwitch() + '</div>' +
+      '<div class="ohk-hbar">' + homeLink() + '<b>B2B Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b><span class="ohk-hl">Period</span><span class="ohk-pl">' + pills + '</span>' + orgSwitch() + '</div>' +
       '<div class="ohk-ban"><i>“Empowering every business to distribute travel”</i><span>Unlock $123 millions in revenues, and $36 millions Operating Contribution in H2 ’27.</span></div>' +
       '<div class="ohk-main"><div class="ohk-pn"><div class="ohk-bar">DEVELOP SCALE</div><div class="ohk-dev">' +
       '<div><div class="ohk-lbl">B2B &amp; B2B2C Flywheel</div>' + (IM.fly ? '<img class="ohk-fly" alt="B2B &amp; B2B2C Flywheel" src="' + IM.fly + '">' : '') +

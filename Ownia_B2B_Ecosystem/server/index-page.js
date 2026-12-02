@@ -34,7 +34,7 @@ const COPY = {
   flow: { title: 'Presentaciones', desc: 'La revisión semanal y mensual del negocio, con comentarios por slide.' },
   daily: { title: 'Daily', desc: 'Cómo viene el día y la semana: B2B2C y B2B contra el budget.' },
   hub: { title: 'P&L Dashboard', desc: 'El P&L contable de B2B2C, HTML y API contra el budget.' },
-  krs: { title: 'KRs', desc: 'Los KRs de H2 de B2B2C, B2B y Global B2B contra el budget.' },
+  krs: { title: 'B2B Strategic Map', desc: 'Los KRs de H2 de B2B2C, B2B y Global B2B contra el budget.' },
   'pnl-managerial': { title: 'P&L Managerial', desc: 'El resultado gestional (FVM) de B2B y B2B2C.' },
 };
 

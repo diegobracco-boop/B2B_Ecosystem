@@ -114,7 +114,7 @@ const MODULES = [
     // (OKR_H2 de Drive + NR / OC contables del consolidador) son los del OKR Status del P&L Dashboard. ?view=b2b2c|b2b|global abre directo una iniciativa.
     slug: 'krs',
     dir: 'Dashboard_B2B_WLs',
-    title: 'KRs',
+    title: 'B2B Strategic Map',
     desc: 'Los KRs de H2 por iniciativa: B2B2C, B2B y Global B2B.',
     ownia: true,
     hideGasLink: true,
