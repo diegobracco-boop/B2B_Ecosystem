@@ -150,12 +150,14 @@ pnl_with_ps AS (
                 ELSE 0
               END
          ELSE 0 END AS profit_sharing_turismocity,
+    -- Viajes Naranja: hasta 2026-11-30 EBIT Sharing (- 2,2% GB) + efecto financiero extra; desde 2026-12-01
+    -- Profit Sharing sin ninguno de los dos. Mismo corte en daily_sync.py y actuals_gestional_upload.py.
     CASE WHEN LOWER(partner) LIKE '%viajes%naranja%'
          THEN (FVM_Base - breakage_revenue - other_incentives - back_end_incentives
                - efecto_financiero - dif_fx - currency_hedge
-               - (gross_bookings * 0.022)) * -0.50
+               - CASE WHEN Mes < DATE '2026-12-01' THEN gross_bookings * 0.022 ELSE 0 END) * -0.50
          ELSE 0 END AS profit_sharing_naranja,
-    CASE WHEN LOWER(partner) LIKE '%viajes%naranja%'
+    CASE WHEN LOWER(partner) LIKE '%viajes%naranja%' AND Mes < DATE '2026-12-01'
          THEN CASE WHEN viaje = 'Domestic'
                    THEN gross_bookings * -0.055 ELSE 0 END
               + gross_bookings * 0.00452

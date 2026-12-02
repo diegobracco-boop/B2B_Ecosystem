@@ -472,9 +472,14 @@ base AS (
 
 with_ps AS (
   SELECT *,
+    /* Viajes Naranja. Hasta 2026-11-30: EBIT Sharing (base - 2,2% GB de costos fijos) + efecto financiero
+       extra (-5,5% GB Domestic por cuotas transferidas a plazo, +0,452% GB por 15 días de facturación).
+       Desde 2026-12-01: Profit Sharing sin el 2,2% y sin efecto financiero extra (el COI nuevo viene en
+       current model). Mismo corte en Daily_Dashboard/daily_sync.py y Daily_Dashboard/pipeline_b2b2c.sql. */
     CASE WHEN LOWER(partner) LIKE '%viajes%naranja%'
          THEN FVM_Base - breakage_revenue - other_incentives - back_end_incentives
-              - efecto_financiero - dif_fx - currency_hedge - (gross_bookings * 0.022)
+              - efecto_financiero - dif_fx - currency_hedge
+              - CASE WHEN dia < DATE '2026-12-01' THEN gross_bookings * 0.022 ELSE 0 END
          ELSE FVM_Base END AS FVM_EBITDASharing,
     CASE WHEN LOWER(partner) LIKE '%banco%chile%'
          THEN FVM_Base * -0.55 ELSE 0 END AS profit_sharing_banco_chile,
@@ -490,13 +495,14 @@ with_ps AS (
          ELSE 0 END AS profit_sharing_turismocity,
     CASE WHEN LOWER(partner) LIKE '%viajes%naranja%'
          THEN (FVM_Base - breakage_revenue - other_incentives - back_end_incentives
-               - efecto_financiero - dif_fx - currency_hedge - (gross_bookings * 0.022)) * -0.50
+               - efecto_financiero - dif_fx - currency_hedge
+               - CASE WHEN dia < DATE '2026-12-01' THEN gross_bookings * 0.022 ELSE 0 END) * -0.50
          ELSE 0 END AS profit_sharing_naranja,
-    CASE WHEN LOWER(partner) LIKE '%viajes%naranja%'
+    CASE WHEN LOWER(partner) LIKE '%viajes%naranja%' AND dia < DATE '2026-12-01'
          THEN CASE WHEN viaje = 'Domestic' THEN gross_bookings * -0.055 ELSE 0 END
               + gross_bookings * 0.00452
          ELSE 0 END AS efecto_fin_naranja,
-    CASE WHEN LOWER(partner) LIKE '%viajes%naranja%'
+    CASE WHEN LOWER(partner) LIKE '%viajes%naranja%' AND dia < DATE '2026-12-01'
          THEN efecto_financiero
               + CASE WHEN viaje = 'Domestic' THEN gross_bookings * -0.055 ELSE 0 END
               + gross_bookings * 0.00452
