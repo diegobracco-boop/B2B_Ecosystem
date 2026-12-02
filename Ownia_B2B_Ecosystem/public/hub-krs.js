@@ -57,7 +57,19 @@
     '#ohk .ohk-slide{width:min(100%,1500px);margin:0 auto;container-type:inline-size;border-radius:1.2cqw;overflow:hidden;color:#fff;padding-bottom:1.6cqw;',
     '  background:linear-gradient(170deg,#0d0833 0%,#2a0a8f 32%,#4b14d6 100%);font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
     '#ohk .ohk-hbar{display:flex;align-items:center;flex-wrap:wrap;gap:.6cqw 1.1cqw;padding:.8cqw 1.6cqw;background:rgba(7,4,32,.72);border-bottom:.08cqw solid rgba(167,128,255,.4)}',
-    '#ohk .ohk-hbar b{font-size:1.2cqw;font-weight:600;margin-right:auto}',
+    '#ohk .ohk-hbar b{font-size:1.2cqw;font-weight:600}',
+    // Menú de mapas (mismo comportamiento que #mapMenu / .ab-map-menu del Strategic Map de Despegar, con los estilos de este header)
+    '#ohk .ohk-hbar{position:relative;z-index:30}',
+    '#ohk .ohk-map-select{position:relative;display:inline-block;margin-right:auto}',
+    '#ohk .ohk-map-current{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:.4cqw;border-radius:99cqw}',
+    '#ohk .ohk-map-current:hover{opacity:.85}#ohk .ohk-map-current:focus-visible{outline:2px solid #a780ff;outline-offset:3px}',
+    '#ohk .ohk-caret{font-size:max(12px,1cqw);opacity:.8;margin-left:.1cqw}',
+    '#ohk .ohk-map-menu{display:none;position:absolute;top:calc(100% + 8px);left:0;min-width:min(230px,calc(100vw - 48px));padding:4px 0;overflow:hidden;z-index:9999;',
+    '  background:#1b0d66;border:1px solid rgba(167,128,255,.45);border-radius:12px;box-shadow:0 12px 32px rgba(10,5,50,.5);font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
+    '#ohk .ohk-map-menu.open{display:block}',
+    '#ohk .ohk-map-item{display:block;padding:10px 16px;font-size:max(13px,.95cqw);font-weight:600;color:#fff;text-decoration:none;white-space:nowrap;cursor:pointer}',
+    '#ohk a.ohk-map-item:hover,#ohk a.ohk-map-item:focus-visible{background:rgba(167,128,255,.22);outline:none}',
+    '#ohk .ohk-map-active{color:rgba(255,255,255,.65);cursor:default}',
     '#ohk .ohk-hl{font-size:.75cqw;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.55)}',
     '#ohk .ohk-pl{display:inline-flex;gap:.35cqw;flex-wrap:wrap}',
     '#ohk .ohk-pl button{border:.08cqw solid rgba(167,128,255,.5);background:rgba(255,255,255,.06);color:rgba(255,255,255,.85);font:600 .85cqw Poppins,sans-serif;padding:.3cqw .85cqw;border-radius:99cqw;cursor:pointer}',
@@ -179,7 +191,35 @@
     setBtn(true);
     go(v || 'home');
   }
-  function go(v) { view = v; panel.scrollTop = 0; render(); }
+  function go(v) { if (view === 'home' && v !== 'home') perUser = false; view = v; panel.scrollTop = 0; render(); }
+
+  // Menú para saltar entre los mapas de Despegar. El mapa actual va primero, como texto con ✓ (igual que .ab-map-active en el de Despegar).
+  var MAPS = [
+    ['Despegar', 'https://ownia.despegar.io/strategic-map/fy2027/h2'],
+    ['Finance', 'https://ownia.despegar.io/strategic-map/fy2027/h2/finance'],
+    ['Hispa & BR', 'https://ownia.despegar.io/mapa-hispa-br'],
+  ];
+  function mapSelect() {
+    return '<span class="ohk-map-select"><span class="ohk-map-current" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" aria-controls="ohkMapMenu" aria-label="Mapas de Despegar">' +
+      '<b>B2B Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b><span class="ohk-caret" aria-hidden="true">▾</span></span>' +
+      '<div class="ohk-map-menu" id="ohkMapMenu"><span class="ohk-map-item ohk-map-active">B2B ✓</span>' +
+      MAPS.map(function (m) { return '<a class="ohk-map-item" target="_top" href="' + esc(m[1]) + '">' + esc(m[0]) + '</a>'; }).join('') + '</div></span>';
+  }
+  function setMapMenu(open) {
+    var menu = document.getElementById('ohkMapMenu'), cur = document.querySelector('#ohk .ohk-map-current');
+    if (menu) menu.classList.toggle('open', open);
+    if (cur) cur.setAttribute('aria-expanded', String(open));
+  }
+  function wireMapMenu(w) {
+    var cur = w.querySelector('.ohk-map-current');
+    if (!cur) return;
+    var toggle = function (ev) { ev.stopPropagation(); var m = document.getElementById('ohkMapMenu'); setMapMenu(!(m && m.classList.contains('open'))); };
+    cur.onclick = toggle;
+    cur.onkeydown = function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(ev); } };
+  }
+  // Click afuera o Esc cierran el menú (una sola vez para toda la página).
+  document.addEventListener('click', function () { setMapMenu(false); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') setMapMenu(false); });
 
   function orgSwitch() {
     return '<span class="ohk-sw-l">Organic</span><span class="ohk-sw" role="group" aria-label="Organic">' +
@@ -230,6 +270,7 @@
     { k: 'b2b',    t: 'Grow B2B 45% with 2.9% OC',   d1: '',                                      d2: 'NR Growth +53%, 2.6% OC' },
     { k: 'global', t: 'Global B2B',                  d1: '',                                      d2: 'NR Growth 60%, 3.4% OC', icon: 'rocket' },
   ];
+  var perUser = false;   // true cuando se eligió a mano el período de Actual / Target / Cumpl. (si no, sigue el mes de la portada)
   var homeSel = null;   // null = mes por defecto; 0..5 = mes de H2; 'h2' = H2 acumulado
   var MES3 = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   function ymLbl(ym) { return MES3[parseInt(String(ym).substring(5, 7), 10) - 1] + ' ' + String(ym).substring(2, 4); }
@@ -281,7 +322,7 @@
         '<div class="ohk-krs">' + rows + '</div><button type="button" class="ohk-go" data-k="' + c.k + '">Ver detalle →</button></div>';
     }).join('');
     w.innerHTML = '<div class="ohk-slide">' +
-      '<div class="ohk-hbar">' + homeLink() + '<b>B2B Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b><span class="ohk-hl">Period</span><span class="ohk-pl">' + pills + '</span>' + orgSwitch() + '</div>' +
+      '<div class="ohk-hbar">' + homeLink() + mapSelect() + '<span class="ohk-hl">Period</span><span class="ohk-pl">' + pills + '</span>' + orgSwitch() + '</div>' +
       '<div class="ohk-ban"><i>“Empowering every business to distribute travel”</i><span>Unlock $123 millions in revenues, and $36 millions Operating Contribution in H2 ’27.</span></div>' +
       '<div class="ohk-main"><div class="ohk-pn"><div class="ohk-bar">DEVELOP SCALE</div><div class="ohk-dev">' +
       '<div><div class="ohk-lbl">B2B &amp; B2B2C Flywheel</div>' + (IM.fly ? '<img class="ohk-fly" alt="B2B &amp; B2B2C Flywheel" src="' + IM.fly + '">' : '') +
@@ -297,6 +338,7 @@
       b.onclick = function () { homeSel = b.dataset.hs === 'h2' ? 'h2' : +b.dataset.hs; renderHome(w, okrRes); };
     });
     wire(w);
+    wireMapMenu(w);
     // Los filtros del Hub (lastActuals) pueden llegar después de abrir: se vuelve a calcular el mes por defecto una vez que estén.
     var hasLast = !!(W._state && W._state.filters && W._state.filters.lastActuals);
     if (okrRes && homeSel === null && !hasLast && homeTries < 8) {
@@ -322,6 +364,8 @@
     });
     var soloTot = tot.krs.filter(function (k) { return !conPais[k.label]; }).map(function (k) { return k.label; });
     var opts = W._okrpPerOpts_(tot);
+    // Por defecto, el mismo período que se eligió en la portada (mes en curso, otro mes o H2).
+    if (!perUser) { var hs = homeSel === null ? defaultIdx(tot.periods) : homeSel; W._okrpPer = hs === 'h2' ? 'h2' : 'm' + hs; }
     if (!opts.some(function (o) { return o[0] === W._okrpPer; })) W._okrpPer = 'h2';
     return { tot: tot, rows: rows, soloTot: soloTot, opts: opts };
   }
@@ -338,7 +382,7 @@
     if (!P) { b.innerHTML = '<p class="ohk-msg">No hay KRs de B2B2C para mostrar.</p>'; return; }
     b.innerHTML = perPills(P.opts) + '<div class="ohk-sheet">' + W._okrpStatus_(P.tot, P.rows, P.soloTot, 'B2B2C', res.organic) + '</div>';
     Array.prototype.forEach.call(b.querySelectorAll('[data-per]'), function (btn) {
-      btn.onclick = function () { W._okrpPer = btn.dataset.per; drawB2B2C(w, res); };
+      btn.onclick = function () { perUser = true; W._okrpPer = btn.dataset.per; drawB2B2C(w, res); };
     });
   }
 
@@ -395,9 +439,11 @@
       var tmp = document.createElement('div');
       tmp.innerHTML = W._okrpStatus_(P.tot, P.rows, P.soloTot, 'B2B', pres.organic);
       var grid = tmp.querySelector('.st-grid'), note = tmp.querySelector('.st-note');
+      var totBox = grid && grid.querySelector('.st-box-tot');
+      if (totBox) totBox.parentNode.removeChild(totBox);   // sin el recuadro "Total ponderado" en Total / API / HTML
       box.innerHTML = perPills(P.opts) + '<div class="okrp-st ohk-apst">' + (grid ? grid.outerHTML : '') + (note ? note.outerHTML : '') + '</div>';
       Array.prototype.forEach.call(box.querySelectorAll('[data-per]'), function (btn) {
-        btn.onclick = function () { W._okrpPer = btn.dataset.per; drawB2B(w, res); };
+        btn.onclick = function () { perUser = true; W._okrpPer = btn.dataset.per; drawB2B(w, res); };
       });
     });
   }
