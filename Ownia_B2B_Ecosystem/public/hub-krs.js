@@ -57,7 +57,7 @@
     '#ohk .ohk-tab1{left:27%;width:18%;background:#f1ecff;color:#3d00d1}',
     '#ohk .ohk-tab2{left:72.3%;width:25.5%;background:#c9b8fb;color:#2a0a8f}',
     '#ohk .ohk-lbl{font-size:1.45cqw;font-weight:800;white-space:nowrap}',
-    '#ohk .ohk-fly{left:2.7%;top:33.8%;width:23%;height:46.3%;object-fit:cover;border-radius:.6cqw;border:.2cqw solid #a98bf7}',
+    '#ohk .ohk-fly{left:2.7%;top:33.8%;width:23.5%;height:auto;aspect-ratio:668/670;border-radius:.6cqw;border:.2cqw solid #a98bf7}',
     '#ohk .ohk-cards{left:27.5%;top:35.5%;width:52.5%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.7cqw;align-items:stretch}',
     '#ohk .ohk-card{border:none;text-align:center;cursor:pointer;border-radius:1cqw;padding:1.1cqw .8cqw 1.2cqw;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.35cqw;',
     '  font-family:inherit;color:#2b1a60;box-shadow:0 .4cqw 1cqw rgba(18,10,70,.35);transition:transform .12s,box-shadow .12s;position:relative}',
