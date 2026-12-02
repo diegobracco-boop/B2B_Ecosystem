@@ -1520,9 +1520,9 @@ var GLOBALES_KRS_NUEVOS_DEF = [
     weight:0.20, unit:'# Partners', owner:'Paola Peñarete', tag:'Scope + Ambition', baseline:139, baseline_label:"Sep'26", end_game:'500',
     targets:{ '2026-10':150, '2026-11':160, '2026-12':170, '2027-01':180, '2027-02':190, '2027-03':200 },
     actual_fuente:'partners_hoteles_global', medicion:'Mes en curso: últimos 30 días' },
-  // actual_fuente 'altas_directas': altas_directas_okr.json (altas_directas_sync.py = Metabase 180230: reporte semanal de altas de Sourcing + baseline, cadenas NO
+  // actual_fuente 'altas_directas': altas_directas_okr.json (altas_directas_sync.py = Metabase 180230, tabla _kr de Sourcing: altas nuevas + altas viejas vigentes por semana, cadenas NO
   // Latam): mes cerrado = última semana completa del mes; mes en curso = última semana del mes (RR). Oct-26 = semana 44.
-  { id:'new_direct_properties', name:'+6k New Direct Properties', calc:'Altas de cadenas NO Latam, baseline incluido (Metabase 180230)',
+  { id:'new_direct_properties', name:'+6k New Direct Properties', calc:'Altas de cadenas NO Latam, nuevas + viejas (Metabase 180230)',
     weight:0.20, unit:'# Hoteles', owner:'Ivan Lovisolo', tag:'Ambition', baseline:1200, baseline_label:"Sep'26", end_game:'100.000',
     targets:{ '2026-10':1650, '2026-11':2650, '2026-12':3400, '2027-01':4400, '2027-02':5400, '2027-03':7400 },
     actual_fuente:'altas_directas', medicion:'Mes cerrado: última semana completa · mes en curso: última semana' },
