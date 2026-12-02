@@ -85,17 +85,17 @@ test('revisa la versión como mucho una vez por minuto y rearma solo si cambió'
   const avisos = [];
   const f = createPnlFuente({ secrets: {} }, { consolidador: conso, now: () => t, onChange: (v) => avisos.push(v) });
   await f.listo();
-  assert.deepEqual(conso.llamadas, ['versiones', 'cubo', 'cubo_mgr', 'cubo_hub']);
+  assert.deepEqual(conso.llamadas, ['versiones', 'cubo', 'cubo_mgr', 'cubo_hub', 'fx']);
   await f.listo();   // dentro del minuto: no consulta nada
-  assert.equal(conso.llamadas.length, 4);
+  assert.equal(conso.llamadas.length, 5);
   t += 61000;
   await f.listo();   // pasó el minuto, misma versión: solo revisa
-  assert.deepEqual(conso.llamadas.slice(4), ['versiones']);
+  assert.deepEqual(conso.llamadas.slice(5), ['versiones']);
   assert.deepEqual(avisos, []);
   conso.version = 2; conso.publicado = '2026-11-18T10:00:00+00:00';
   t += 61000;
   await f.listo();   // versión nueva: rearma y avisa
-  assert.deepEqual(conso.llamadas.slice(5), ['versiones', 'cubo', 'cubo_mgr', 'cubo_hub']);
+  assert.deepEqual(conso.llamadas.slice(6), ['versiones', 'cubo', 'cubo_mgr', 'cubo_hub', 'fx']);
   assert.deepEqual(avisos, [2]);
   assert.equal(f.canon().modificado, Date.parse('2026-11-18T10:00:00+00:00'));
 });
@@ -135,7 +135,7 @@ test('el P&L Accounting de todos lee del consolidador; el respaldo con Drive usa
   assert.equal(conso.dir, drive.dir);
   assert.equal(conso.fuente, 'consolidador');
   assert.equal(drive.fuente, undefined);
-  assert.deepEqual(conso.gasExtras, [...drive.gasExtras, 'pnl-accounting-consolidador.js']);
+  assert.deepEqual(conso.gasExtras, [...drive.gasExtras, 'pnl-accounting-consolidador.js', 'fx-consolidador.js']);
   assert.equal(conso.allowedUsers, undefined, 'abierto a todo el dominio, como antes');
   assert.ok(Array.isArray(drive.allowedUsers) && drive.allowedUsers.length > 0, 'el respaldo es solo del equipo');
 });
@@ -216,7 +216,7 @@ const mgrDrive = MODULES.find((m) => m.slug === 'pnl-managerial-drive');
 test('el P&L Managerial de todos lee la parte contable del consolidador; el respaldo con Drive usa el mismo código y es solo del equipo', () => {
   assert.equal(mgrConso.dir, mgrDrive.dir);
   assert.equal(mgrConso.fuente, 'consolidador');
-  assert.deepEqual(mgrConso.gasExtras, ['pnl-managerial-consolidador.js']);
+  assert.deepEqual(mgrConso.gasExtras, ['pnl-managerial-consolidador.js', 'fx-consolidador.js']);
   assert.equal(mgrDrive.fuente, undefined);
   assert.equal(mgrDrive.gasExtras, undefined);
   assert.equal(mgrConso.allowedUsers, undefined, 'abierto a todo el dominio, como antes');
@@ -279,7 +279,7 @@ const hubDrive = MODULES.find((m) => m.slug === 'hub-drive');
 test('el Hub de todos lee las series del consolidador; el respaldo con Drive es el mismo módulo, con la misma capa visual, solo para el equipo', () => {
   assert.equal(hubConso.dir, hubDrive.dir);
   assert.equal(hubConso.fuente, 'consolidador');
-  assert.deepEqual(hubConso.gasExtras, ['hub-consolidador.js']);
+  assert.deepEqual(hubConso.gasExtras, ['hub-consolidador.js', 'fx-consolidador.js']);
   assert.equal(hubDrive.fuente, undefined);
   assert.equal(hubDrive.gasExtras, undefined);
   assert.deepEqual(hubDrive.layout, hubConso.layout);

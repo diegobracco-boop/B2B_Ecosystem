@@ -91,6 +91,30 @@ function compararFx(conso, drive, { top = 30 } = {}) {
   return { todoIgual, escenarios: out };
 }
 
+/**
+ * El FX que usa el organic (gas-extras/fx-consolidador.js reemplaza readFxTable_ con esto). Todo sale de la tabla de conso:
+ *  - actuals: ACT hasta el último mes cerrado (`ultimoCerrado`, AAAA-MM-01); después, el RR (decisión 2026-12-01: hoy el TC de los meses
+ *    abiertos es el del run rate, que es la tasa plana que traía tc_plana_flat.xlsx). Cuando confirmen el ACT proyectado, se cambia acá.
+ *  - budget: BGT · forecast: FC1 · lrr: LRR solo después de `lrrHasta` (los meses anteriores usan el TC Actuals, como con el xlsx).
+ *  - España NO se convierte (el xlsx no la tenía): ver SIN_CONVERTIR.
+ */
+const SIN_CONVERTIR = new Set(['espana']);
+function fxParaOrganic(rows, { ultimoCerrado, lrrHasta }) {
+  const corte = String(ultimoCerrado).slice(0, 7);
+  const corteLrr = String(lrrHasta).slice(0, 7);
+  const base = fxDesdeConso(rows);
+  const rr = fxDesdeConso((rows || []).filter((r) => norm(r.scenario) === 'rr').map((r) => ({ ...r, scenario: 'ACT' }))).fx.actuals;
+  const fx = vacio();
+  const ymDe = (k) => k.split('§')[1];
+  const pasa = (k) => !SIN_CONVERTIR.has(k.split('§')[0]);
+  for (const [k, v] of Object.entries(base.fx.actuals)) if (pasa(k) && ymDe(k) <= corte) fx.actuals[k] = v;
+  for (const [k, v] of Object.entries(rr)) if (pasa(k) && ymDe(k) > corte) fx.actuals[k] = v;
+  for (const esc of ['budget', 'forecast']) for (const [k, v] of Object.entries(base.fx[esc])) if (pasa(k)) fx[esc][k] = v;
+  for (const [k, v] of Object.entries(base.fx.lrr)) if (pasa(k) && ymDe(k) > corteLrr) fx.lrr[k] = v;
+  for (const k of ['actuals', 'budget', 'forecast']) if (!Object.keys(fx[k]).length) throw new Error(`la tabla de FX del consolidador no trae tipos de cambio de "${k}"`);
+  return { fx, duplicadas: base.duplicadas };
+}
+
 /** Valores crudos de la tabla de conso (para ver el vocabulario: escenarios, monedas, años). */
 function vocabulario(rows) {
   const cuenta = (campo) => {
@@ -101,4 +125,4 @@ function vocabulario(rows) {
   return { filas: (rows || []).length, scenario: cuenta('scenario'), year: cuenta('year'), currency: cuenta('currency') };
 }
 
-module.exports = { FX_FILE_ID, fxDesdeConso, fxDesdeXlsx, compararFx, vocabulario };
+module.exports = { FX_FILE_ID, fxParaOrganic, fxDesdeConso, fxDesdeXlsx, compararFx, vocabulario };

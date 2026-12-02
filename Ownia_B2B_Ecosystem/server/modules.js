@@ -86,7 +86,7 @@ const MODULES = [
     // (server/pnl-fuente.js + gas-extras/hub-consolidador.js). OKR y FX siguen en Drive. Sin datos de conso responde 503 con el motivo (no cae a
     // Drive); el respaldo con Drive es `hub-drive`.
     fuente: 'consolidador',
-    gasExtras: ['hub-consolidador.js'],
+    gasExtras: ['hub-consolidador.js', 'fx-consolidador.js'],
     gasUrl: GAS_EXEC + 'AKfycbz52txFQy-5YM2Nil_KxULzPoeZpKyA4z5LUWMGoP_8IilcwSduuwZqPF8ut_LmtceM/exec',
   },
   {
@@ -177,7 +177,7 @@ const MODULES = [
     // Desde 2026-11-17 lee del consolidador (compartido.<CONSOLIDADOR_DATASET>) en vez de los JSON de Drive: ver server/pnl-fuente.js.
     // Sin datos de conso responde 503 con el motivo (no cae a Drive en silencio); el respaldo con Drive es `pnl-accounting-drive`.
     fuente: 'consolidador',
-    gasExtras: ['pnl-accounting-fbtb.js', 'pnl-accounting-byprod.js', 'pnl-accounting-consolidador.js'],
+    gasExtras: ['pnl-accounting-fbtb.js', 'pnl-accounting-byprod.js', 'pnl-accounting-consolidador.js', 'fx-consolidador.js'],
     // getEPMBaselineGoalData: la carga principal (en frío ~13 s en producción); depende solo de los filtros y de los canónicos, igual que getEPMBreakdown
     // getEPMB2BCountryDetail: la vista B2B y el OC Bridge de la sección B2B del Flow mensual (2026-11-25); depende solo de sus parámetros
     cacheFns: ['getEPMBaselineGoalData', 'getEPMBreakdown', 'getEPMB2BCountryDetail'],   // (se invalidan cuando cambia un archivo que lee el módulo)
@@ -215,7 +215,7 @@ const MODULES = [
     // gestionales siguen saliendo del Datalake): ver server/pnl-fuente.js y gas-extras/pnl-managerial-consolidador.js. Sin datos de conso
     // responde 503 con el motivo (no cae a Drive); el respaldo con Drive es `pnl-managerial-drive`.
     fuente: 'consolidador',
-    gasExtras: ['pnl-managerial-consolidador.js'],
+    gasExtras: ['pnl-managerial-consolidador.js', 'fx-consolidador.js'],
     cacheFns: ['getWeeklyData', 'getDailyData'],   // aperturas semanal y diaria: dependen solo de los filtros y de su JSON
     gasUrl: GAS_EXEC + 'AKfycbxHyP4uIh02zTQbQ7ZFbyByCVIYuREuiMJ74PnKhQbNGbWknCG2jxOtt_onafQcg5g4/exec',
   },

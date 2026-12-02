@@ -48,3 +48,41 @@ test('compararFx: avisa diferencias y claves de un solo lado; fxDesdeConso marca
   assert.equal(cmp.escenarios.budget.soloConso, 1);            // mayo
   assert.equal(cmp.escenarios.budget.soloDrive, 1);            // abril
 });
+
+test('fxParaOrganic: ACT hasta el último cerrado, RR después; LRR solo después de lrrHasta; España sin convertir', () => {
+  const { fxParaOrganic } = require('../server/pnl-fx');
+  const rows = [
+    { scenario: 'ACT', year: 'FY27', mes: 10, currency: 'Brazil', rate: 5.38 },
+    { scenario: 'ACT', year: 'FY27', mes: 11, currency: 'Brazil', rate: 5.17 },   // proyectado: no se usa
+    { scenario: 'RR', year: 'FY27', mes: 10, currency: 'Brazil', rate: 9 },       // mes cerrado: no se usa
+    { scenario: 'RR', year: 'FY27', mes: 11, currency: 'Brazil', rate: 5.65 },
+    { scenario: 'ACT', year: 'FY27', mes: 10, currency: 'Spain', rate: 0.9 },
+    { scenario: 'BGT', year: 'FY27', mes: 11, currency: 'Brazil', rate: 5.8 },
+    { scenario: 'FC1', year: 'FY27', mes: 11, currency: 'Brazil', rate: 5.6 },
+    { scenario: 'LRR', year: 'FY27', mes: 9, currency: 'Brazil', rate: 5.189 },
+    { scenario: 'LRR', year: 'FY27', mes: 10, currency: 'Brazil', rate: 5.19 },
+  ];
+  const { fx } = fxParaOrganic(rows, { ultimoCerrado: '2026-10-01', lrrHasta: '2026-09-01' });
+  assert.deepEqual(fx, {
+    actuals: { 'brasil§2026-10': 5.38, 'brasil§2026-11': 5.65 },
+    budget: { 'brasil§2026-11': 5.8 }, forecast: { 'brasil§2026-11': 5.6 }, lrr: { 'brasil§2026-10': 5.19 },
+  });
+  assert.throws(() => fxParaOrganic([], { ultimoCerrado: '2026-10-01', lrrHasta: '2026-09-01' }), /actuals/);
+});
+
+test('gas-extras/fx-consolidador.js: readFxTable_ y _fxMod_ salen del host; sin FX falla con el motivo', () => {
+  const vm = require('vm');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'server', 'gas-extras', 'fx-consolidador.js'), 'utf8');
+  const fx = { actuals: { 'brasil§2026-11': 5.65 }, budget: {}, forecast: {}, lrr: {} };
+  let host = { fx, fxVersion: 3 };
+  const ctx = vm.createContext({ __owniaPnlCanon_: () => host });
+  vm.runInContext('function readFxTable_() { return "xlsx"; } function _fxMod_() { return -1; }', ctx);
+  vm.runInContext(code, ctx);
+  const r = vm.runInContext('readFxTable_()', ctx);
+  assert.equal(r.actuals['brasil§2026-11'], 5.65);
+  r.actuals['brasil§2026-11'] = 0;
+  assert.equal(fx.actuals['brasil§2026-11'], 5.65, 'devuelve una copia');
+  assert.equal(vm.runInContext('_fxMod_()', ctx), 3);
+  host = { fx: null, errorFx: 'permission denied' };
+  assert.throws(() => vm.runInContext('readFxTable_()', ctx), /permission denied/);
+});

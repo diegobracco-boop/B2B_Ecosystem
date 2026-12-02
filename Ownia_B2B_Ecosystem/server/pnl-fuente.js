@@ -8,6 +8,8 @@
 // - Si cambia la versión, `onChange` avisa para que se invalide el módulo y sus caches (igual que cuando cambia un archivo de Drive).
 // - Sin datos o con error NO se cae a Drive en silencio: el pedido falla con 503 y el motivo.
 const { buildCanonicals, buildManagerialActuals, buildHubCanonicals, mesAnterior } = require('./pnl-consolidador');
+const { fxParaOrganic } = require('./pnl-fx');
+const FX_CHECK_MS = 10 * 60 * 1000;   // la tabla de FX se relee como mucho cada 10 minutos (y cada vez que cambia la del P&L)
 
 const CHECK_MS = 60 * 1000;
 const ULTIMO_CERRADO_DEFAULT = '2026-10-01';   // último mes con actuals cerrados: se mueve a mano en cada cierre (APP_SECRETS.PNL_ULTIMO_CERRADO)
@@ -19,7 +21,7 @@ function createPnlFuente(cfg, { consolidador, log = () => {}, onChange = () => {
   // Hasta qué mes el Last RR es actual (el resto sale del LRR de la tabla). Por defecto el mes anterior al último cerrado; se pisa con
   // APP_SECRETS.PNL_LRR_HASTA si conso carga una ronda de LRR hecha con otro corte.
   const lrrHasta = /^\d{4}-\d{2}-01$/.test(secretos.PNL_LRR_HASTA || '') ? secretos.PNL_LRR_HASTA : mesAnterior(ultimoCerrado);
-  const st = { mgr: null, errorMgr: null, sinMapearMgr: null, hub: null, errorHub: null, sinMapearHub: null, tieneColumnaVersion: null, canon: null, sinMapear: null, version: null, publicadoEn: null, construidoEn: null, revisadoEn: 0, error: null, filas: {} };
+  const st = { mgr: null, errorMgr: null, sinMapearMgr: null, hub: null, errorHub: null, sinMapearHub: null, tieneColumnaVersion: null, fx: null, errorFx: null, fxVersion: null, fxLeidoEn: 0, canon: null, sinMapear: null, version: null, publicadoEn: null, construidoEn: null, revisadoEn: 0, error: null, filas: {} };
   let enCurso = null;
 
   async function refrescar() {
@@ -27,6 +29,7 @@ function createPnlFuente(cfg, { consolidador, log = () => {}, onChange = () => {
     if (!v.ok) throw Object.assign(new Error(v.error), { status: v.code });
     if (!v.data) throw Object.assign(new Error('La tabla del consolidador no está publicada (o no hay permiso): revisar APP_SECRETS.CONSOLIDADOR_DATASET'), { status: 503 });
     st.revisadoEn = now();
+    if (st.canon && now() - st.fxLeidoEn >= FX_CHECK_MS) await cargarFx(true);
     // (si el actuals del Managerial había fallado, se reintenta aunque la versión sea la misma)
     if (st.canon && !st.errorMgr && !st.errorHub && v.data.version === st.version && v.data.publicado_en === st.publicadoEn) return;
     const c = await consolidador.leer('cubo');
@@ -47,6 +50,7 @@ function createPnlFuente(cfg, { consolidador, log = () => {}, onChange = () => {
       if (!ch.ok) throw new Error(ch.error);
       hub = buildHubCanonicals(ch.data, { ultimoCerrado, lrrHasta, ajustes });
     } catch (e) { errorHub = e.message || String(e); log({ level: 'error', msg: 'pnl-fuente: no se pudieron armar las series del Hub', error: errorHub }); }
+    await cargarFx(false);
     const cambio = st.canon !== null;
     st.mgr = mgr ? mgr.canon : null; st.errorMgr = errorMgr; st.sinMapearMgr = mgr ? mgr.sinMapear : null;
     st.hub = hub ? hub.canon : null; st.errorHub = errorHub; st.sinMapearHub = hub ? hub.sinMapear : null;
@@ -55,6 +59,18 @@ function createPnlFuente(cfg, { consolidador, log = () => {}, onChange = () => {
     st.filas = Object.fromEntries(Object.entries(canon).map(([k, j]) => [k, j.rows.length]));
     log({ level: 'info', msg: 'pnl-fuente: canónicos armados desde el consolidador', version: st.version, publicadoEn: st.publicadoEn, ultimoCerrado, lrrHasta });
     if (cambio) onChange(st.version);
+  }
+
+  // Tipos de cambio para el organic (gas-extras/fx-consolidador.js). Si fallan NO se tumba el P&L: el organic responde con el motivo.
+  async function cargarFx(avisar) {
+    st.fxLeidoEn = now();
+    try {
+      const r = await consolidador.leer('fx');
+      if (!r.ok) throw new Error(r.error);
+      const antes = st.fxVersion;
+      st.fx = fxParaOrganic(r.data.rows, { ultimoCerrado, lrrHasta }).fx; st.errorFx = null; st.fxVersion = r.data.version;
+      if (avisar && antes !== null && antes !== st.fxVersion) onChange(st.version);
+    } catch (e) { st.errorFx = e.message || String(e); log({ level: 'error', msg: 'pnl-fuente: no se pudo leer el FX del consolidador', error: st.errorFx }); }
   }
 
   /** Espera a que haya datos frescos. Lanza (status 503) si no se pudo armar: no hay respaldo en Drive. */
@@ -93,12 +109,13 @@ function createPnlFuente(cfg, { consolidador, log = () => {}, onChange = () => {
     serie,
     listo,
     /** Lo que ve el código GAS (sincrónico): null mientras no haya datos. `modificado` cambia con cada versión publicada. */
-    canon: () => (st.canon ? { canon: st.canon, modificado: Date.parse(st.publicadoEn) || st.construidoEn, actualsMgr: st.mgr, errorMgr: st.errorMgr, hub: st.hub, errorHub: st.errorHub } : null),
+    canon: () => (st.canon ? { canon: st.canon, modificado: Date.parse(st.publicadoEn) || st.construidoEn, actualsMgr: st.mgr, errorMgr: st.errorMgr, hub: st.hub, errorHub: st.errorHub, fx: st.fx, errorFx: st.errorFx, fxVersion: st.fxVersion } : null),
     estado: () => ({ tieneColumnaVersion: st.tieneColumnaVersion,
       advertencia: st.tieneColumnaVersion === false ? 'La tabla no abre la columna version: si el pedido incluye varias versiones (AS REPORTED, BIMO, PPA) sus montos se suman entre sí.' : null,
       listo: !!st.canon, ultimoCerrado, lrrHasta, version: st.version, publicadoEn: st.publicadoEn,
       construidoEn: st.construidoEn ? new Date(st.construidoEn).toISOString() : null, error: st.error, filas: st.filas, sinMapear: st.sinMapear,
       managerial: { listo: !!st.mgr, error: st.errorMgr, filas: st.mgr ? st.mgr.rows.length : 0, sinMapear: st.sinMapearMgr },
+      fx: { listo: !!st.fx, error: st.errorFx, version: st.fxVersion, claves: st.fx ? Object.fromEntries(Object.entries(st.fx).map(([k, m]) => [k, Object.keys(m).length])) : {} },
       hub: { listo: !!st.hub, error: st.errorHub, filas: st.hub ? Object.fromEntries(Object.entries(st.hub).map(([k, j]) => [k, j.rows.length])) : {}, sinMapear: st.sinMapearHub } }),
   };
 }

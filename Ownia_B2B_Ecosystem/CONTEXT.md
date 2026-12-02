@@ -373,6 +373,8 @@ y redeployar (`pnl-accounting-drive` ya muestra cómo quedaba). Sin datos de con
 **La tabla vigente es `compartido.app_b2b_ecosystem_397`** (desde 2026-12-01; la elige `APP_SECRETS.CONSOLIDADOR_DATASET`): mismo P&L que la #166 más la tabla de tipos de cambio `compartido.fx_b2b_ecosystem_397` (scenario, year, mes, currency, rate). La original `app_b2b_ecosystem` suma versiones, no usarla.
 
 **FX del consolidador:** `consolidador_pnl.py` es el bloque Lectura del instructivo de conso **sin cambios** (si sacan uno nuevo, reemplazarlo entero); `consolidador_leer.py fx` usa su `leer_fx()`. `server/pnl-fx.js` lo pasa al formato de `readFxTable_` (`{actuals, budget, forecast, lrr}` con claves `pais§AAAA-MM`) y `/consolidador/fx-comparar` lo compara clave por clave con `tc_plana_flat.xlsx`. Mapeo: ACT→actuals, BGT→budget, FC1→forecast, LRR→lrr; `currency` en inglés o ISO → país en castellano.
+
+**El organic usa el FX del consolidador desde 2026-12-02** (Hub, P&L Accounting, P&L Managerial; el Daily sigue con el xlsx): `gas-extras/fx-consolidador.js` reemplaza `readFxTable_` y `_fxMod_` con `pnl-fuente` → `fxParaOrganic` (pnl-fx.js): actuals = ACT hasta `PNL_ULTIMO_CERRADO` y **RR** después (decisión de Gregorio: hasta que confirmen el ACT proyectado de conso), budget = BGT, forecast = FC1, lrr = LRR después de `lrrHasta`; España sin convertir (el xlsx no la tenía). Vuelta atrás: sacar `fx-consolidador.js` de `gasExtras`.
 Cambios que ve el usuario respecto de Drive: run rate de noviembre a marzo (la OC, entre 0,2 % y 2,6 %), la LRR (la de conso es real) y algunas líneas del año anterior.
 
 | Error | Causa → acción |
