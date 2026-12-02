@@ -2500,11 +2500,17 @@ function renderDetalle() {
     var clmap=lkup(lcm,country)||{};
     var cymap=pcmY ? (lkup(pcmY,country)||{}) : null;
 
-    // Partners con datos (Total ≠ 0 en la métrica actual), con su serie
-    var pdata=Object.keys(cmap).map(function(p){
-      var s=seriesFor(cmap[p]||{}, lkup(cgmap,p)||{}, lkup(clmap,p)||{}, cymap ? (lkup(cymap,p)||{}) : null);
+    // Partners con datos en real/proyección, Goal o LY (2026-12-01: antes solo los que tenían real/proyección,
+    // y el Budget de partners sin venta quedaba fuera del Δ del total del país)
+    var _pk={}, pkeys=[];
+    [cmap, cgmap, clmap].forEach(function(o){ Object.keys(o).forEach(function(p){ var n=normD(p); if(!_pk[n]){ _pk[n]=1; pkeys.push(p); } }); });
+    var pdata=pkeys.map(function(p){
+      var s=seriesFor(lkup(cmap,p)||{}, lkup(cgmap,p)||{}, lkup(clmap,p)||{}, cymap ? (lkup(cymap,p)||{}) : null);
       return {name:p, s:s, tot:totOf(s)};
-    }).filter(function(x){ return x.s.mFC.some(function(v){ return v!==0; }); });   // incluye partners con datos solo en Ene–Mar previos
+    }).filter(function(x){
+      var nz=function(v){ return v!==0; };
+      return x.s.mFC.some(nz) || x.s.mBgt.some(nz) || x.s.mLY.some(nz);   // incluye partners con datos solo en Ene–Mar previos
+    });
     if(exclTBD) pdata = pdata.filter(function(x){ return normD(x.name) !== 'tbd'; });
     // Filtro de producto (B2B): entidad = "Canal · Producto"
     if(isB2B && getProductoValues().length){
