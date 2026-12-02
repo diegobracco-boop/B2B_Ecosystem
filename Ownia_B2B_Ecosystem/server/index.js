@@ -22,6 +22,7 @@
 //   GET  <base>/preguntas[?mes=AAAA-MM][&formato=json]  las preguntas del mes (solo el equipo B2B)
 //   GET  <base>/uso[?dia=AAAA-MM-DD | ?desde=…&hasta=…]  uso de la app por usuario y página/función (solo el equipo B2B, ver usage-log.js)
 const config = require('./config');
+const mapsAsset = require('./maps-asset');
 
 // Antes de cualquier Date: el proceso corre en la zona de los proyectos GAS (ver config.js).
 process.env.TZ = config.TIME_ZONE;
@@ -429,6 +430,9 @@ function createApp(opts = {}) {
     if (route === '/_gas/nav.js') {
       return sendAsset(req, res, url, navVersion, navJs);
     }
+    if (route === '/_gas/maps.js') {
+      return sendAsset(req, res, url, mapsAsset.version, mapsAsset.js);   // menú de mapas de Despegar en todas las páginas
+    }
     if (route === '/_portal/ask.js') {
       return sendAsset(req, res, url, askVersion, askJs);
     }
@@ -834,7 +838,7 @@ function createApp(opts = {}) {
       const output = project.doGet(gasEvent(url, parts.slice(1).join('/')), reqCtx);
       const clientScriptTag = `<script src="${cfg.BASE_PATH}/_gas/client.js?v=${clientVersion}" data-api="${cfg.BASE_PATH}/api/${mod.slug}"></script>\n` +
         `<script src="${cfg.BASE_PATH}/_gas/nav.js?v=${navVersion}" data-home="${escapeHtml(homeUrl)}" data-links="${navLinksAttr}"` +
-        (mod.startView ? ` data-start-view="${escapeHtml(mod.startView)}"` : '') + '></script>' +
+        (mod.startView ? ` data-start-view="${escapeHtml(mod.startView)}"` : '') + '></script>' + '\n' + mapsAsset.tag(cfg.BASE_PATH) +
         layoutFiles(mod).map((file) =>
           `\n<script src="${cfg.BASE_PATH}/_gas/layout/${file}?v=${layouts.get(file).version}" data-home="${escapeHtml(homeUrl)}" data-links="${navLinksAttr}"></script>`
         ).join('');

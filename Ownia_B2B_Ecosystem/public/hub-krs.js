@@ -60,7 +60,10 @@
     '#ohk .ohk-hbar b{font-size:1.2cqw;font-weight:600}',
     // Menú de mapas (mismo comportamiento que #mapMenu / .ab-map-menu del Strategic Map de Despegar, con los estilos de este header)
     '#ohk .ohk-hbar{position:relative;z-index:30}',
-    '#ohk .ohk-map-select{position:relative;display:inline-block;margin-right:auto}',
+    '#ohk .ohk-map-select{position:relative;display:inline-flex;align-items:center;margin-right:auto}',
+    '#ohk .ohk-logo{display:block;height:max(22px,2.2cqw);width:auto}#ohk .ohk-logo-d{display:none;height:max(22px,2cqw)}',
+    '@media (max-width:640px){#ohk .ohk-logo-w{display:none}#ohk .ohk-logo-d{display:block}}',
+    '#ohk .ohk-sep{width:1px;height:max(18px,1.8cqw);background:rgba(255,255,255,.4);margin:0 max(10px,.9cqw)}',
     '#ohk .ohk-map-current{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:.4cqw;border-radius:99cqw}',
     '#ohk .ohk-map-current:hover{opacity:.85}#ohk .ohk-map-current:focus-visible{outline:2px solid #a780ff;outline-offset:3px}',
     '#ohk .ohk-caret{font-size:max(12px,1cqw);opacity:.8;margin-left:.1cqw}',
@@ -200,11 +203,15 @@
   var MAPS = [
     ['Despegar', 'https://ownia.despegar.io/strategic-map/fy2027/h2'],
     ['Finance', 'https://ownia.despegar.io/strategic-map/fy2027/h2/finance'],
-    ['Hispa & BR', 'https://ownia.despegar.io/mapa-hispa-br'],
+    ['B2C', 'https://ownia.despegar.io/mapa-hispa-br'],
   ];
   function mapSelect() {
+    var IM = W.OWNIA_KRS_IMG || {};
+    // Como en el mapa de Despegar: el logo con el caret abre el menú; después un separador y el nombre del mapa.
+    var logo = IM.logo ? '<img class="ohk-logo ohk-logo-w" alt="Despegar" src="' + IM.logo + '">' + (IM.logoD ? '<img class="ohk-logo ohk-logo-d" alt="" src="' + IM.logoD + '">' : '') : '<b>Despegar</b>';
     return '<span class="ohk-map-select"><span class="ohk-map-current" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" aria-controls="ohkMapMenu" aria-label="Mapas de Despegar">' +
-      '<b>B2B Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b><span class="ohk-caret" aria-hidden="true">▾</span></span>' +
+      logo + '<span class="ohk-caret" aria-hidden="true">▾</span></span>' +
+      '<span class="ohk-sep" aria-hidden="true"></span><b>B2B Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b>' +
       '<div class="ohk-map-menu" id="ohkMapMenu"><span class="ohk-map-item ohk-map-active">B2B ✓</span>' +
       MAPS.map(function (m) { return '<a class="ohk-map-item" target="_top" href="' + esc(m[1]) + '">' + esc(m[0]) + '</a>'; }).join('') + '</div></span>';
   }

@@ -9,6 +9,8 @@
 // el resto va directo a GAS, así nadie de afuera del equipo choca con un 403.
 const { escapeHtml } = require('./gas-template');
 const { B2B2C_TRACKER, EMBUDO_B2B } = require('./modules');
+const mapsAsset = require('./maps-asset');
+const appConfig = require('./config');
 
 // Lo esencial para un Chief / VP, en este orden (2026-10-29: Daily, P&L Dashboard, P&L Managerial, Presentaciones). Un módulo que no esté acá ni en MORE cae en "Más tableros".
 const ESSENTIAL = ['daily', 'hub', 'krs', 'pnl-managerial', 'flow'];   // 2026-12-02: KRs como tarjeta propia, después del P&L Dashboard
@@ -655,6 +657,7 @@ function shell(inner, { title = 'The B2B Ecosystem · Despegar', left = '<span c
   })();
 </script>
 ${extra}
+${mapsAsset.tag(appConfig.BASE_PATH)}
 </body>
 </html>`;
 }
