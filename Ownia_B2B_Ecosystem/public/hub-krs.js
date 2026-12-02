@@ -125,6 +125,9 @@
     '#ohk .ohk-pill{display:inline-flex;gap:4px;margin-left:10px}',
     '#ohk .ohk-pill button{font:600 11px Poppins,sans-serif;padding:2px 10px;border-radius:5px;cursor:pointer;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6)}',
     '#ohk .ohk-pill button.on{background:#fff;color:#3d00d1}',
+    '#ohk .ohk-ap-hd{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#ohk .ohk-ap-hd .ohk-chip{margin:0}',
+    '#ohk .ohk-yoybtn{border:1px solid #d9ccff;background:#f5f2ff;color:#550fed;font:600 12px Poppins,sans-serif;border-radius:999px;padding:5px 14px;cursor:pointer}#ohk .ohk-yoybtn:hover{background:#ebe4ff}',
+    '#ohk .ohk-ap.ohk-noyoy .ohk-yoy{display:none}#ohk .ohk-yoy-pos{color:#1a7f37;font-weight:600}#ohk .ohk-yoy-neg{color:#cf222e;font-weight:600}',
     '#ohk .ohk-ap-hd{margin:18px 0 8px}#ohk .ohk-apst{border:none!important;padding:0!important;background:none!important}#ohk .ohk-apst .st-grid{margin-top:0}#ohk .ohk-apst .st-note{margin-top:12px}',
     '#ohk .ohk-note{font-size:11.5px;color:#8a88a0;margin:10px 2px 0;line-height:1.5}',
     '#ohk .ohk-msg{color:#6b6b85;font-size:14px;padding:30px 0}#ohk .ohk-msg.err{color:#b3261e}',
@@ -412,6 +415,70 @@
     if (withQ) { d.totalQuarterly.forEach(function (v) { h += '<td class="td-q">' + fmt(v) + '</td>'; }); h += '<td class="td-q">' + fmt(d.halfTotal) + '</td>'; }
     return h + '</tr></tbody></table>';
   }
+  // ── YoY contable en la apertura de B2B ─────────────────────────────────────────────────────────
+  // Solo los KRs contables (Net Revenue y Operating Contribution, por canal): actual de la contabilidad (a TC Actuals LY con Organic) contra el
+  // mismo período del año pasado, también contable (getKRsYoY, server/gas-extras/krs-yoy.js). Los demás KRs (New Product Growth, Recurrence)
+  // no llevan YoY. Botón mostrar / ocultar; el estado se recuerda en el navegador.
+  var YOY_KR = {
+    'Net Revenue': ['all', 'nr'], 'Net Revenue API (MAY)': ['may', 'nr'], 'Net Revenue HTML (MIN)': ['min', 'nr'],
+    'Operating Contribution API (MAY)': ['may', 'oc'], 'Operating Contribution HTML (MIN)': ['min', 'oc']
+  };
+  var yoyHide = false;
+  try { yoyHide = localStorage.getItem('ohk-yoy-hide') === '1'; } catch (e) { /* sin storage: se ve */ }
+  var yoyCache = {};
+  function paintYoyBtn(btn) {
+    if (!btn) return;
+    btn.textContent = yoyHide ? 'Mostrar YoY' : 'Ocultar YoY';
+    btn.title = yoyHide ? 'Mostrar la columna YoY (vs año pasado, contable) de los KRs contables' : 'Ocultar la columna YoY';
+    btn.setAttribute('aria-pressed', String(!yoyHide));
+  }
+  function loadYoy(cb) {
+    var key = orgKey();
+    if (yoyCache[key]) return cb(yoyCache[key]);
+    if (typeof W.google.script.run.withSuccessHandler !== 'function') return cb({ error: 'sin conexión con el servidor' });
+    W.google.script.run
+      .withSuccessHandler(function (r) { yoyCache[key] = r || { error: 'Sin respuesta' }; cb(yoyCache[key]); })
+      .withFailureHandler(function (e) { cb({ error: (e && e.message) || String(e) }); })   // un error no se guarda: se reintenta
+      .getKRsYoY(organicOn());
+  }
+  function periodIdx() {   // meses de H2 (0 = oct … 5 = mar) que cubre el período elegido
+    var p = W._okrpPer || 'h2';
+    if (p === 'h2') return [0, 1, 2, 3, 4, 5];
+    var m = /^([mq])(\d)$/.exec(p);
+    if (!m) return [0, 1, 2, 3, 4, 5];
+    return m[1] === 'q' ? (m[2] === '0' ? [0, 1, 2] : [3, 4, 5]) : [+m[2]];
+  }
+  function yoyTd(cell, idx, res) {
+    if (!cell) return '<td class="ohk-yoy">—</td>';
+    var a = 0, l = 0, ok = true;
+    idx.forEach(function (i) { if (!res.lyAvail[i]) ok = false; a += cell.a[i]; l += cell.l[i]; });
+    if (!ok || !(l > 0)) return '<td class="ohk-yoy" title="Sin año pasado comparable (falta el dato o es ≤ 0)">—</td>';
+    var v = a / l - 1, pc = v * 100, txt = (pc >= 0 ? '+' : '−') + Math.abs(pc).toFixed(Math.abs(pc) < 10 ? 1 : 0) + '%';
+    var n = typeof W._okrpN_ === 'function' ? W._okrpN_ : function (x) { return Math.round(x); };
+    return '<td class="ohk-yoy ' + (v >= 0 ? 'ohk-yoy-pos' : 'ohk-yoy-neg') + '" title="Actual ' + (res.organic && res.organic.on ? '(a TC año pasado) ' : '') + '$ ' + n(a) + ' vs año pasado $ ' + n(l) + '">' + txt + '</td>';
+  }
+  function decorateYoy(box) {
+    loadYoy(function (res) {
+      if (!box.isConnected) return;
+      if (!res || res.error || !res.data) {
+        box.insertAdjacentHTML('beforeend', '<p class="ohk-msg err">No se pudo traer el YoY: ' + esc((res && res.error) || 'sin datos') + '</p>');
+        return;
+      }
+      var idx = periodIdx();
+      Array.prototype.forEach.call(box.querySelectorAll('.st-box'), function (sb) {
+        var lab = ((sb.querySelector('.st-badge') || {}).textContent || '').trim(), spec = YOY_KR[lab];
+        var tbl = sb.querySelector('table.st-det');
+        if (!spec || !tbl || tbl.querySelector('.ohk-yoy')) return;
+        tbl.querySelector('thead tr').insertAdjacentHTML('beforeend', '<th class="ohk-yoy" title="Actual contable vs mismo período del año pasado">YoY</th>');
+        Array.prototype.forEach.call(tbl.querySelectorAll('tbody tr'), function (tr) {
+          var name = tr.firstElementChild.textContent.trim(), g = name === 'TOTAL' ? 'TOTAL' : /^RG/.test(name) ? 'RG' : name;
+          var cell = ((res.data[spec[0]] || {})[spec[1]] || {})[g];
+          tr.insertAdjacentHTML('beforeend', yoyTd(cell, idx, res));
+        });
+      });
+      if (res.organic && res.organic.error) box.insertAdjacentHTML('beforeend', '<p class="ohk-msg err">' + esc(res.organic.error) + '</p>');
+    });
+  }
   function drawB2B(w, res) {
     var b = body(w), okr = h2(res);
     if (!okr || !okr.b2b) { b.innerHTML = '<p class="ohk-msg err">No se pudieron leer los KRs de B2B' + (res && res.error ? ': ' + esc(res.error) : '') + '.</p>'; return; }
@@ -424,10 +491,19 @@
     b.innerHTML = '<div class="ohk-sheet"><div class="okr-table-wrap"><div class="okr-lob-hdr"><span>B2B' + pills + '</span></div>' + tableHtml(d) + '</div>' +
       '<p class="ohk-note">Oct–Mar: proyección (Run Rate) hasta que haya cierre contable. Sin dato → se toma igual al target (en cursiva). ' +
       (organicOn() ? 'Organic a TC Budget.' : 'USD nominal.') + ' Cumplimiento = actual vs target (tope 130%; debajo de 70% suma 0 en el total).</p></div>' +
-      '<div class="ohk-ap-hd"><span class="ohk-chip">Apertura por KR y por país</span></div><div class="ohk-ap"><p class="ohk-msg">Cargando la apertura por país…</p></div>';
+      '<div class="ohk-ap-hd"><span class="ohk-chip">Apertura por KR y por país</span><button type="button" class="ohk-yoybtn"></button></div><div class="ohk-ap"><p class="ohk-msg">Cargando la apertura por país…</p></div>';
     Array.prototype.forEach.call(b.querySelectorAll('[data-ch]'), function (btn) {
       btn.onclick = function () { b2bCh = btn.dataset.ch; drawB2B(w, res); };
     });
+    var yb = b.querySelector('.ohk-yoybtn');
+    paintYoyBtn(yb);
+    yb.onclick = function () {
+      yoyHide = !yoyHide;
+      try { localStorage.setItem('ohk-yoy-hide', yoyHide ? '1' : '0'); } catch (e) { /* sin storage: vale en esta sesión */ }
+      var ap = b.querySelector('.ohk-ap');
+      if (ap) ap.classList.toggle('ohk-noyoy', yoyHide);
+      paintYoyBtn(yb);
+    };
     var ch = b2bCh;
     loadPais(function (pres) {
       if (view !== 'b2b' || ch !== b2bCh) return;
@@ -442,6 +518,8 @@
       var totBox = grid && grid.querySelector('.st-box-tot');
       if (totBox) totBox.parentNode.removeChild(totBox);   // sin el recuadro "Total ponderado" en Total / API / HTML
       box.innerHTML = perPills(P.opts) + '<div class="okrp-st ohk-apst">' + (grid ? grid.outerHTML : '') + (note ? note.outerHTML : '') + '</div>';
+      box.classList.toggle('ohk-noyoy', yoyHide);
+      decorateYoy(box);
       Array.prototype.forEach.call(box.querySelectorAll('[data-per]'), function (btn) {
         btn.onclick = function () { perUser = true; W._okrpPer = btn.dataset.per; drawB2B(w, res); };
       });
