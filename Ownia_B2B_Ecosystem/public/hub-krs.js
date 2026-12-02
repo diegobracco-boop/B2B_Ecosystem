@@ -315,7 +315,7 @@
       var t = ev.target && ev.target.closest && ev.target.closest('button,a');
       if (t && !t.classList.contains('ohk-btn') && panel && panel.style.display !== 'none') close();
     }, true);
-    var q = new URLSearchParams(location.search).get('krs');
+    var sp = new URLSearchParams(location.search), q = sp.get('krs') || (sp.get('view') === 'krs' ? '1' : '');   // ?view=krs: el chip del Home
     if (q) open(q === '1' ? 'home' : /^(b2b2c|b2b|global)$/.test(q) ? q : 'home');
     return true;
   }

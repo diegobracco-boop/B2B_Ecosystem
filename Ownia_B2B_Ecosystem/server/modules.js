@@ -68,7 +68,7 @@ const MODULES = [
     // resto el menú lo mandaba a Apps Script (sin pills). Escribir sigue siendo del equipo: los textos del Flow mensual
     // (slides-AAAA-MM) y qué slides de "Mis slides" van al final del Flow mensual (flow). "Mis slides" (builder): cada uno las suyas.
     noteEditors: { 'slides-*': EQUIPO_B2B, flow: EQUIPO_B2B },
-    quickViews: [['all', 'Consolidado'], ['b2b2c', 'B2B2C'], ['b2b', 'B2B'], ['html', 'HTML'], ['api', 'API']],   // ?view=<negocio>: lo lee public/hub-layout.js
+    quickViews: [['all', 'Consolidado'], ['b2b2c', 'B2B2C'], ['b2b', 'B2B'], ['html', 'HTML'], ['api', 'API'], ['krs', 'KRs']],   // ?view=<negocio>: lo lee public/hub-layout.js
     // Presentación propia de Ownia (public/hub-layout.js): barra fija con el selector de LoB y las
     // secciones en vez del menú hamburguesa; precarga de los otros LoB. El HTML de GAS no cambia.
     // Vista "H2 Budget vs H1" para dirección (public/hub-h2h1.js) y el deck "Slides mensuales"
@@ -100,7 +100,7 @@ const MODULES = [
     desc: 'Respaldo: el P&L contable leyendo los JSON de Drive, como antes.',
     ownia: true,
     allowedUsers: EQUIPO_B2B,
-    quickViews: [['all', 'Consolidado'], ['b2b2c', 'B2B2C'], ['b2b', 'B2B'], ['html', 'HTML'], ['api', 'API']],
+    quickViews: [['all', 'Consolidado'], ['b2b2c', 'B2B2C'], ['b2b', 'B2B'], ['html', 'HTML'], ['api', 'API'], ['krs', 'KRs']],
     layout: HUB_LAYOUT,
     cacheFns: ['getSlidesEvo', 'getFvmOcBridge'],
     gasUrl: '',
