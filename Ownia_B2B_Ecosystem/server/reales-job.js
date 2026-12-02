@@ -127,10 +127,12 @@ function sameSecret(a, b) {
 
 /**
  * @param {object} cfg  config de la app (secrets, PORT, INGEST_TOKEN, APP_ROOT, TIME_ZONE)
- * @param {object} opts { log, spawn, python, pipelinesDir } — spawn/python/pipelinesDir se pisan en los tests
+ * @param {object} opts { log, spawn, python, pipelinesDir, now, dataUpdatedAt } — spawn/python/pipelinesDir/now se pisan en los tests;
+ * dataUpdatedAt(nombreJson) = fecha de ese JSON en el almacén (para saber si ya corrió hoy tras un reinicio)
  */
 function createRealesJob(cfg, opts = {}) {
   const log = opts.log || (() => {});
+  const now = opts.now || (() => new Date());   // reloj: se pisa en los tests (startedAt/finishedAt y la automática)
   const spawnFn = opts.spawn || spawn;
   const python = opts.python || process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const pipelinesDir = opts.pipelinesDir || resolvePipelinesDir(cfg.APP_ROOT);
@@ -139,6 +141,7 @@ function createRealesJob(cfg, opts = {}) {
   const scriptOf = (kind) => path.join(pipelinesDir, ...JOBS[kind].script);
   const secrets = cfg.secrets || {};
   const run = { state: 'idle', kind: null, startedAt: null, finishedAt: null, by: null, exitCode: null, lines: [], progress: newProgress() };
+  let ultimaAuto = null;   // { dia, motivo, dailyExit, managerialExit } de la última automática lanzada: que un daily fallido no quede tapado por el managerial
   const fails = new Map();   // email -> [timestamps]
   // Un traceback puede traer una credencial: los valores de los secretos (y lo que siga a Bearer / password= /
   // refresh_token) se tachan antes de guardar la línea o mandarla al log.
@@ -148,7 +151,7 @@ function createRealesJob(cfg, opts = {}) {
     .replace(/(Bearer\s+|(?:password|pwd|refresh_token|access_token|client_secret)["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, '$1***');
 
   // Carpetas de corridas que quedaron de un proceso anterior que murió sin limpiar (tienen tokens).
-  try {
+  if (opts.barrerTmp !== false) try {
     for (const d of fs.readdirSync(os.tmpdir())) if (/^reales-/.test(d)) fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true });
   } catch (e) { /* sin permisos sobre tmp: nada que barrer */ }
 
@@ -208,6 +211,7 @@ function createRealesJob(cfg, opts = {}) {
       progress: { pct, stage }, warnings: warnings.slice(), lines: run.lines.slice(-40), configured: missing().length === 0,
       jobs: Object.fromEntries(Object.keys(JOBS).map((k) => [k, { configured: missing(k).length === 0 }])),
       blocked: memoryProblem(),
+      ultimaAuto: ultimaAuto ? { ...ultimaAuto } : null,
     };
   }
 
@@ -227,6 +231,11 @@ function createRealesJob(cfg, opts = {}) {
       log({ level: 'warn', msg: 'reales: contraseña equivocada', by: email });
       return { ok: false, code: 403, error: 'Contraseña incorrecta.' };
     }
+    return launch(email, kind);
+  }
+
+  /** Lanza la corrida ya autorizada (el botón tras validar la contraseña, o la automática). onDone(code) al terminar. */
+  function launch(email, kind, onDone) {
     const faltan = missing(kind);
     if (faltan.length) return { ok: false, code: 503, error: `Falta configurar en Ownia: ${faltan.join(', ')}` };
     if (run.state === 'running') return { ok: false, code: 409, error: `Ya hay una actualización corriendo (${JOBS[run.kind].label}, la lanzó ${run.by}). Las dos no pueden correr a la vez.` };
@@ -268,7 +277,7 @@ function createRealesJob(cfg, opts = {}) {
       fs.writeFileSync(env.DRIVE_READ_TOKEN_FILE, JSON.stringify(read), { mode: 0o600 });
     }
 
-    Object.assign(run, { state: 'running', kind, startedAt: new Date().toISOString(), finishedAt: null, by: email, exitCode: null, lines: [], progress: newProgress(kind) });
+    Object.assign(run, { state: 'running', kind, startedAt: now().toISOString(), finishedAt: null, by: email, exitCode: null, lines: [], progress: newProgress(kind) });
     log({ level: 'info', msg: 'reales: arranca la actualización', kind, by: email });
     const m = freeMemoryMb();
     if (m) push(`Memoria: ${m.total.toLocaleString('es-AR')} MB en total, la app usa ${m.app.toLocaleString('es-AR')} MB, quedan ${m.free.toLocaleString('es-AR')} MB`);
@@ -279,8 +288,9 @@ function createRealesJob(cfg, opts = {}) {
       done = true;
       clearTimeout(timer);
       fs.rmSync(home, { recursive: true, force: true });
-      Object.assign(run, { state: code === 0 ? 'ok' : 'error', finishedAt: new Date().toISOString(), exitCode: code });
+      Object.assign(run, { state: code === 0 ? 'ok' : 'error', finishedAt: now().toISOString(), exitCode: code });
       log({ level: code === 0 ? 'info' : 'error', msg: 'reales: terminó la actualización', kind, exitCode: code, by: email });
+      if (onDone) { try { onDone(code); } catch (e) { log({ level: 'error', msg: 'reales: onDone falló', error: String(e) }); } }
     };
     let child;
     try {
@@ -310,7 +320,128 @@ function createRealesJob(cfg, opts = {}) {
     return { ok: true, status: status() };
   }
 
-  return { start, status, missing };
+  // ---- Actualización automática diaria (2026-12-02, portado de Dashboard_Managerial_B2B) ----
+  // Sin REALES_AUTO_HORA no se programa nada. La corrida automática hace `daily` y, cuando termina (bien o mal),
+  // `managerial`: en serie, con el mismo lock que el botón (nunca dos a la vez). Queda como "automatico" en `by`.
+  // Reglas: nunca antes de la hora configurada (ni al entrar); no en los primeros 5 min de vida del proceso (rolling deploy);
+  // no si el almacén todavía no cargó (no se sabe si hoy ya corrió); máximo 2 lanzamientos por día y 15 min entre intentos
+  // (las fallidas no cuentan como "ya corrió", así que se reintentan). La ventana de revisarHora (2 h) se corta a medianoche:
+  // con una hora >= 22:00 dura menos de 2 h; el resto del día lo cubre alEntrar.
+  const tzAuto = cfg.TIME_ZONE || 'America/Argentina/Buenos_Aires';
+  const diaAr = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: tzAuto });
+  const minAr = (d) => { const [h, m] = new Date(d).toLocaleTimeString('en-GB', { timeZone: tzAuto, hour: '2-digit', minute: '2-digit' }).split(':'); return Number(h) * 60 + Number(m); };
+  const cfgVal = (k) => String(secrets[k] || process.env[k] || '').trim();
+  const horaAuto = () => { const m = /^(\d{1,2}):(\d{2})$/.exec(cfgVal('REALES_AUTO_HORA')); return m && Number(m[1]) <= 23 && Number(m[2]) <= 59 ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const VENTANA_MIN = 120;   // si a la hora justa había otra corrida en curso, se reintenta hasta 2 h después (o hasta medianoche)
+  const MAX_AUTO_DIA = 2;   // lanzamientos automáticos por día (un pipeline roto no se relanza en cada visita)
+  const ENTRE_INTENTOS_MS = 15 * 60 * 1000;
+  const MANAGERIAL_REINTENTOS = 3;   // si el managerial encadenado se rechaza (503 memoria / 409 lock), 3 reintentos...
+  const MANAGERIAL_REINTENTO_MS = 60 * 1000;   // ...cada 60 s
+  const graceMs = opts.graceMs !== undefined ? opts.graceMs : 5 * 60 * 1000;   // arranque / rolling deploy: la instancia vieja puede estar corriendo
+  const setTimer = opts.setTimeout || setTimeout;
+  const creadoMs = now().getTime();
+  let intentos = { dia: null, n: 0, ultimoMs: 0 };   // en memoria, por día (Argentina)
+  let avisoOcupado = null;
+  const enGracia = () => now().getTime() - creadoMs < graceMs;
+
+  // Fecha de los JSON principales de cada corrida en el almacén: persiste entre reinicios (el job no tiene historial propio).
+  // null = no se sabe (el almacén todavía no cargó: dataUpdatedAt devuelve undefined); [] = se sabe y no hay nada.
+  function datosAt() {
+    if (!opts.dataUpdatedAt) return [];
+    const out = [];
+    for (const k of ['daily', 'managerial']) {
+      const v = opts.dataUpdatedAt(JOBS[k].dataFile);
+      if (v === undefined) return null;
+      const ms = v ? new Date(v).getTime() : NaN;
+      if (Number.isFinite(ms)) out.push(ms);
+    }
+    return out;
+  }
+  // ¿Hubo una corrida hoy (desde el minuto `desdeMin`, hora de Argentina)? true / false / null (no se sabe).
+  // Cuenta la de esta ejecución solo si terminó bien o sigue en curso (una fallida no es "ya corrió"), o lo que diga el almacén.
+  function corridaHoy(hoy, desdeMin = 0) {
+    if (run.startedAt && (run.state === 'ok' || run.state === 'running') && diaAr(run.startedAt) === hoy && minAr(run.startedAt) >= desdeMin) return true;
+    const d = datosAt();
+    if (d === null) return null;
+    // Los dos JSON (daily y managerial) de hoy: si uno solo se publicó, la serie se reintenta (con el tope por día).
+    return d.length === 2 && d.every((t) => diaAr(t) === hoy && minAr(t) >= desdeMin);
+  }
+  function puedeIntentar(dia, t) {
+    if (intentos.dia !== dia) intentos = { dia, n: 0, ultimoMs: 0 };
+    return intentos.n < MAX_AUTO_DIA && t.getTime() - intentos.ultimoMs >= ENTRE_INTENTOS_MS;
+  }
+
+  // El managerial que sigue al daily: si el lock o la memoria lo rechazan (503 / 409), reintenta cada 60 s hasta 3 veces.
+  function lanzarManagerial(auto, reintento) {
+    const m = launch('automatico', 'managerial', (code) => { auto.managerialExit = code; });
+    if (m.ok) return;
+    log({ level: 'warn', msg: 'reales: el managerial automático no arrancó', error: m.error, reintento });
+    if ((m.code === 503 || m.code === 409) && reintento < MANAGERIAL_REINTENTOS) {
+      const tm = setTimer(() => lanzarManagerial(auto, reintento + 1), MANAGERIAL_REINTENTO_MS);
+      if (tm && typeof tm.unref === 'function') tm.unref();
+    }
+  }
+
+  // daily → (termine como termine) managerial, en el mismo instante en que se libera el lock. Devuelve el resultado del daily.
+  function lanzarAuto(motivo, dia, t) {
+    intentos.ultimoMs = t.getTime();   // cuenta como intento aunque lo rechacen: no se insiste antes de 15 min
+    const auto = { dia, motivo, dailyExit: null, managerialExit: null };
+    const r = launch('automatico', 'daily', (code) => {
+      auto.dailyExit = code;
+      log({ level: 'info', msg: 'reales: automática, sigue el managerial', motivo, dailyExitCode: code });
+      lanzarManagerial(auto, 0);
+    });
+    if (r.ok) { intentos.n += 1; ultimaAuto = auto; }
+    log({ level: r.ok ? 'info' : 'warn', msg: r.ok ? `reales: actualización automática (${motivo})` : 'reales: la actualización automática no arrancó', error: r.error, intento: intentos.n });
+    return r;
+  }
+
+  /** Visita a la portada (equipo B2B): recuperación si ya pasó la hora de hoy y no corrió nada desde entonces. Solo con REALES_AUTO_HORA; REALES_AUTO_ENTRADA=no la apaga. */
+  function alEntrar() {
+    const objetivo = horaAuto();
+    if (objetivo === null || cfgVal('REALES_AUTO_ENTRADA').toLowerCase() === 'no') return;   // sin REALES_AUTO_HORA, nada
+    if (enGracia() || run.state === 'running') return;
+    const t = now();
+    if (minAr(t) < objetivo) return;   // antes de la hora no se adelanta nada: la dispara el reloj a la hora
+    const dia = diaAr(t);
+    const ya = corridaHoy(dia, objetivo);
+    if (ya === null || ya) return;   // null: almacén sin cargar, no se sabe si hoy ya corrió
+    if (!puedeIntentar(dia, t)) return;
+    lanzarAuto('primera visita del dia', dia, t);
+  }
+
+  // Un tick del reloj: a la hora configurada (o hasta VENTANA_MIN después, si estaba ocupado o falló) lanza, con tope por día.
+  function revisarHora() {
+    const objetivo = horaAuto();
+    if (objetivo === null || enGracia()) return;
+    const t = now();
+    const dia = diaAr(t);
+    const delta = minAr(t) - objetivo;
+    if (delta < 0 || delta >= VENTANA_MIN) return;
+    const ya = corridaHoy(dia, objetivo);   // ya corrió desde la hora (p.ej. reinicio a mitad de la corrida)
+    if (ya === null || ya) return;
+    if (run.state === 'running') {   // hay una manual en curso: no se pisa; se reintenta en el próximo tick
+      if (avisoOcupado !== dia) { avisoOcupado = dia; log({ level: 'warn', msg: 'reales: hora de la automática pero hay otra corrida en curso; se reintenta', dia }); }
+      return;
+    }
+    if (!puedeIntentar(dia, t)) return;
+    lanzarAuto('hora programada', dia, t);
+  }
+
+  /** Programa la actualización diaria (secreto REALES_AUTO_HORA = "HH:MM", hora de Argentina). Devuelve el timer o null. */
+  function programar() {
+    const hora = cfgVal('REALES_AUTO_HORA');
+    if (horaAuto() === null) {
+      if (hora) log({ level: 'warn', msg: 'reales: REALES_AUTO_HORA inválida (usar HH:MM), no se programa', hora });
+      return null;
+    }
+    log({ level: 'info', msg: 'reales: actualización diaria programada', hora, tz: tzAuto });
+    const timer = setInterval(revisarHora, 30 * 1000);
+    timer.unref();
+    return timer;
+  }
+
+  return { start, status, missing, programar, alEntrar, revisarHora };
 }
 
 module.exports = { createRealesJob, resolvePipelinesDir, newProgress, advance, EXPECTED_QUERIES, MANAGERIAL_QUERIES, JOBS };

@@ -102,7 +102,16 @@ function createApp(opts = {}) {
     secrets: () => cfg.secrets, fetchFn: opts.fetchFn, log,
     fetchData: async (p) => { const d = findModule('daily'); return getProject(d).call('getResumenSemanal', JSON.stringify([p]), { user: {}, userAgent: 'resumen-agent', moduleUrl: '' }); },
   });
-  const reales = opts.reales !== undefined ? opts.reales : createRealesJob(cfg, { log });
+  const reales = opts.reales !== undefined ? opts.reales : createRealesJob(cfg, {
+    log,
+    // Para la automática: cuándo se publicó por última vez cada JSON de reales (persiste entre reinicios; el job no guarda historial).
+    // undefined = no se sabe (almacén sin cargar todavía tras un reinicio): el job no lanza nada hasta que cargue.
+    dataUpdatedAt: (name) => {
+      if (!fileStore || !fileStore.lastRefresh) return undefined;
+      const f = fileStore.listMeta().find((x) => x.name === name);
+      return f ? f.updatedAt : null;
+    },
+  });
   const realesUsers = (opts.realesUsers || EQUIPO_B2B).map((x) => x.toLowerCase());
   const mayRunReales = (identity) => !!reales && !!identity.email && realesUsers.includes(String(identity.email).toLowerCase());
   // Preguntas del buscador de la portada: las registra cualquiera; las lee solo el equipo B2B (misma lista que "Actualizar reales").
@@ -448,6 +457,8 @@ function createApp(opts = {}) {
         logUrl: `${cfg.BASE_PATH}/preguntas`,
         questionsUrl: isTeam(identity) ? `${cfg.BASE_PATH}/preguntas` : null,
       };
+      // Visita de alguien del equipo B2B (el que puede usar el botón): recupera la automática si ya pasó la hora de hoy y no corrió (REALES_AUTO_ENTRADA=no lo apaga).
+      if (mayRunReales(identity)) { try { reales.alEntrar(); } catch (e) { log({ level: 'warn', msg: 'reales: alEntrar falló', error: String(e) }); } }
       return sendCompressible(req, res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, indexPage({ modules, basePath: cfg.BASE_PATH, canOpen: (m) => mayOpen(m, identity), reales: mayRunReales(identity), ask }));
     }
 
@@ -855,7 +866,7 @@ function createApp(opts = {}) {
     fileStore.startPolling(cfg.FILE_STORE_POLL_MS);
   }
 
-  return { handler, warmUp, startData, fileStore, usageLog };
+  return { handler, warmUp, startData, fileStore, usageLog, reales };
 }
 
 if (require.main === module) {
@@ -867,6 +878,7 @@ if (require.main === module) {
     (app.usageLog ? app.usageLog.flush() : Promise.resolve()).catch(() => {}).then(fin);
   });
   app.startData().then(() => app.warmUp());
+  if (app.reales) app.reales.programar();   // actualización diaria automática si está REALES_AUTO_HORA (no hace nada sin ella)
   http.createServer(app.handler).listen(config.PORT, () => {
     log({ level: 'info', msg: 'b2b-ecosystem escuchando', port: config.PORT, basePath: config.BASE_PATH, gasRoot: config.GAS_ROOT, tz: process.env.TZ, tzOffsetMin: new Date().getTimezoneOffset() });
   });

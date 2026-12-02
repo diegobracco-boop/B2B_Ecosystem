@@ -188,6 +188,31 @@ la que está corriendo). Barra propia (`MANAGERIAL_QUERIES` = 16 consultas, `MAN
 "Managerial al" (`managerialUpdatedAt`: fecha de `_actuals_gestional.json` en el almacén). Sin los XLSX del Forecast el script reusa
 el Forecast del último JSON publicado (ver `P&L_Managerial/CONTEXT.md`).
 
+**Actualización automática diaria (2026-12-02, portada de `Dashboard_Managerial_B2B`):** `programar()` / `revisarHora()` /
+`alEntrar()` en `server/reales-job.js`, cableadas en `server/index.js` (`reales.programar()` al arrancar; `alEntrar()` al abrir la
+portada, solo si la visita es del equipo B2B: `mayRunReales`, la misma lista del botón). Dos secretos de APP_SECRETS, ambos
+opcionales: `REALES_AUTO_HORA` ("HH:MM", hora de Argentina; **sin él no se hace nada, ni a la hora ni al entrar**: comportamiento
+idéntico al botón solo) y `REALES_AUTO_ENTRADA=no` (apaga solo la recuperación al entrar). **No cargar `REALES_AUTO_HORA` hasta que
+se cierre la recarga del Run Rate (bloque "En curso" de `CLAUDE.md`).** Comportamiento:
+- **A la hora** (y hasta 2 h después, si había otra corrida en curso o falló): lanza `daily` y, cuando termina (bien o mal),
+  `managerial`, en serie y con el mismo lock; queda con `by: 'automatico'`. La ventana se corta a medianoche: con una hora >= 22:00
+  dura menos de 2 h (el resto del día lo cubre la recuperación al entrar).
+- **Al entrar** (visita del equipo B2B): recuperación, **solo después de la hora de hoy** y hasta fin del día (sin límite de 2 h): si
+  desde esa hora no corrió nada, lanza. Una visita antes de la hora no hace nada ni anula la de la hora (p. ej. manual a las 08:00 +
+  visita 08:30: igual corre a las 09:00).
+- **"Ya corrió hoy"** = una corrida de esta ejecución que terminó bien o sigue en curso (las fallidas no cuentan) **o** una fecha de
+  hoy, desde la hora, de `daily_b2b2c_data.json` / `_actuals_gestional.json` en el almacén (`dataUpdatedAt`; así sobrevive a un
+  reinicio). Si el almacén todavía no cargó tras un reinicio (`dataUpdatedAt` devuelve `undefined` = no se sabe) no se lanza nada.
+- **Reintentos tras fallas:** máximo 2 lanzamientos automáticos por día y al menos 15 min entre intentos (contador en memoria; también
+  cuenta el lanzamiento que el servidor rechaza, p. ej. por memoria). Si el `managerial` encadenado lo rechaza el servidor (503 memoria /
+  lock), reintenta cada 60 s hasta 3 veces.
+- **Gracia de arranque:** ni la hora ni la visita lanzan en los primeros 5 min de vida del proceso (rolling deploy: la instancia vieja
+  puede estar corriendo); se pisa en tests con `opts.graceMs`.
+- `GET /reales` (`status`) suma `ultimaAuto: { dia, motivo, dailyExit, managerialExit }` de la última automática lanzada: el estado
+  general muestra la última corrida (el managerial), y así un daily fallido no queda tapado.
+- Si el botón manual está corriendo no lo pisa. Un redeploy en medio de la corrida la corta (igual que al botón). Tests:
+  `test/reales-auto.test.js` (reloj, timers y Python falsos).
+
 **Actualizar reales (2026-10-30):** botón de la portada (`server/index-page.js`), solo para `EQUIPO_B2B` y con
 contraseña (`REALES_PASSWORD`, máx. 5 intentos cada 15 min por usuario). `POST /reales` lanza en el servidor
 `pipelines/Daily_Dashboard/daily_sync.py` (`server/reales-job.js`, una corrida por vez, corte a los 45 min);
@@ -271,6 +296,8 @@ del ALB no es alcanzable desde la red de usuarios. Por eso `TRUSTED_IDENTITY_HEA
 | `CANON_READ_TOKEN` | token de solo lectura de `/ingest/canon/<serie>` para otros proyectos (no sirve para `/ingest/files`). Opcional; sin él, la ruta solo acepta `INGEST_TOKEN` |
 | `PNL_ULTIMO_CERRADO` | último mes con actuals cerrados (AAAA-MM-01, default `2026-10-01`) para el P&L desde el consolidador: **moverlo en cada cierre** |
 | `PNL_LRR_HASTA` | opcional (AAAA-MM-01): hasta qué mes el Last RR es actual; por defecto el mes anterior a `PNL_ULTIMO_CERRADO` (el mes recién cerrado compara contra lo que proyectaba el LRR). Solo si conso carga un LRR con otro corte |
+| `REALES_AUTO_HORA` | opcional, "HH:MM" (hora de Argentina): activa la actualización automática diaria de reales (daily + managerial); ver "Actualización automática diaria". Sin él no hace nada. **No cargarlo hasta que se cierre la recarga del Run Rate** (bloque "En curso" de `CLAUDE.md`) |
+| `REALES_AUTO_ENTRADA` | `no` apaga solo la recuperación al entrar a la portada (queda la de la hora). Opcional; requiere `REALES_AUTO_HORA` |
 
 `BASE_PATH` y `PORT` los inyecta Ownia. Nada de credenciales en el código. Ownia también inyecta, por la base Aurora de la
 app, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` (`ownia_b2b_ecosystem`), `DB_ENGINE` y `DATABASE_URL`, y por DynamoDB
