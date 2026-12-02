@@ -113,6 +113,7 @@
     '#ohk .ohk-agent{display:flex;flex-direction:column;gap:.4cqw}',
     '#ohk .ohk-ab{margin-top:.7cqw;border:.1cqw solid rgba(167,128,255,.5);border-radius:1cqw;background:rgba(40,12,140,.45);padding:.4cqw .5cqw .5cqw}',
     '#ohk .ohk-ab .ohk-bar{font-size:.75cqw;padding:.25cqw .5cqw;margin-bottom:.4cqw}',
+    '#ohk a.ohk-pbtn{text-decoration:none;cursor:pointer;transition:transform .12s,box-shadow .12s}#ohk a.ohk-pbtn:hover{transform:translateY(-1px);box-shadow:0 .4cqw 1cqw rgba(10,5,50,.45)}#ohk a.ohk-pbtn:focus-visible{outline:.2cqw solid #fff;outline-offset:.15cqw}',
     '#ohk .ohk-pbtn{position:relative;background:#fff;color:#2b1a60;border-radius:99cqw;padding:.3cqw 2.6cqw .3cqw .8cqw;font-size:.75cqw;font-weight:700;line-height:1.2;min-height:2.3cqw;display:flex;align-items:center;box-shadow:0 .25cqw .7cqw rgba(10,5,50,.35)}',
     '#ohk .ohk-pbtn img{position:absolute;right:.5cqw;top:50%;transform:translateY(-50%);width:2cqw;height:2cqw;object-fit:contain}',
     '#ohk .ohk-pg{text-align:right;padding:.8cqw 1.8cqw 0;font-size:.8cqw;font-weight:700;opacity:.8}',
@@ -281,6 +282,8 @@
     { k: 'global', t: 'Global B2B',                  d1: '',                                      d2: 'NR Growth 60%, 3.4% OC', icon: 'rocket' },
   ];
   var perUser = false;   // true cuando se eligió a mano el período de Actual / Target / Cumpl. (si no, sigue el mes de la portada)
+  // Los dos botones de BUILD AGENTIC ASSETS (con el jetski) abren este Apps Script.
+  var AGENTIC_URL = 'https://script.google.com/a/macros/despegar.com/s/AKfycbyuIrFYvhYjMOhXLJ1wYrQEz4_p2cFJVSAPvAfTm68m4T3Iolsepc2IshbMIOxyWHqr/exec';
   var homeSel = null;   // null = mes por defecto; 0..5 = mes de H2; 'h2' = H2 acumulado
   var MES3 = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   function ymLbl(ym) { return MES3[parseInt(String(ym).substring(5, 7), 10) - 1] + ' ' + String(ym).substring(2, 4); }
@@ -337,8 +340,8 @@
       '<div class="ohk-main"><div class="ohk-pn"><div class="ohk-bar">DEVELOP SCALE</div><div class="ohk-dev">' +
       '<div><div class="ohk-lbl">B2B &amp; B2B2C Flywheel</div>' + (IM.fly ? '<img class="ohk-fly" alt="B2B &amp; B2B2C Flywheel" src="' + IM.fly + '">' : '') +
       '<div class="ohk-ab"><div class="ohk-bar">BUILD AGENTIC ASSETS</div><div class="ohk-agent">' +
-      '<div class="ohk-pbtn">Booking Engine for hotels' + (IM.bot1 ? '<img alt="" src="' + IM.bot1 + '">' : '') + '</div>' +
-      '<div class="ohk-pbtn">24/7 Copilot for Travel Agencies' + (IM.bot2 ? '<img alt="" src="' + IM.bot2 + '">' : '') + '</div></div></div></div>' +
+      '<a class="ohk-pbtn" href="' + AGENTIC_URL + '" target="_blank" rel="noopener">Booking Engine for hotels' + (IM.bot1 ? '<img alt="" src="' + IM.bot1 + '">' : '') + '</a>' +
+      '<a class="ohk-pbtn" href="' + AGENTIC_URL + '" target="_blank" rel="noopener">24/7 Copilot for Travel Agencies' + (IM.bot2 ? '<img alt="" src="' + IM.bot2 + '">' : '') + '</a></div></div></div>' +
       '<div><div class="ohk-lbl">H2 Main BU initiatives to Drive Scale</div><div class="ohk-inis">' + cols + '</div></div></div></div>' +
       '</div>' +
       '<div class="ohk-hnote">Color de cada iniciativa = cumplimiento total de sus KRs en el período elegido (rojo &lt; 80%, amarillo 80–99%, verde ≥ 100%; lo mismo que la fila Total de la tabla que abre). ● = mes en curso (el primero sin cierre contable).</div>' +

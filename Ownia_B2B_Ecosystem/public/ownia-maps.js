@@ -3,8 +3,8 @@
  * El HTML de Apps Script no se toca.
  *
  * Un ▾ junto al logo de Despegar de cada página abre el desplegable (mismo contenido y comportamiento que el del mapa de Despegar,
- * #mapMenu / .ab-map-menu de /strategic-map/fy2027/h2): el mapa actual va primero como texto con ✓ ("B2B ✓", sin link) y después Despegar,
- * Finance y B2C (target="_top"). Cierra con click afuera o Esc (con scroll o resize se reposiciona).
+ * #mapMenu / .ab-map-menu de /strategic-map/fy2027/h2): ninguna de estas páginas es un mapa, así que todos son links (target="_top"): Despegar, Finance, B2C y
+ * B2B (el B2B Strategic Map, /b2b-ecosystem/krs). En el propio B2B Strategic Map el actual va primero como texto con ✓ (public/hub-krs.js). Cierra con click afuera o Esc (con scroll o resize se reposiciona).
  *  - Donde ya hay logo de Despegar (.topbar-logo del menú y del Daily, .fx-logo de Presentaciones, <img alt="Despegar"> del P&L Dashboard):
  *    el ▾ va pegado a ese logo y el click en el logo o en el ▾ abre el menú.
  *  - Donde no hay logo (P&L Accounting / Managerial, OKR, FVM Negativo, Manual, Daily Tracker): se agrega el logo oficial de Despegar
@@ -22,6 +22,7 @@
     ['Despegar', 'https://ownia.despegar.io/strategic-map/fy2027/h2'],
     ['Finance', 'https://ownia.despegar.io/strategic-map/fy2027/h2/finance'],
     ['B2C', 'https://ownia.despegar.io/mapa-hispa-br'],
+    ['B2B', 'https://ownia.despegar.io/b2b-ecosystem/krs'],   // el B2B Strategic Map (public/hub-krs.js)
   ];
   var menu = null, triggers = [], current = null;
 
@@ -52,8 +53,7 @@
     menu.id = 'omMapMenu';
     menu.className = 'om-menu';
     menu.setAttribute('role', 'menu');
-    menu.innerHTML = '<span class="om-item om-active">B2B ✓</span>' +
-      MAPS.map(function (m) { return '<a class="om-item" role="menuitem" target="_top" href="' + esc(m[1]) + '">' + esc(m[0]) + '</a>'; }).join('');
+    menu.innerHTML = MAPS.map(function (m) { return '<a class="om-item" role="menuitem" target="_top" href="' + esc(m[1]) + '">' + esc(m[0]) + '</a>'; }).join('');
     document.body.appendChild(menu);
     menu.addEventListener('click', function (ev) { ev.stopPropagation(); });
     document.addEventListener('click', closeMenu);
