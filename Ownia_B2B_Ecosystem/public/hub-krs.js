@@ -45,33 +45,55 @@
     '#ohk .ohk-sw button{border:none;background:none;font:600 12px Poppins,sans-serif;color:#6b6b85;padding:5px 12px;border-radius:6px;cursor:pointer}',
     '#ohk .ohk-sw button.on{background:#550fed;color:#fff}',
     '#ohk .ohk-sw-l{font-size:11px;font-weight:600;color:#6b6b85;text-transform:uppercase;letter-spacing:.05em}',
-    // Portada: réplica de la slide de dirección (512 x 287 de diseño; medidas en % y cqw para que escale con el ancho)
-    '#ohk .ohk-slide{position:relative;container-type:inline-size;width:min(100%,1280px);aspect-ratio:512/287;margin:0 auto;border-radius:1.6cqw;overflow:hidden;',
-    '  background:linear-gradient(165deg,#2a0a8f 0%,#4b14d6 45%,#6a36ee 100%);color:#fff;font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
-    '#ohk .ohk-slide>*{position:absolute}',
-    '#ohk .ohk-ban{left:1.2%;top:7%;width:97.6%;height:13%;border:.25cqw solid rgba(255,255,255,.75);border-radius:2.2cqw;background:rgba(30,6,110,.55);display:flex;align-items:center;justify-content:space-between;padding:0 2.4%}',
-    '#ohk .ohk-ban i{font-size:1.75cqw;font-weight:700;line-height:1.2;max-width:34%;text-align:center;margin-left:3%}',
-    '#ohk .ohk-ban span{font-size:1.4cqw;font-weight:700;line-height:1.25;max-width:42%;text-align:right}',
-    '#ohk .ohk-panel{left:.4%;top:28.5%;width:99.2%;height:70.5%;border:.3cqw solid #a98bf7;border-radius:1.4cqw 1.4cqw 0 0;background:#7b4ced}',
-    '#ohk .ohk-tab1,#ohk .ohk-tab2{top:23.2%;height:5.8%;display:flex;align-items:center;justify-content:center;font-size:1.55cqw;font-weight:800;border-radius:1cqw 1cqw 0 0;letter-spacing:.02em}',
-    '#ohk .ohk-tab1{left:27%;width:18%;background:#f1ecff;color:#3d00d1}',
-    '#ohk .ohk-tab2{left:72.3%;width:25.5%;background:#c9b8fb;color:#2a0a8f}',
-    '#ohk .ohk-lbl{font-size:1.45cqw;font-weight:800;white-space:nowrap}',
-    '#ohk .ohk-fly{left:2.7%;top:33.8%;width:23.5%;height:auto;aspect-ratio:668/670;border-radius:.6cqw;border:.2cqw solid #a98bf7}',
-    '#ohk .ohk-cards{left:27.5%;top:35.5%;width:52.5%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.7cqw;align-items:stretch}',
-    '#ohk .ohk-card{border:none;text-align:center;cursor:pointer;border-radius:1cqw;padding:1.1cqw .8cqw 1.2cqw;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.35cqw;',
-    '  font-family:inherit;color:#2b1a60;box-shadow:0 .4cqw 1cqw rgba(18,10,70,.35);transition:transform .12s,box-shadow .12s;position:relative}',
-    '#ohk .ohk-card:hover{transform:translateY(-.4cqw);box-shadow:0 .7cqw 1.4cqw rgba(18,10,70,.45)}',
-    '#ohk .ohk-card:focus-visible{outline:.3cqw solid #fff;outline-offset:.2cqw}',
-    '#ohk .ohk-card.red{background:#e06b6a}#ohk .ohk-card.yellow{background:#fdd661}',
-    '#ohk .ohk-card b{font-size:1.45cqw;line-height:1.2;font-weight:800}',
-    '#ohk .ohk-card .d1{font-size:1.25cqw;font-weight:700;line-height:1.2}',
-    '#ohk .ohk-card .d2{font-size:1.15cqw;font-weight:500;line-height:1.25;opacity:.85}',
-    '#ohk .ohk-card img{position:absolute;right:-.8cqw;top:-1.6cqw;width:3.4cqw;height:3.4cqw;object-fit:contain}',
-    '#ohk .ohk-btns{left:80.6%;width:18.2%;display:flex;flex-direction:column;gap:2.6cqw;top:41.8%}',
-    '#ohk .ohk-pbtn{position:relative;background:#4a1fb8;color:#fff;border:.2cqw solid #8d6cf2;border-radius:1cqw;padding:.8cqw 4cqw .8cqw 1.1cqw;font-weight:700;font-size:1.15cqw;line-height:1.25;font-family:Poppins,-apple-system,"Segoe UI",sans-serif;text-align:left;min-height:5.6cqw;display:flex;align-items:center;box-shadow:0 .3cqw .8cqw rgba(18,10,70,.35)}',
-    '#ohk .ohk-pbtn img{position:absolute;right:.5cqw;top:50%;transform:translateY(-50%);width:3.6cqw;height:3.6cqw;object-fit:contain}',
-    '#ohk .ohk-pg{right:1.4%;bottom:.6%;font-size:1.1cqw;font-weight:700;opacity:.85}',
+    // Portada: slide de dirección con la estética del Strategic Map (fondo oscuro, tarjetas pastel, pills blancas). Medidas en cqw: escala con el ancho.
+    '#ohk .ohk-slide{width:min(100%,1500px);margin:0 auto;container-type:inline-size;border-radius:1.2cqw;overflow:hidden;color:#fff;padding-bottom:1.6cqw;',
+    '  background:linear-gradient(170deg,#0d0833 0%,#2a0a8f 32%,#4b14d6 100%);font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
+    '#ohk .ohk-hbar{display:flex;align-items:center;flex-wrap:wrap;gap:.6cqw 1.1cqw;padding:.8cqw 1.6cqw;background:rgba(7,4,32,.72);border-bottom:.08cqw solid rgba(167,128,255,.4)}',
+    '#ohk .ohk-hbar b{font-size:1.2cqw;font-weight:600;margin-right:auto}',
+    '#ohk .ohk-hl{font-size:.75cqw;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.55)}',
+    '#ohk .ohk-pl{display:inline-flex;gap:.35cqw;flex-wrap:wrap}',
+    '#ohk .ohk-pl button{border:.08cqw solid rgba(167,128,255,.5);background:rgba(255,255,255,.06);color:rgba(255,255,255,.85);font:600 .85cqw Poppins,sans-serif;padding:.3cqw .85cqw;border-radius:99cqw;cursor:pointer}',
+    '#ohk .ohk-pl button.on{background:#fff;color:#2a0a8f;border-color:#fff}',
+    '#ohk .ohk-pl button.cur::after{content:" ●";font-size:.6cqw;color:#7c3aed;vertical-align:middle}',
+    '#ohk .ohk-hbar .ohk-sw{background:rgba(255,255,255,.08)}#ohk .ohk-hbar .ohk-sw button{color:rgba(255,255,255,.75)}',
+    '#ohk .ohk-hbar .ohk-sw button.on{color:#fff}#ohk .ohk-hbar .ohk-sw-l{color:rgba(255,255,255,.55)}',
+    '#ohk .ohk-ban{margin:1.3cqw 1.6cqw 0;background:#fff;color:#3d00d1;border-radius:99cqw;padding:.9cqw 2.4cqw;display:flex;align-items:center;justify-content:space-between;gap:2cqw;',
+    '  box-shadow:inset -1.4cqw 0 0 -0.4cqw #bff0dd,inset -2.2cqw 0 0 -1cqw #f27a6a}',
+    '#ohk .ohk-ban i{font-size:1.5cqw;font-weight:700;line-height:1.2}',
+    '#ohk .ohk-ban span{font-size:1.05cqw;font-weight:600;line-height:1.3;text-align:right;color:#4a3a9a;max-width:40%;margin-right:1.6cqw}',
+    '#ohk .ohk-main{display:grid;grid-template-columns:minmax(0,1fr);gap:1.2cqw;padding:1.2cqw 1.6cqw 0;align-items:start}',
+    '@media (max-width:900px){#ohk .ohk-main{grid-template-columns:1fr}}',
+    '#ohk .ohk-pn{border:.1cqw solid rgba(167,128,255,.5);border-radius:1.2cqw;background:rgba(70,30,190,.35);padding:.8cqw .9cqw 1cqw}',
+    '#ohk .ohk-bar{background:linear-gradient(90deg,#7a45f0,#9a6cf6);border-radius:99cqw;text-align:center;font-size:1.35cqw;font-weight:700;padding:.5cqw 1cqw;margin-bottom:.9cqw}',
+    '#ohk .ohk-dev{display:grid;grid-template-columns:16.5cqw minmax(0,1fr);gap:1.1cqw;align-items:start}',
+    '@media (max-width:900px){#ohk .ohk-dev{grid-template-columns:1fr}}',
+    '#ohk .ohk-lbl{font-size:1.05cqw;font-weight:700;margin:0 0 .5cqw .3cqw}',
+    '#ohk .ohk-fly{display:block;width:100%;height:auto;aspect-ratio:668/670;border-radius:.8cqw;border:.12cqw solid rgba(167,128,255,.6)}',
+    '#ohk .ohk-inis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1cqw}',
+    '@media (max-width:900px){#ohk .ohk-inis{grid-template-columns:1fr}}',
+    '#ohk .ohk-ini{display:flex;flex-direction:column;gap:.6cqw;min-width:0}',
+    '#ohk .ohk-card{position:relative;border:none;text-align:center;cursor:pointer;border-radius:.9cqw;padding:.9cqw .8cqw .8cqw;display:flex;flex-direction:column;align-items:center;gap:.25cqw;',
+    '  font-family:inherit;color:#2b1a60;box-shadow:0 .3cqw .9cqw rgba(10,5,50,.4);transition:transform .12s,box-shadow .12s;background:#d9d2f5}',
+    '#ohk .ohk-card:hover{transform:translateY(-.25cqw);box-shadow:0 .5cqw 1.2cqw rgba(10,5,50,.5)}',
+    '#ohk .ohk-card:focus-visible,#ohk .ohk-go:focus-visible{outline:.25cqw solid #fff;outline-offset:.15cqw}',
+    '#ohk .ohk-card.red{background:#f4a9a0}#ohk .ohk-card.yel{background:#fdf1b4}#ohk .ohk-card.grn{background:#b9e8c6}',
+    '#ohk .ohk-card b{font-size:1.3cqw;line-height:1.2;font-weight:800}',
+    '#ohk .ohk-card .d1{font-size:.95cqw;font-weight:700;line-height:1.2}',
+    '#ohk .ohk-card .d2{font-size:.9cqw;font-weight:500;line-height:1.25;opacity:.85}',
+    '#ohk .ohk-card .sc{margin-top:.2cqw;font-size:.85cqw;font-weight:600;background:rgba(255,255,255,.65);border-radius:99cqw;padding:.15cqw .7cqw}',
+    '#ohk .ohk-card img{position:absolute;right:-.5cqw;top:-1.2cqw;width:2.8cqw;height:2.8cqw;object-fit:contain}',
+    '#ohk .ohk-krs{display:flex;flex-direction:column;gap:.35cqw}',
+    '#ohk .ohk-krs .r{display:flex;align-items:center;justify-content:space-between;gap:.5cqw;background:#fff;color:#2b1a60;border-radius:.7cqw;padding:.45cqw .7cqw;font-size:.95cqw;font-weight:600;line-height:1.2;min-height:2.6cqw}',
+    '#ohk .ohk-krs .r.tot{background:#f1ecff;font-weight:800}',
+    '#ohk .ohk-krs .okr-chip{font-size:.9cqw;padding:.15cqw .55cqw;white-space:nowrap}',
+    '#ohk .ohk-go{border:none;background:none;color:#fff;font:600 .85cqw Poppins,sans-serif;text-align:right;cursor:pointer;padding:.1cqw .3cqw;text-decoration:underline;align-self:flex-end}',
+    '#ohk .ohk-agent{display:flex;flex-direction:column;gap:.4cqw}',
+    '#ohk .ohk-ab{margin-top:.7cqw;border:.1cqw solid rgba(167,128,255,.5);border-radius:1cqw;background:rgba(40,12,140,.45);padding:.4cqw .5cqw .5cqw}',
+    '#ohk .ohk-ab .ohk-bar{font-size:.75cqw;padding:.25cqw .5cqw;margin-bottom:.4cqw}',
+    '#ohk .ohk-pbtn{position:relative;background:#fff;color:#2b1a60;border-radius:99cqw;padding:.3cqw 2.6cqw .3cqw .8cqw;font-size:.75cqw;font-weight:700;line-height:1.2;min-height:2.3cqw;display:flex;align-items:center;box-shadow:0 .25cqw .7cqw rgba(10,5,50,.35)}',
+    '#ohk .ohk-pbtn img{position:absolute;right:.5cqw;top:50%;transform:translateY(-50%);width:2cqw;height:2cqw;object-fit:contain}',
+    '#ohk .ohk-pg{text-align:right;padding:.8cqw 1.8cqw 0;font-size:.8cqw;font-weight:700;opacity:.8}',
+    '#ohk .ohk-hnote{padding:.6cqw 1.8cqw 0;font-size:.8cqw;color:rgba(255,255,255,.7)}',
     // Láminas
     '#ohk .ohk-sheet{background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 2px 10px rgba(18,17,30,.06);padding:14px 16px 18px}',
     '#ohk .ohk-sheet .okr-table-wrap{box-shadow:none}',
@@ -83,6 +105,7 @@
     '#ohk .ohk-pill{display:inline-flex;gap:4px;margin-left:10px}',
     '#ohk .ohk-pill button{font:600 11px Poppins,sans-serif;padding:2px 10px;border-radius:5px;cursor:pointer;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6)}',
     '#ohk .ohk-pill button.on{background:#fff;color:#3d00d1}',
+    '#ohk .ohk-ap-hd{margin:18px 0 8px}#ohk .ohk-apst{border:none!important;padding:0!important;background:none!important}#ohk .ohk-apst .st-grid{margin-top:0}#ohk .ohk-apst .st-note{margin-top:12px}',
     '#ohk .ohk-note{font-size:11.5px;color:#8a88a0;margin:10px 2px 0;line-height:1.5}',
     '#ohk .ohk-msg{color:#6b6b85;font-size:14px;padding:30px 0}#ohk .ohk-msg.err{color:#b3261e}',
     '#ohk .okrp-slide-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}',
@@ -163,7 +186,11 @@
   function render() {
     if (!panel) return;
     var w = wrap();
-    if (view === 'home') return renderHome(w);
+    if (view === 'home') {
+      renderHome(w, null);
+      if (!hasFns()) return;
+      return loadOkr(function (res) { if (view === 'home') renderHome(w, res); });
+    }
     w.innerHTML = topBar(TITLES[view], true) + '<div class="ohk-body"><p class="ohk-msg">Cargando los KRs…</p></div>';
     wire(w);
     if (!hasFns()) { body(w).innerHTML = '<p class="ohk-msg err">El OKR Status del Hub todavía no cargó. Probá de nuevo en unos segundos.</p>'; return; }
@@ -186,46 +213,95 @@
   }
 
   // ── Portada ────────────────────────────────────────────────────────────────
-  // Réplica de la slide de dirección; solo cambian los títulos de las tres tarjetas. Los textos chicos salen de la imagen
-  // original (baja resolución) y no se calculan.
+  // Slide de dirección con la estética del Strategic Map. Cada iniciativa: tarjeta de color según el TOTAL de KRs del mes elegido
+  // (el mismo que la fila OVERALL / Total de la tabla que abre) y debajo sus KRs con el cumplimiento de ese mes.
+  // Mes por defecto = mes en curso: el primero sin cierre contable (el que sigue a _state.filters.lastActuals); se cambia con las pills del período.
   var HOME_CARDS = [
-    { k: 'b2b2c',  cls: 'red',    t: 'Grow B2B2C 40% with 2.6% OC', d1: 'Win, Expand & Grow Strategic Partners.', d2: 'NR Growth +57%, 2.8% OC' },
-    { k: 'b2b',    cls: 'yellow', t: 'Grow B2B 45% with 2.9% OC',   d1: '',                                      d2: 'NR Growth +53%, 2.6% OC' },
-    { k: 'global', cls: 'yellow', t: 'Global B2B',                  d1: '',                                      d2: 'NR Growth 60%, 3.4% OC', icon: 'rocket' },
+    { k: 'b2b2c',  t: 'Grow B2B2C 40% with 2.6% OC', d1: 'Win, Expand & Grow Strategic Partners.', d2: 'NR Growth +57%, 2.8% OC' },
+    { k: 'b2b',    t: 'Grow B2B 45% with 2.9% OC',   d1: '',                                      d2: 'NR Growth +53%, 2.6% OC' },
+    { k: 'global', t: 'Global B2B',                  d1: '',                                      d2: 'NR Growth 60%, 3.4% OC', icon: 'rocket' },
   ];
-  function renderHome(w) {
+  var homeSel = null;   // null = mes por defecto; 0..5 = mes de H2; 'h2' = H2 acumulado
+  var MES3 = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  function ymLbl(ym) { return MES3[parseInt(String(ym).substring(5, 7), 10) - 1] + ' ' + String(ym).substring(2, 4); }
+  function blockOf(k, okr) {
+    if (!okr) return null;
+    return k === 'b2b2c' ? okr.b2b2c : k === 'b2b' ? okr.b2b : okr[typeof W._okrGlobKey_ === 'function' ? W._okrGlobKey_(okr) : 'globales_nuevos'];
+  }
+  // Mes en curso = el primero sin cierre contable (el que viene después de _state.filters.lastActuals). Si todavía no llegaron los
+  // filtros del Hub, el mes calendario anterior (el que se está cerrando). Siempre dentro de los meses de H2.
+  function ymAdd(ym, n) { var y = +ym.substring(0, 4), m = +ym.substring(5, 7) - 1 + n; return (y + Math.floor(m / 12)) + '-' + ('0' + (((m % 12) + 12) % 12 + 1)).slice(-2); }
+  function defaultIdx(periods) {
+    var last = (W._state && W._state.filters && W._state.filters.lastActuals) || '';
+    var now = new Date(), cal = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2);
+    var cur = last ? ymAdd(last, 1) : ymAdd(cal, -1);
+    return cur <= periods[0] ? 0 : cur >= periods[periods.length - 1] ? periods.length - 1 : periods.indexOf(cur);
+  }
+  var homeTries = 0;
+  // Mismos umbrales que fmtOKR: < 70% rojo, 70–79 rojo, 80–99 amarillo, 100+ verde (sobre el número mostrado).
+  function sevOf(v) {
+    if (v === null || v === undefined || isNaN(v)) return '';
+    if (v < 70) return 'red';
+    var shown = Math.round(Math.min(v, 130));
+    return shown >= 100 ? 'grn' : shown >= 80 ? 'yel' : 'red';
+  }
+  function renderHome(w, okrRes) {
     var IM = W.OWNIA_KRS_IMG || {};
-    var cards = HOME_CARDS.map(function (c) {
-      return '<button type="button" class="ohk-card ' + c.cls + '" data-k="' + c.k + '" title="Ver los KRs de ' + esc(c.t) + '"><b>' + esc(c.t) + '</b>' +
+    var okr = h2(okrRes), ref = okr && okr.b2b2c;
+    var periods = ref ? ref.periods : [];
+    var dIdx = periods.length ? defaultIdx(periods) : 0;
+    var sel = homeSel === null ? dIdx : homeSel;
+    var curLbl = sel === 'h2' ? 'H2 ' + (W.FY_TAG || '') : periods[sel] ? ymLbl(periods[sel]) : '';
+    var pills = periods.map(function (ym, i) {
+      return '<button type="button" data-hs="' + i + '" class="' + (sel === i ? 'on' : '') + (i === dIdx ? ' cur' : '') + '">' + MES3[parseInt(ym.substring(5, 7), 10) - 1] + '’' + ym.substring(2, 4) + '</button>';
+    }).join('') + (ref ? '<button type="button" data-hs="h2" class="' + (sel === 'h2' ? 'on' : '') + '">H2</button>' : '');
+    var cols = HOME_CARDS.map(function (c) {
+      var blk = blockOf(c.k, okr);
+      var val = function (x, isKr) { return !x ? null : sel === 'h2' ? (isKr ? x.half : x.halfTotal) : (isKr ? x.monthly[sel] : x.totalMonthly[sel]); };
+      var tv = blk ? val(blk, false) : null;
+      var rows = blk ? blk.krs.map(function (kr) { return '<div class="r"><span>' + kr.label + '</span>' + fmt(val(kr, true)) + '</div>'; }).join('') +
+        '<div class="r tot"><span>Total ' + esc(curLbl) + '</span>' + fmt(tv) + '</div>' : '<div class="r"><span>' + (okrRes ? 'Sin datos' : 'Cargando…') + '</span></div>';
+      return '<div class="ohk-ini"><button type="button" class="ohk-card ' + sevOf(tv) + '" data-k="' + c.k + '" title="Ver los KRs de ' + esc(c.t) + '"><b>' + esc(c.t) + '</b>' +
         (c.d1 ? '<span class="d1">' + esc(c.d1) + '</span>' : '') + '<span class="d2">' + esc(c.d2) + '</span>' +
-        (c.icon && IM[c.icon] ? '<img alt="" src="' + IM[c.icon] + '">' : '') + '</button>';
+        (blk ? '<span class="sc">KRs ' + esc(curLbl) + ' · ' + fmt(tv) + '</span>' : '') +
+        (c.icon && IM[c.icon] ? '<img alt="" src="' + IM[c.icon] + '">' : '') + '</button>' +
+        '<div class="ohk-krs">' + rows + '</div><button type="button" class="ohk-go" data-k="' + c.k + '">Ver detalle →</button></div>';
     }).join('');
     w.innerHTML = '<div class="ohk-slide">' +
+      '<div class="ohk-hbar"><b>Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b><span class="ohk-hl">Period</span><span class="ohk-pl">' + pills + '</span>' + orgSwitch() + '</div>' +
       '<div class="ohk-ban"><i>“Empowering every business to distribute travel”</i><span>Unlock $123 millions in revenues, and $36 millions Operating Contribution in H2 ’27.</span></div>' +
-      '<div class="ohk-tab1">DEVELOP SCALE</div><div class="ohk-tab2">BUILD AGENTIC ASSETS</div>' +
-      '<div class="ohk-panel"></div>' +
-      '<div class="ohk-lbl" style="left:2.9%;top:30.6%">B2B &amp; B2B2C Flywheel</div>' +
-      (IM.fly ? '<img class="ohk-fly" alt="B2B &amp; B2B2C Flywheel" src="' + IM.fly + '">' : '') +
-      '<div class="ohk-lbl" style="left:42%;top:30.6%;transform:translateX(-50%)">H2 Main BU initiatives to Drive Scale</div>' +
-      '<div class="ohk-cards">' + cards + '</div>' +
-      '<div class="ohk-btns"><div class="ohk-pbtn">Booking Engine for hotels' + (IM.bot1 ? '<img alt="" src="' + IM.bot1 + '">' : '') + '</div>' +
-      '<div class="ohk-pbtn">24/7 Copilot for Travel Agencies' + (IM.bot2 ? '<img alt="" src="' + IM.bot2 + '">' : '') + '</div></div>' +
+      '<div class="ohk-main"><div class="ohk-pn"><div class="ohk-bar">DEVELOP SCALE</div><div class="ohk-dev">' +
+      '<div><div class="ohk-lbl">B2B &amp; B2B2C Flywheel</div>' + (IM.fly ? '<img class="ohk-fly" alt="B2B &amp; B2B2C Flywheel" src="' + IM.fly + '">' : '') +
+      '<div class="ohk-ab"><div class="ohk-bar">BUILD AGENTIC ASSETS</div><div class="ohk-agent">' +
+      '<div class="ohk-pbtn">Booking Engine for hotels' + (IM.bot1 ? '<img alt="" src="' + IM.bot1 + '">' : '') + '</div>' +
+      '<div class="ohk-pbtn">24/7 Copilot for Travel Agencies' + (IM.bot2 ? '<img alt="" src="' + IM.bot2 + '">' : '') + '</div></div></div></div>' +
+      '<div><div class="ohk-lbl">H2 Main BU initiatives to Drive Scale</div><div class="ohk-inis">' + cols + '</div></div></div></div>' +
+      '</div>' +
+      '<div class="ohk-hnote">Color de cada iniciativa = cumplimiento total de sus KRs en el período elegido (rojo &lt; 80%, amarillo 80–99%, verde ≥ 100%; lo mismo que la fila Total de la tabla que abre). ● = mes en curso (el primero sin cierre contable).</div>' +
       '<div class="ohk-pg">3</div></div>';
-    Array.prototype.forEach.call(w.querySelectorAll('.ohk-card'), function (b) { b.onclick = function () { go(b.dataset.k); }; });
+    Array.prototype.forEach.call(w.querySelectorAll('[data-k]'), function (b) { b.onclick = function () { go(b.dataset.k); }; });
+    Array.prototype.forEach.call(w.querySelectorAll('[data-hs]'), function (b) {
+      b.onclick = function () { homeSel = b.dataset.hs === 'h2' ? 'h2' : +b.dataset.hs; renderHome(w, okrRes); };
+    });
+    wire(w);
+    // Los filtros del Hub (lastActuals) pueden llegar después de abrir: se vuelve a calcular el mes por defecto una vez que estén.
+    var hasLast = !!(W._state && W._state.filters && W._state.filters.lastActuals);
+    if (okrRes && homeSel === null && !hasLast && homeTries < 8) {
+      homeTries++;
+      setTimeout(function () { if (view === 'home' && homeSel === null && panel && panel.style.display !== 'none') renderHome(w, okrRes); }, 1000);
+    }
   }
 
-  // ── Grow B2B2C: Status KRs H2 con detalle por país ─────────────────────────
-  function drawB2B2C(w, res) {
-    var b = body(w);
-    if (!res || !res.success) { b.innerHTML = '<p class="ohk-msg err">No se pudo armar el detalle: ' + esc((res && res.error) || 'error desconocido') + '</p>'; return; }
-    // Las funciones de dibujo del Hub leen estas variables globales (iguales a las del "Ver detalle por país").
-    W._okrpLob = 'b2b2c';
-    W._okrpCh = 'total';
+  // ── Apertura por país (mismo motor que el "Ver detalle por país" del OKR Status) ───────────
+  function statusParts(res, lob, ch) {
+    // Las funciones de dibujo del Hub leen estas variables globales.
+    W._okrpLob = lob;
+    W._okrpCh = ch;
     var tot = W._okrpBlock_(res.total);
-    if (!tot) { b.innerHTML = '<p class="ohk-msg">No hay KRs de B2B2C para mostrar.</p>'; return; }
+    if (!tot) return null;
     var byName = {}, rows = [], conPais = {};
     (res.groups || []).forEach(function (g) { byName[g.name] = g; });
-    (W.OKRP_GRUPOS_OLD || []).forEach(function (n) {
+    ((lob === 'b2b' && ch === 'api' ? W.OKRP_GRUPOS_API : W.OKRP_GRUPOS_OLD) || []).forEach(function (n) {
       var g = byName[n], d = g && W._okrpBlock_(g.okr);
       if (!d || !d.krs || !d.krs.length) return;
       d.krs.forEach(function (k) { conPais[k.label] = true; });
@@ -234,15 +310,26 @@
     var soloTot = tot.krs.filter(function (k) { return !conPais[k.label]; }).map(function (k) { return k.label; });
     var opts = W._okrpPerOpts_(tot);
     if (!opts.some(function (o) { return o[0] === W._okrpPer; })) W._okrpPer = 'h2';
-    var per = '<div class="okrp-slide-tools"><span class="ohk-sw-l" style="margin-right:6px">Período de Actual / Target / Cumpl.</span>' +
+    return { tot: tot, rows: rows, soloTot: soloTot, opts: opts };
+  }
+  function perPills(opts) {
+    return '<div class="okrp-slide-tools"><span class="ohk-sw-l" style="margin-right:6px">Período de Actual / Target / Cumpl.</span>' +
       '<span class="ohk-sw">' + opts.map(function (o) { return '<button type="button" data-per="' + o[0] + '" class="' + (o[0] === W._okrpPer ? 'on' : '') + '">' + esc(o[1]) + '</button>'; }).join('') + '</span></div>';
-    b.innerHTML = per + '<div class="ohk-sheet">' + W._okrpStatus_(tot, rows, soloTot, 'B2B2C', res.organic) + '</div>';
+  }
+
+  // ── Grow B2B2C: Status KRs H2 con detalle por país ─────────────────────────
+  function drawB2B2C(w, res) {
+    var b = body(w);
+    if (!res || !res.success) { b.innerHTML = '<p class="ohk-msg err">No se pudo armar el detalle: ' + esc((res && res.error) || 'error desconocido') + '</p>'; return; }
+    var P = statusParts(res, 'b2b2c', 'total');
+    if (!P) { b.innerHTML = '<p class="ohk-msg">No hay KRs de B2B2C para mostrar.</p>'; return; }
+    b.innerHTML = perPills(P.opts) + '<div class="ohk-sheet">' + W._okrpStatus_(P.tot, P.rows, P.soloTot, 'B2B2C', res.organic) + '</div>';
     Array.prototype.forEach.call(b.querySelectorAll('[data-per]'), function (btn) {
       btn.onclick = function () { W._okrpPer = btn.dataset.per; drawB2B2C(w, res); };
     });
   }
 
-  // ── Grow B2B: OKRs H2 · B2B Run Rate (Total / API / HTML) ──────────────────
+  // ── Grow B2B: OKRs H2 · B2B Run Rate (Total / API / HTML) + apertura por KR y por país ──────
   function blockHasData(blk) {
     return !!(blk && (blk.krs || []).some(function (k) { return (k.monthlyAct || []).some(function (v) { return v !== null && v !== undefined; }); }));
   }
@@ -279,9 +366,26 @@
     }).join('') + '</span>' : '';
     b.innerHTML = '<div class="ohk-sheet"><div class="okr-table-wrap"><div class="okr-lob-hdr"><span>B2B' + pills + '</span></div>' + tableHtml(d) + '</div>' +
       '<p class="ohk-note">Oct–Mar: proyección (Run Rate) hasta que haya cierre contable. Sin dato → se toma igual al target (en cursiva). ' +
-      (organicOn() ? 'Organic a TC Budget.' : 'USD nominal.') + ' Cumplimiento = actual vs target (tope 130%; debajo de 70% suma 0 en el total).</p></div>';
+      (organicOn() ? 'Organic a TC Budget.' : 'USD nominal.') + ' Cumplimiento = actual vs target (tope 130%; debajo de 70% suma 0 en el total).</p></div>' +
+      '<div class="ohk-ap-hd"><span class="ohk-chip">Apertura por KR y por país</span></div><div class="ohk-ap"><p class="ohk-msg">Cargando la apertura por país…</p></div>';
     Array.prototype.forEach.call(b.querySelectorAll('[data-ch]'), function (btn) {
       btn.onclick = function () { b2bCh = btn.dataset.ch; drawB2B(w, res); };
+    });
+    var ch = b2bCh;
+    loadPais(function (pres) {
+      if (view !== 'b2b' || ch !== b2bCh) return;
+      var box = b.querySelector('.ohk-ap');
+      if (!box) return;
+      if (!pres || !pres.success) { box.innerHTML = '<p class="ohk-msg err">No se pudo armar la apertura por país: ' + esc((pres && pres.error) || 'error desconocido') + '</p>'; return; }
+      var P = statusParts(pres, 'b2b', ch);
+      if (!P) { box.innerHTML = '<p class="ohk-msg">No hay apertura por país para esta selección.</p>'; return; }
+      var tmp = document.createElement('div');
+      tmp.innerHTML = W._okrpStatus_(P.tot, P.rows, P.soloTot, 'B2B', pres.organic);
+      var grid = tmp.querySelector('.st-grid'), note = tmp.querySelector('.st-note');
+      box.innerHTML = perPills(P.opts) + '<div class="okrp-st ohk-apst">' + (grid ? grid.outerHTML : '') + (note ? note.outerHTML : '') + '</div>';
+      Array.prototype.forEach.call(box.querySelectorAll('[data-per]'), function (btn) {
+        btn.onclick = function () { W._okrpPer = btn.dataset.per; drawB2B(w, res); };
+      });
     });
   }
 
