@@ -11,7 +11,7 @@ const { escapeHtml } = require('./gas-template');
 const { B2B2C_TRACKER, EMBUDO_B2B } = require('./modules');
 
 // Lo esencial para un Chief / VP, en este orden (2026-10-29: Daily, P&L Dashboard, P&L Managerial, Presentaciones). Un módulo que no esté acá ni en MORE cae en "Más tableros".
-const ESSENTIAL = ['daily', 'hub', 'pnl-managerial', 'flow'];
+const ESSENTIAL = ['daily', 'hub', 'krs', 'pnl-managerial', 'flow'];   // 2026-12-02: KRs como tarjeta propia, después del P&L Dashboard
 // "Más tableros" en grupos (2026-11-17, Diego), armados en filas de 5 columnas: cada grupo ocupa tantas columnas como tableros
 // tiene, así los grupos chicos comparten fila (menos scroll). "Otros tableros" junta lo que no está en ningún grupo (ni en Lo esencial
 // ni en QUICK_LINKS). Los respaldos con Drive (HIDDEN) NO tienen botón ni aparecen en el buscador: quedan ocultos (2026-11-18, Diego); si el
@@ -34,6 +34,7 @@ const COPY = {
   flow: { title: 'Presentaciones', desc: 'La revisión semanal y mensual del negocio, con comentarios por slide.' },
   daily: { title: 'Daily', desc: 'Cómo viene el día y la semana: B2B2C y B2B contra el budget.' },
   hub: { title: 'P&L Dashboard', desc: 'El P&L contable de B2B2C, HTML y API contra el budget.' },
+  krs: { title: 'KRs', desc: 'Los KRs de H2 de B2B2C, B2B y Global B2B contra el budget.' },
   'pnl-managerial': { title: 'P&L Managerial', desc: 'El resultado gestional (FVM) de B2B y B2B2C.' },
 };
 
@@ -54,7 +55,7 @@ const ICONS = {
   agent: '<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13.5h.01M15 13.5h.01"/>',
 };
 const ICON_OF = {
-  'pnl-managerial': 'chart', 'pnl-accounting': 'ledger', 'profit-sharing': 'bank', 'hub-consolidacion': 'bank', 'marketing-b2b': 'target', hub: 'grid', daily: 'calendar',
+  'pnl-managerial': 'chart', 'pnl-accounting': 'ledger', 'profit-sharing': 'bank', 'hub-consolidacion': 'bank', 'marketing-b2b': 'target', hub: 'grid', krs: 'target', daily: 'calendar',
   'fvm-negativo': 'down', 'okr-b2b2c': 'target', manual: 'book', 'api-one-pager': 'api', 'b2b-score-producto': 'target', 'pbi-b2b2c': 'chart', 'travel-partners-hub': 'globe', flow: 'flow', 'rolling-projections': 'chart', 'fixed-cost': 'ledger', 'weekly-industry': 'globe', agentes: 'agent', 'pipeline-hunting': 'chart', 'b2b2c-tracker': 'funnel', 'cosechas-b2b': 'down',
   'monthly-industry': 'globe', 'hub-drive': 'grid', 'pnl-accounting-drive': 'ledger', 'pnl-managerial-drive': 'chart',
 };
@@ -423,6 +424,7 @@ function shell(inner, { title = 'The B2B Ecosystem · Despegar', left = '<span c
 
   h2.sec { font-size: 13px; font-weight: 500; color: var(--text-3); margin: 0 4px 16px; }
   .essential { display: grid; gap: 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .essential > :last-child:nth-child(odd) { grid-column: 1 / -1; }   /* con un número impar de bloques, el último ocupa todo el ancho */
   .tile { position: relative; display: flex; flex-direction: column; gap: 8px; min-height: 228px; padding: 32px; border-radius: 22px;
           background: var(--tile); transition: background .2s var(--ease); }
   .tile:hover { background: var(--tile-hover); }

@@ -12,7 +12,11 @@
  */
 (function () {
   'use strict';
+  // Solo actúa en el módulo `krs` (/krs): en el P&L Dashboard no hay botón ni vista de KRs.
+  if (!/\/krs\/?$/.test(location.pathname)) return;
   var W = window;
+  document.title = 'KRs · B2B Ecosystem';
+  var homeUrl = (document.currentScript && document.currentScript.getAttribute('data-home')) || '';
   var panel = null, view = 'home';
   var okrCache = {}, paisCache = {}, loading = {};
   var b2bCh = 'total';
@@ -32,7 +36,11 @@
 
   var css = document.createElement('style');
   css.textContent = [
-    '.ohn-seg button.ohk-btn{margin-left:4px}',
+    'header,main,.hamburger-btn,#nav-backdrop,.filters,#home-overlay,#ownia-hubnav,#loader{display:none!important}',   // #loader: carga / error del P&L del Hub, que acá no se muestra
+    'body{background:#f5f5f7}',
+    '#ohk .ohk-home{border:1px solid #d9ccff;background:#fff;color:#550fed;font:600 13px Poppins,sans-serif;border-radius:999px;padding:6px 14px;text-decoration:none}',
+    '#ohk .ohk-home:hover{background:#f5f2ff}',
+    '#ohk .ohk-slide .ohk-home{background:rgba(255,255,255,.1);border-color:rgba(167,128,255,.6);color:#fff;font-size:.9cqw}',
     'body.ohk-open .ohn-seg button[aria-pressed="true"]:not(.ohk-btn){background:transparent;color:rgba(255,255,255,.78);box-shadow:none}',
     '.ohn-seg button.ohk-btn.ohk-on{background:#fff;color:#3d00d1;box-shadow:0 1px 4px rgba(0,0,0,.25)}',
     '#ohk{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#f5f5f7;overflow:auto;font-family:Poppins,-apple-system,"Segoe UI",sans-serif;color:#1d1d1f}',
@@ -147,7 +155,7 @@
     document.body.appendChild(panel);
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape' || panel.style.display === 'none') return;
-      if (view !== 'home') go('home'); else close();
+      if (view !== 'home') go('home');
     });
     return panel;
   }
@@ -178,8 +186,9 @@
       '<button type="button" data-org="no" class="' + (organicOn() ? '' : 'on') + '">Nominal</button>' +
       '<button type="button" data-org="si" class="' + (organicOn() ? 'on' : '') + '">Organic</button></span>';
   }
+  function homeLink() { return homeUrl ? '<a class="ohk-home" href="' + esc(homeUrl) + '" title="Volver al menú principal de B2B Ecosystem">🏠 Home</a>' : ''; }
   function topBar(title, withOrg) {
-    return '<div class="ohk-top">' + (view !== 'home' ? '<button type="button" class="ohk-back">← KRs</button>' : '') +
+    return '<div class="ohk-top">' + homeLink() + (view !== 'home' ? '<button type="button" class="ohk-back">← KRs</button>' : '') +
       '<h2>' + esc(title) + '</h2>' + (withOrg ? orgSwitch() : '') + '</div>';
   }
 
@@ -213,7 +222,7 @@
   }
 
   // ── Portada ────────────────────────────────────────────────────────────────
-  // Slide de dirección con la estética del Strategic Map. Cada iniciativa: tarjeta de color según el TOTAL de KRs del mes elegido
+  // Slide de dirección con la estética del Strategic Map. Cada iniciativa: tarjeta de color según el TOTAL de KRs del mes elegido (el total va en la tarjeta, sin fila aparte)
   // (el mismo que la fila OVERALL / Total de la tabla que abre) y debajo sus KRs con el cumplimiento de ese mes.
   // Mes por defecto = mes en curso: el primero sin cierre contable (el que sigue a _state.filters.lastActuals); se cambia con las pills del período.
   var HOME_CARDS = [
@@ -245,6 +254,11 @@
     var shown = Math.round(Math.min(v, 130));
     return shown >= 100 ? 'grn' : shown >= 80 ? 'yel' : 'red';
   }
+  // En la portada, un KR por debajo de 70% cuenta como 0% (regla del score: < 70% suma 0 puntos); el valor real queda en el tooltip.
+  function fmtKr(v) {
+    if (v !== null && v !== undefined && !isNaN(v) && v < 70) return '<span class="okr-chip okr-bad" title="Cumplimiento real: ' + v.toFixed(0) + '% (menos de 70% = 0 puntos)">0%</span>';
+    return fmt(v);
+  }
   function renderHome(w, okrRes) {
     var IM = W.OWNIA_KRS_IMG || {};
     var okr = h2(okrRes), ref = okr && okr.b2b2c;
@@ -259,8 +273,7 @@
       var blk = blockOf(c.k, okr);
       var val = function (x, isKr) { return !x ? null : sel === 'h2' ? (isKr ? x.half : x.halfTotal) : (isKr ? x.monthly[sel] : x.totalMonthly[sel]); };
       var tv = blk ? val(blk, false) : null;
-      var rows = blk ? blk.krs.map(function (kr) { return '<div class="r"><span>' + kr.label + '</span>' + fmt(val(kr, true)) + '</div>'; }).join('') +
-        '<div class="r tot"><span>Total ' + esc(curLbl) + '</span>' + fmt(tv) + '</div>' : '<div class="r"><span>' + (okrRes ? 'Sin datos' : 'Cargando…') + '</span></div>';
+      var rows = blk ? blk.krs.map(function (kr) { return '<div class="r"><span>' + kr.label + '</span>' + fmtKr(val(kr, true)) + '</div>'; }).join('') : '<div class="r"><span>' + (okrRes ? 'Sin datos' : 'Cargando…') + '</span></div>';
       return '<div class="ohk-ini"><button type="button" class="ohk-card ' + sevOf(tv) + '" data-k="' + c.k + '" title="Ver los KRs de ' + esc(c.t) + '"><b>' + esc(c.t) + '</b>' +
         (c.d1 ? '<span class="d1">' + esc(c.d1) + '</span>' : '') + '<span class="d2">' + esc(c.d2) + '</span>' +
         (blk ? '<span class="sc">KRs ' + esc(curLbl) + ' · ' + fmt(tv) + '</span>' : '') +
@@ -268,7 +281,7 @@
         '<div class="ohk-krs">' + rows + '</div><button type="button" class="ohk-go" data-k="' + c.k + '">Ver detalle →</button></div>';
     }).join('');
     w.innerHTML = '<div class="ohk-slide">' +
-      '<div class="ohk-hbar"><b>Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b><span class="ohk-hl">Period</span><span class="ohk-pl">' + pills + '</span>' + orgSwitch() + '</div>' +
+      '<div class="ohk-hbar">' + homeLink() + '<b>Strategic Map · H2 ' + esc(W.FY_TAG || '') + '</b><span class="ohk-hl">Period</span><span class="ohk-pl">' + pills + '</span>' + orgSwitch() + '</div>' +
       '<div class="ohk-ban"><i>“Empowering every business to distribute travel”</i><span>Unlock $123 millions in revenues, and $36 millions Operating Contribution in H2 ’27.</span></div>' +
       '<div class="ohk-main"><div class="ohk-pn"><div class="ohk-bar">DEVELOP SCALE</div><div class="ohk-dev">' +
       '<div><div class="ohk-lbl">B2B &amp; B2B2C Flywheel</div>' + (IM.fly ? '<img class="ohk-fly" alt="B2B &amp; B2B2C Flywheel" src="' + IM.fly + '">' : '') +
@@ -399,40 +412,13 @@
       'Cumplimiento = actual vs target (tope 130%; debajo de 70% suma 0 en el total).</p></div>';
   }
 
-  // ── Botón en la barra de negocios ──────────────────────────────────────────
-  function mount() {
-    var seg = document.querySelector('#ownia-hubnav .ohn-seg');
-    if (!seg) return false;
-    if (seg.querySelector('.ohk-btn')) return true;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'ohk-btn';
-    btn.dataset.lob = 'krs';
-    btn.textContent = 'KRs';
-    btn.title = 'KRs de H2: B2B2C, B2B y Global B2B';
-    btn.setAttribute('aria-pressed', 'false');
-    btn.onclick = function () { if (panel && panel.style.display !== 'none') close(); else open('home'); };
-    seg.appendChild(btn);
-    // Cualquier otro botón de la barra (negocio, pestañas) cierra la vista.
-    var nav = document.getElementById('ownia-hubnav');
-    nav.addEventListener('click', function (ev) {
-      var t = ev.target && ev.target.closest && ev.target.closest('button,a');
-      if (t && !t.classList.contains('ohk-btn') && panel && panel.style.display !== 'none') close();
-    }, true);
-    var sp = new URLSearchParams(location.search), q = sp.get('krs') || (sp.get('view') === 'krs' ? '1' : '');   // ?view=krs: el chip del Home
-    if (q) open(q === '1' ? 'home' : /^(b2b2c|b2b|global)$/.test(q) ? q : 'home');
-    return true;
+  // ── Arranque: la página entera es la vista de KRs ──────────────────────────
+  function start() {
+    var v = new URLSearchParams(location.search).get('view') || '';
+    open(/^(b2b2c|b2b|global)$/.test(v) ? v : 'home');
   }
   document.addEventListener('DOMContentLoaded', function () {
-    var orig = W.switchLob;
-    if (typeof orig === 'function' && !orig._ohk) {
-      W.switchLob = function () { close(); return orig.apply(this, arguments); };
-      W.switchLob._ohk = true;
-    }
     W.addEventListener('resize', function () { if (panel && panel.style.display !== 'none') place(); });
+    start();
   });
-  if (!mount()) {
-    var mo = new MutationObserver(function () { if (mount()) mo.disconnect(); });
-    mo.observe(document.documentElement, { childList: true, subtree: true });
-  }
 })();

@@ -35,8 +35,10 @@ const EQUIPO_B2B = [
 // Capa visual del Hub: la comparten `hub` y su respaldo con Drive (`hub-drive`).
 // oc-bridge.js: bridge de OC del P&L Accounting como lógica pura (sección B2B del Flow mensual, 2026-11-25); va antes de hub-slides.js.
 // hub-krs-rr.js (2026-11-27; contable desde 2026-11-30): botón "Ver detalle" del OKR Status → ventana slide "KRs HTML" (backend Dashboard_B2B_WLs/Codigo_krs_rr.js).
-// hub-krs.js (2026-12-02): botón "KRs" de la barra de negocios → portada (réplica de la slide de dirección) y lámina de KRs de cada iniciativa (usa getOKRData / getOKRByPais del OKR Status).
-const HUB_LAYOUT = ['filter-aliases.js', 'portal-ask.js', 'hub-layout.js', 'hub-h2h1.js', 'oc-bridge.js', 'hub-slides.js', 'hub-cierre.js', 'hub-builder.js', 'hub-mkt-story.js', 'hub-krs-rr.js', 'hub-krs-img.js', 'hub-krs.js'];
+const HUB_LAYOUT = ['filter-aliases.js', 'portal-ask.js', 'hub-layout.js', 'hub-h2h1.js', 'oc-bridge.js', 'hub-slides.js', 'hub-cierre.js', 'hub-builder.js', 'hub-mkt-story.js', 'hub-krs-rr.js'];
+
+// Layout del módulo `krs` (tarjeta propia de KRs): las imágenes de la portada y la vista (public/hub-krs.js, solo actúa en /krs).
+const KRS_LAYOUT = ['hub-krs-img.js', 'hub-krs.js'];
 
 const MODULES = [
   {
@@ -68,7 +70,7 @@ const MODULES = [
     // resto el menú lo mandaba a Apps Script (sin pills). Escribir sigue siendo del equipo: los textos del Flow mensual
     // (slides-AAAA-MM) y qué slides de "Mis slides" van al final del Flow mensual (flow). "Mis slides" (builder): cada uno las suyas.
     noteEditors: { 'slides-*': EQUIPO_B2B, flow: EQUIPO_B2B },
-    quickViews: [['all', 'Consolidado'], ['b2b2c', 'B2B2C'], ['b2b', 'B2B'], ['html', 'HTML'], ['api', 'API'], ['krs', 'KRs']],   // ?view=<negocio>: lo lee public/hub-layout.js
+    quickViews: [['all', 'Consolidado'], ['b2b2c', 'B2B2C'], ['b2b', 'B2B'], ['html', 'HTML'], ['api', 'API']],   // ?view=<negocio>: lo lee public/hub-layout.js
     // Presentación propia de Ownia (public/hub-layout.js): barra fija con el selector de LoB y las
     // secciones en vez del menú hamburguesa; precarga de los otros LoB. El HTML de GAS no cambia.
     // Vista "H2 Budget vs H1" para dirección (public/hub-h2h1.js) y el deck "Slides mensuales"
@@ -100,9 +102,27 @@ const MODULES = [
     desc: 'Respaldo: el P&L contable leyendo los JSON de Drive, como antes.',
     ownia: true,
     allowedUsers: EQUIPO_B2B,
-    quickViews: [['all', 'Consolidado'], ['b2b2c', 'B2B2C'], ['b2b', 'B2B'], ['html', 'HTML'], ['api', 'API'], ['krs', 'KRs']],
+    quickViews: [['all', 'Consolidado'], ['b2b2c', 'B2B2C'], ['b2b', 'B2B'], ['html', 'HTML'], ['api', 'API']],
     layout: HUB_LAYOUT,
     cacheFns: ['getSlidesEvo', 'getFvmOcBridge'],
+    gasUrl: '',
+  },
+  {
+    // KRs de H2 (2026-12-02, pedido de antonella.difranco): tarjeta propia en el menú, fuera del P&L Dashboard. Es el MISMO código GAS del Hub
+    // (dir Dashboard_B2B_WLs, con su propio contexto y caches, como hub-drive) pero public/hub-krs.js esconde toda la interfaz del Hub y deja solo
+    // la portada de iniciativas + las láminas de KRs (getOKRData / getOKRByPais del OKR Status). Misma fuente y gasExtras que `hub`, así los números
+    // (OKR_H2 de Drive + NR / OC contables del consolidador) son los del OKR Status del P&L Dashboard. ?view=b2b2c|b2b|global abre directo una iniciativa.
+    slug: 'krs',
+    dir: 'Dashboard_B2B_WLs',
+    title: 'KRs',
+    desc: 'Los KRs de H2 por iniciativa: B2B2C, B2B y Global B2B.',
+    ownia: true,
+    hideGasLink: true,
+    quickViews: [['b2b2c', 'Grow B2B2C'], ['b2b', 'Grow B2B'], ['global', 'Global B2B']],
+    layout: KRS_LAYOUT,
+    cacheFns: ['getSlidesEvo', 'getFvmOcBridge'],
+    fuente: 'consolidador',
+    gasExtras: ['hub-consolidador.js', 'fx-consolidador.js'],
     gasUrl: '',
   },
   {
