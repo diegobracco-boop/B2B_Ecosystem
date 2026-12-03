@@ -130,7 +130,7 @@ function get(p, email) {
 }
 before(async () => {
   T._reset();
-  const app = createApp({ BASE_PATH: '/b2b-ecosystem', TRUSTED_IDENTITY_HEADER: 'x-test-email', fileStore: fakeStore(), modules: [] });
+  const app = createApp({ BASE_PATH: '/b2b-ecosystem', TRUSTED_IDENTITY_HEADER: 'x-test-email', fileStore: fakeStore(), modules: [], B2B2C_TRACKER_URL: 'local' });
   server = await new Promise((r) => { const s = http.createServer(app.handler).listen(0, '127.0.0.1', () => r(s)); });
 });
 after(() => server.close());
@@ -235,4 +235,14 @@ test('Nacional / Internacional: la ruta filtra y abre solo el tráfico (los resu
   const b = api(st, 'gran=w&dim=ruta&k=2026-44');
   assert.deepEqual(b.rows.map((r) => r.lbl).sort(), ['Internacional', 'Nacional']);
   assert.deepEqual(api(st, 'gran=w').options.ruta.map((x) => x.l), ['Nacional', 'Internacional']);
+});
+
+test('ruta: por defecto /b2b2c-tracker redirige a la app propia con la misma query', async () => {
+  const app = createApp({ BASE_PATH: '/b2b-ecosystem', TRUSTED_IDENTITY_HEADER: 'x-test-email', fileStore: fakeStore(), modules: [] });
+  const s = await new Promise((r) => { const x = http.createServer(app.handler).listen(0, '127.0.0.1', () => r(x)); });
+  try {
+    const r = await new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port: s.address().port, path: '/b2b-ecosystem/b2b2c-tracker?view=cartera', headers: { 'x-test-email': 'a@despegar.com' } }, (res) => { res.resume(); resolve(res); }).on('error', reject));
+    assert.equal(r.statusCode, 302);
+    assert.equal(r.headers.location, 'https://b2b2c-tracker.ownia.app/?view=cartera');
+  } finally { s.close(); }
 });

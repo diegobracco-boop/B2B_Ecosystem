@@ -681,6 +681,10 @@ function createApp(opts = {}) {
       if (!identity.email) return unauthorized(res);
       if (!mayOpen(B2B2C_TRACKER, identity)) return sendJson(res, 403, { error: 'El B2B2C Tracker todavía está en revisión', name: 'Forbidden' });
       if (route === '/b2b2c-tracker') {
+        // 2026-12-03: el Tracker se mudó a su propia app (despegar/b2b2c-tracker). La página redirige allá, con la misma query
+        // (?view=&gran=&k=…), así los links viejos siguen andando. /b2b2c-tracker/data queda acá mientras tanto.
+        const target = cfg.B2B2C_TRACKER_URL || process.env.B2B2C_TRACKER_URL || 'https://b2b2c-tracker.ownia.app/';
+        if (target !== 'local') return send(res, 302, { Location: target + url.search, 'Cache-Control': 'no-store' }, '');
         return sendCompressible(req, res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, trackerPage({ basePath: cfg.BASE_PATH }));
       }
       let out;
