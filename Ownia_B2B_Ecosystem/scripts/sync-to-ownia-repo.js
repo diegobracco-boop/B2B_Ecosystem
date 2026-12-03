@@ -44,6 +44,8 @@ const PIPELINES = [
   { dir: 'Inputs_Planning_PnL', ext: ['.py'] },
   // Botón "Actualizar managerial" (2026-11-09): el pipeline del P&L Managerial y su helper (país RG).
   { dir: 'P&L_Managerial', ext: [], files: ['actuals_gestional_upload.py', 'rg_rows.py'] },
+  // Tablero de KRs B2B2C: daily_sync.py lo corre al final (okr_sync.py --solo-ownia).
+  { dir: 'OKR_Producto_B2B2C', ext: [], files: ['okr_sync.py'] },
   { dir: `${APP_DIRNAME}/mirror`, ext: ['.py'] },
   { dir: `${APP_DIRNAME}/server`, ext: [], files: ['drive-manifest.json'] },   // lo lee ownia_publish.py
 ];

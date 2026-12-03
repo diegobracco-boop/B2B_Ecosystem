@@ -2918,6 +2918,24 @@ try:
 except (Exception, SystemExit) as e:   # build() hace sys.exit si el gestional no trae last_actual_ym
     print(f"  WARN no se pudo regenerar okr.json ({e}) — correr  python Inputs_Planning_PnL/okr_builder.py")
 
+# Tablero de KRs de la Tribu Producto B2B2C (okr_tribu_producto.json): lo genera okr_sync.py, que antes corría solo por
+# Task Scheduler y se quedaba viejo. Va en un proceso aparte (--solo-ownia: Drive + Ownia, sin clasp) y su salida se
+# indenta para que su "OK Completado" no cierre la barra de avance. Si falla, avisa y no corta la sync.
+print("\n--- OKR Producto B2B2C ---")
+try:
+    if DRY_RUN_DIR:
+        raise RuntimeError("DRY RUN: no se regenera okr_tribu_producto.json")
+    import subprocess
+    _okr_py = Path(__file__).resolve().parent.parent / "OKR_Producto_B2B2C" / "okr_sync.py"
+    _p = subprocess.Popen([sys.executable, str(_okr_py), "--solo-ownia"], cwd=str(_okr_py.parent),
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    for _l in _p.stdout:
+        print("    " + _l.rstrip())
+    if _p.wait() != 0:
+        raise RuntimeError(f"okr_sync.py terminó con código {_p.returncode}")
+except (Exception, SystemExit) as e:
+    print(f"  WARN no se pudo regenerar okr_tribu_producto.json ({e}) — correr  python OKR_Producto_B2B2C/okr_sync.py --solo-ownia")
+
 # El email diario lo envía automáticamente el trigger de GAS (scheduledEmailSend).
 # Para configurar el trigger por primera vez: abrir el editor de GAS y correr setupEmailTrigger().
 

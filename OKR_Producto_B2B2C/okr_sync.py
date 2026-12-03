@@ -37,6 +37,8 @@ warnings.filterwarnings("ignore")
 _win_user = os.environ.get("USERNAME", "").lower()
 RUTA_ENV        = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "credenciales", f".env.{_win_user}")
 DSN_NAME        = "DataLake Treasure ODBC"
+# Sin ODBC (servidor de Ownia, "Actualizar reales" lo corre al final de daily_sync.py): con DATALAKE_HOST va directo a Trino.
+DATALAKE_HOST   = os.getenv("DATALAKE_HOST", "")
 
 TODAY     = date.today()
 YESTERDAY = TODAY - timedelta(days=1)
@@ -77,11 +79,17 @@ _CONEXION = None  # se reutiliza entre fetch(); el driver TD falla seguido en la
 def conectar():
     global _CONEXION
     if _CONEXION is None:
-        import pyodbc
-        _CONEXION = pyodbc.connect(
-            f"DSN={DSN_NAME};UID={DB_USER};PWD={DB_PASSWORD};",
-            autocommit=True
-        )
+        if DATALAKE_HOST:
+            from trino.dbapi import connect
+            from trino.auth import BasicAuthentication
+            _CONEXION = connect(host=DATALAKE_HOST, port=443, http_scheme="https", user=DB_USER,
+                                auth=BasicAuthentication(DB_USER, DB_PASSWORD), catalog="data")
+        else:
+            import pyodbc
+            _CONEXION = pyodbc.connect(
+                f"DSN={DSN_NAME};UID={DB_USER};PWD={DB_PASSWORD};",
+                autocommit=True
+            )
         # El driver TD falla en el primer query de una conexión nueva (cold-start);
         # un query trivial calienta la conexión antes de las queries reales.
         for _ in range(3):
@@ -475,7 +483,7 @@ def _call_webapp(params: dict):
     return r.json()
 
 
-DRIVE_TOKEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "credenciales", f"drive_token.{_win_user}.json")
+DRIVE_TOKEN_PATH = os.getenv("DRIVE_READ_TOKEN_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "credenciales", f"drive_token.{_win_user}.json")   # en Ownia lo deja server/reales-job.js
 
 def _drive_access_token() -> str:
     """Devuelve un access token válido para Drive, leyendo/refrescando drive_token.json.
@@ -491,7 +499,7 @@ def _drive_access_token() -> str:
             "Corré 'python setup_drive_token.py' una vez para autorizar el acceso a Drive."
         )
     creds = Credentials.from_authorized_user_file(DRIVE_TOKEN_PATH)
-    if creds.expired and creds.refresh_token:
+    if (creds.expired or not creds.token) and creds.refresh_token:
         creds.refresh(GoogleRequest())
         with open(DRIVE_TOKEN_PATH, "w") as f:
             f.write(creds.to_json())

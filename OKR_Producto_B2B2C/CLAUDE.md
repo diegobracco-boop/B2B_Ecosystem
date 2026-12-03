@@ -80,4 +80,4 @@ El mismo dashboard corre también en Ownia: `https://ownia.despegar.io/b2b-ecosy
 
 ## Automatización
 
-Corre diariamente a las 08:00 hs via Windows Task Scheduler (tarea "OKR Sync"), igual que `Daily_Dashboard`. Ver [SETUP.md](./SETUP.md).
+Desde 2026-12-03 corre al final de "Actualizar reales" de Ownia: `Daily_Dashboard/daily_sync.py` lanza `okr_sync.py --solo-ownia` (Trino con `DATALAKE_HOST`, lectura de Drive con `DRIVE_READ_TOKEN_FILE`). Publica en Drive + Ownia, no en Apps Script. Si falla, la sync avisa con `WARN` y sigue. Antes corría a diario a las 08:00 hs por Windows Task Scheduler (tarea "OKR Sync", ver [SETUP.md](./SETUP.md)), que dejó de correr el 2026-11-11.

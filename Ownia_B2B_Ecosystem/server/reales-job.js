@@ -54,6 +54,7 @@ const STAGES = [
   [/^--- Subiendo a Google Drive ---/, 88, 'Publicando en Drive y Ownia'],
   [/^--- Partners API/, 96, 'Últimos ajustes (Partners API y OKR)'],
   [/^--- Pipeline B2B2C/, 97, 'Últimos ajustes (Pipeline Hunting y OKR)'],
+  [/^--- OKR Producto B2B2C/, 98, 'Tablero de KRs Producto B2B2C'],
   [/^OK Completado/, 100, 'Listo'],
 ];
 // P&L Managerial (actuals_gestional_upload.py): 16 consultas (reales y LY por día, tipo de producto, cartera, budget y run rate).
