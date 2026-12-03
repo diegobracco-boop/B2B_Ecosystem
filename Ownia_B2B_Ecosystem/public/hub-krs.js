@@ -102,7 +102,6 @@
     '#ohk .ohk-card.red{background:#f4a9a0}#ohk .ohk-card.yel{background:#fdf1b4}#ohk .ohk-card.grn{background:#b9e8c6}',
     '#ohk .ohk-card b{font-size:1.3cqw;line-height:1.2;font-weight:800}',
     '#ohk .ohk-card .d1{font-size:.95cqw;font-weight:700;line-height:1.2}',
-    '#ohk .ohk-card .d2{font-size:.9cqw;font-weight:500;line-height:1.25;opacity:.85}',
     '#ohk .ohk-card .sc{margin-top:.2cqw;font-size:.85cqw;font-weight:600;background:rgba(255,255,255,.65);border-radius:99cqw;padding:.15cqw .7cqw}',
     '#ohk .ohk-card img{position:absolute;right:-.5cqw;top:-1.2cqw;width:2.8cqw;height:2.8cqw;object-fit:contain}',
     '#ohk .ohk-krs{display:flex;flex-direction:column;gap:.35cqw}',
@@ -276,10 +275,11 @@
   // Slide de dirección con la estética del Strategic Map. Cada iniciativa: tarjeta de color según el TOTAL de KRs del mes elegido (el total va en la tarjeta, sin fila aparte)
   // (el mismo que la fila OVERALL / Total de la tabla que abre) y debajo sus KRs con el cumplimiento de ese mes.
   // Mes por defecto = mes en curso: el primero sin cierre contable (el que sigue a _state.filters.lastActuals); se cambia con las pills del período.
+  // 2026-12-03 (Diego): sale la línea fija "NR Growth …, …% OC" de cada tarjeta: era texto escrito a mano, no cuadraba con los datos.
   var HOME_CARDS = [
-    { k: 'b2b2c',  t: 'Grow B2B2C 40% with 2.6% OC', d1: 'Win, Expand & Grow Strategic Partners.', d2: 'NR Growth +57%, 2.8% OC' },
-    { k: 'b2b',    t: 'Grow B2B 45% with 2.9% OC',   d1: '',                                      d2: 'NR Growth +53%, 2.6% OC' },
-    { k: 'global', t: 'Global B2B',                  d1: '',                                      d2: 'NR Growth 60%, 3.4% OC', icon: 'rocket' },
+    { k: 'b2b2c',  t: 'Grow B2B2C 40% with 2.6% OC', d1: 'Win, Expand & Grow Strategic Partners.' },
+    { k: 'b2b',    t: 'Grow B2B 45% with 2.9% OC',   d1: '' },
+    { k: 'global', t: 'Global B2B',                  d1: '', icon: 'rocket' },
   ];
   var perUser = false;   // true cuando se eligió a mano el período de Actual / Target / Cumpl. (si no, sigue el mes de la portada)
   // Los dos botones de BUILD AGENTIC ASSETS (con el jetski) abren este Apps Script.
@@ -329,7 +329,7 @@
       var tv = blk ? val(blk, false) : null;
       var rows = blk ? blk.krs.map(function (kr) { return '<div class="r"><span>' + kr.label + '</span>' + fmtKr(val(kr, true)) + '</div>'; }).join('') : '<div class="r"><span>' + (okrRes ? 'Sin datos' : 'Cargando…') + '</span></div>';
       return '<div class="ohk-ini"><button type="button" class="ohk-card ' + sevOf(tv) + '" data-k="' + c.k + '" title="Ver los KRs de ' + esc(c.t) + '"><b>' + esc(c.t) + '</b>' +
-        (c.d1 ? '<span class="d1">' + esc(c.d1) + '</span>' : '') + '<span class="d2">' + esc(c.d2) + '</span>' +
+        (c.d1 ? '<span class="d1">' + esc(c.d1) + '</span>' : '') +
         (blk ? '<span class="sc">KRs ' + esc(curLbl) + ' · ' + fmt(tv) + '</span>' : '') +
         (c.icon && IM[c.icon] ? '<img alt="" src="' + IM[c.icon] + '">' : '') + '</button>' +
         '<div class="ohk-krs">' + rows + '</div><button type="button" class="ohk-go" data-k="' + c.k + '">Ver detalle →</button></div>';
