@@ -58,6 +58,7 @@ const { ingestAllowlist, loadManifest } = require('./drive-manifest');
 const { createNotesStore } = require('./notes-store');
 const { ApiCache } = require('./api-cache');
 const { createRealesJob } = require('./reales-job');
+const { createRealtime } = require('./realtime-data');
 const { createConsolidador } = require('./consolidador');
 const { driveDimensiones } = require('./pnl-drive-dimensiones');
 const { buildCanonicals, comparar: compararCanonicos } = require('./pnl-consolidador');
@@ -113,6 +114,8 @@ function createApp(opts = {}) {
       return f ? f.updatedAt : null;
     },
   });
+  // Solapa "Real Time" del Daily: horas de hoy vs el promedio de las 4 semanas anteriores, directo del Datalake (realtime-data.js).
+  const realtime = opts.realtime !== undefined ? opts.realtime : createRealtime(cfg, { fetchFn: opts.trinoFetchFn });
   const realesUsers = (opts.realesUsers || EQUIPO_B2B).map((x) => x.toLowerCase());
   const mayRunReales = (identity) => !!reales && !!identity.email && realesUsers.includes(String(identity.email).toLowerCase());
   // Preguntas del buscador de la portada: las registra cualquiera; las lee solo el equipo B2B (misma lista que "Actualizar reales").
@@ -512,6 +515,21 @@ function createApp(opts = {}) {
         const status = e.status || (e instanceof SyntaxError ? 400 : 500);
         if (status >= 500) log({ level: 'error', msg: 'preguntas: registro falló', error: e.stack || String(e) });
         return sendJson(res, status, { error: e.message || String(e) });
+      }
+    }
+
+    if (route === '/realtime/data') {
+      if (!identity.email) return unauthorized(res);
+      const dmod = findModule('daily');
+      if (!dmod || !mayOpen(dmod, identity)) return forbidden(res);
+      if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
+      if (!realtime) return sendJson(res, 404, { error: 'No encontrado' });
+      try {
+        return sendJson(res, 200, await realtime.get());
+      } catch (e) {
+        const status = e.status || 502;
+        log({ level: 'error', msg: 'realtime falló', error: e.message || String(e) });
+        return sendJson(res, status, { error: e.message || 'No se pudo consultar el Datalake' });
       }
     }
 

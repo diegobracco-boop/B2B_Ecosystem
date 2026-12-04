@@ -946,8 +946,266 @@
   });
 })();
 
+/* Solapa "Real Time" (2026-12-04): el dashboard de Metabase "Search & Booking Highlights" con el formato del Daily (barra de filtros,
+ * KPIs, gráficos de métricas y tablas "sábana" de 3 columnas con los mismos componentes: fbar/fchip, kpi-row, mc-card, tables-row/bk-table).
+ *  - Hoy (target) vs el promedio de los mismos días de la semana de las 4 semanas anteriores (baseline, criterio Past): una barra por HORA (24).
+ *  - Métricas: Bookings, Búsquedas, GB (ventas confirmadas) y Conversión (bookings / búsquedas). NR y FVM no están en el Datalake casi en tiempo real.
+ *  - Datos: GET <base>/realtime/data (server/realtime-data.js, Trino directo). Se refresca cada minuto. Horas en GMT-3.
+ */
+(function () {
+  'use strict';
+  var PAISES = [['BR', 'Brasil'], ['MX', 'México'], ['AR', 'Argentina'], ['CO', 'Colombia'], ['CL', 'Chile'], ['PE', 'Perú'], ['OT', 'Otros']];
+  var PRODS = [['flights', 'Flights'], ['hotels', 'Hotels'], ['combinedproducts', 'Packs'], ['activities', 'Activities'], ['transfers', 'Transfers'], ['insurance', 'Insurance'], ['cart', 'Cart'], ['other', 'Otros']];
+  var SEGS = [['b2b2c', 'B2B2C'], ['min', 'B2B MIN · Agencias'], ['api', 'B2B API'], ['b2c', 'B2C'], ['otro', 'Sin clasificar']];
+  var LOBS = [['b2b2c', 'B2B2C'], ['b2b', 'B2B']];
+  var LOB_SEGS = { b2b2c: ['b2b2c'], b2b: ['min', 'api'] };
+  var B2B_LINES = [['min', 'MIN · Agencias'], ['api', 'API']];
+  var S = { data: null, state: 'idle', error: '', pais: '', prod: '', canal: '', lob: 'b2b2c' };
+  var active = false, timer = null, charts = {};
+
+  function el(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function base() { var m = window.location.pathname.match(/^(.*?)\/daily(?:\/|$)/); return m ? m[1] : ''; }
+  function nowHr() { return new Date(Date.now() - 3 * 3600e3).getUTCHours(); }
+  function nf(v) { return v == null ? '—' : Math.round(v).toLocaleString('en-US'); }
+  function usd(v) { return typeof window.fmtShort === 'function' ? window.fmtShort(v) : '$' + nf(v); }
+  function pctOf(a, b) { return b ? (a / b - 1) * 100 : null; }
+  function pctTxt(p) { return p == null || !isFinite(p) ? '—' : (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p).toFixed(1) + '%'; }
+  function col(p) { return p == null || !isFinite(p) ? 'var(--text-3)' : p >= 0 ? 'var(--success)' : 'var(--danger)'; }
+  function cssVar(n, fb) { var v = getComputedStyle(document.documentElement).getPropertyValue(n); return (v && v.trim()) || fb; }
+
+  function load() {
+    if (S.state === 'loading') return;
+    if (!S.data) S.state = 'loading';
+    fetch(base() + '/realtime/data', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
+      .then(function (d) { S.data = d; S.state = 'ok'; S.error = ''; render(); })
+      .catch(function (e) { S.state = S.data ? 'ok' : 'error'; S.error = e.message || String(e); render(); });
+  }
+
+  // Filas [m, k, hr, cut, country, product, channel, n, seg] (m: b bookings, s búsquedas, g GB) del filtro actual
+  function inLob(r) { return LOB_SEGS[S.lob].indexOf(r[8]) >= 0; }
+  function rows(skip) {
+    return S.data.rows.filter(function (r) {
+      return inLob(r) && (skip === 'pais' || !S.pais || r[4] === S.pais) && (skip === 'prod' || !S.prod || r[5] === S.prod) && (skip === 'canal' || !S.canal || r[6] === S.canal);
+    });
+  }
+  // B2C es la vara (como en el Benchmark): mismos país y producto, sin el filtro de canal (los canales son de la LoB elegida)
+  function refRows() {
+    return S.data.rows.filter(function (r) { return r[8] === 'b2c' && (!S.pais || r[4] === S.pais) && (!S.prod || r[5] === S.prod); });
+  }
+  function hourly(rs) {
+    var o = { b: {}, s: {}, g: {} };
+    rs.forEach(function (r) { var a = o[r[0]][r[1]] || (o[r[0]][r[1]] = new Array(24).fill(0)); a[r[2]] += r[7]; });
+    return o;
+  }
+  function avgHist(h, m, hr) { var t = 0; for (var k = 1; k <= 4; k++) t += (h[m][k] || [])[hr] || 0; return t / 4; }
+  function series(h) {
+    var cur = nowHr(), out = { b: { tgt: [], base: [] }, s: { tgt: [], base: [] }, g: { tgt: [], base: [] }, c: { tgt: [], base: [] } };
+    for (var hr = 0; hr < 24; hr++) {
+      ['b', 's', 'g'].forEach(function (m) {
+        out[m].tgt.push(hr <= cur ? ((h[m][0] || [])[hr] || 0) : null);
+        out[m].base.push(avgHist(h, m, hr));
+      });
+      // Conversión: tasa de cada hora; el baseline promedia la tasa de cada una de las 4 semanas (como el dashboard)
+      out.c.tgt.push(hr <= cur && (h.s[0] || [])[hr] ? ((h.b[0] || [])[hr] || 0) / h.s[0][hr] : null);
+      var sum = 0, n = 0;
+      for (var k = 1; k <= 4; k++) { var s = (h.s[k] || [])[hr]; if (s) { sum += ((h.b[k] || [])[hr] || 0) / s; n++; } }
+      out.c.base.push(n ? sum / n : null);
+    }
+    return out;
+  }
+  // Acumulado a la fecha (flag cut del servidor): hoy vs promedio de las 4 semanas hasta el mismo hora:minuto
+  // Participación vs B2C = LoB / (LoB + B2C), como en el Industry events
+  function part(a, b) { return a + b ? 'part. vs B2C ' + (a / (a + b) * 100).toFixed(1) + '%' : 'part. vs B2C —'; }
+  function totals(rs) {
+    var t = { b: [0, 0], s: [0, 0], g: [0, 0] };
+    rs.forEach(function (r) { if (r[3]) t[r[0]][r[1] === 0 ? 0 : 1] += r[1] === 0 ? r[7] : r[7] / 4; });
+    return t;
+  }
+
+  function drawChart(id, tgt, base, kind) {
+    var cv = el(id); if (!cv || !window.Chart) return;
+    if (charts[id]) charts[id].destroy();
+    var txt = cssVar('--text-3', '#888'), grid = cssVar('--border', 'rgba(128,128,128,.2)'), cur = nowHr();
+    var lbl = []; for (var i = 0; i < 24; i++) lbl.push(('0' + i).slice(-2) + ':00');
+    var fmt = function (v) { return kind === 'pct' ? (v * 100).toFixed(2) + '%' : kind === 'usd' ? usd(v) : nf(v); };
+    charts[id] = new window.Chart(cv.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: lbl,
+        datasets: [
+          { label: 'Hoy', data: tgt, backgroundColor: tgt.map(function (v, i) { return i === cur ? 'rgba(86,38,233,.5)' : '#5626e9'; }), borderWidth: 0, borderRadius: 2 },
+          { label: 'Baseline', data: base, backgroundColor: 'rgba(150,155,165,.45)', borderWidth: 0, borderRadius: 2 },
+        ],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + fmt(c.parsed.y) + (c.datasetIndex === 0 && c.dataIndex === cur ? ' (hora en curso, parcial)' : ''); } } },
+        },
+        scales: {
+          x: { ticks: { color: txt, font: { size: 10 }, maxRotation: 0 }, grid: { display: false } },
+          y: { beginAtZero: true, ticks: { color: txt, font: { size: 10 }, callback: function (v) { return fmt(v); } }, grid: { color: grid } },
+        },
+      },
+    });
+  }
+
+  // ── Componentes del Daily ──
+  function kpiCard(lbl, val, delta, sub, accent, refLine) {
+    return '<div class="kpi-card ' + accent + '" style="opacity:1"><div class="kpi-lbl">' + lbl + '</div><div class="kpi-val">' + val + '</div>' +
+      '<div class="kpi-delta" style="color:' + col(delta) + '">' + pctTxt(delta) + ' vs baseline</div><div class="kpi-ly">' + sub + '</div>' + (refLine || '') + '</div>';
+  }
+  // B2C de referencia: su variación y la brecha en pp de la LoB contra B2C
+  function refKpi(d, dRef) {
+    var gap = d != null && dRef != null ? d - dRef : null;
+    return '<div class="kpi-ly" style="margin-top:5px">B2C <span style="color:' + col(dRef) + '">' + pctTxt(dRef) + '</span> · brecha <span style="color:' + col(gap) + '">' + (gap == null ? '—' : (gap > 0 ? '+' : gap < 0 ? '−' : '') + Math.abs(gap).toFixed(1) + ' pp') + '</span></div>';
+  }
+  function mcCard(id, title, today, delta, baseTxt, dRef) {
+    return '<div class="mc-card"><div class="mc-hdr"><span class="mc-title" style="color:var(--secondary)">' + title + '</span><div class="mc-kpis">' +
+      '<div class="mc-kpi"><span class="mc-kpi-lbl">Hoy</span><span class="mc-kpi-val">' + today + '</span></div>' +
+      '<div class="mc-kpi"><span class="mc-kpi-lbl">Baseline</span><span class="mc-kpi-val">' + baseTxt + '</span></div>' +
+      '<div class="mc-kpi"><span class="mc-kpi-lbl">Var.</span><span class="mc-kpi-delta" style="color:' + col(delta) + '">' + pctTxt(delta) + '</span></div>' +
+      '<div class="mc-kpi"><span class="mc-kpi-lbl">B2C (la vara)</span><span class="mc-kpi-delta" style="color:' + col(dRef) + '">' + pctTxt(dRef) + '</span></div></div>' +
+      '<div class="mc-leg"><span><span class="leg-dot" style="background:#5626e9"></span>Hoy</span><span><span class="leg-dot" style="background:rgba(150,155,165,.8)"></span>Baseline (prom. 4 semanas)</span></div></div>' +
+      '<div style="position:relative;height:200px"><canvas id="' + id + '"></canvas></div></div>';
+  }
+  // Tabla sábana de una métrica: total + por línea / país / producto (hoy a la fecha vs baseline al mismo minuto)
+  function sheet(title, m, isUsd) {
+    var f = isUsd ? usd : nf;
+    function agg(rs, idx, key) {
+      var c = 0, a = 0;
+      rs.forEach(function (r) { if (r[0] !== m || !r[3] || (idx != null && r[idx] !== key)) return; if (r[1] === 0) c += r[7]; else a += r[7] / 4; });
+      return [c, a];
+    }
+    function tr(name, v, cls, nameCls) {
+      var d = v[0] - v[1], p = pctOf(v[0], v[1]);
+      return '<tr class="' + cls + '"><td><div class="bar-wrap"><div class="bk-name ' + nameCls + '">' + esc(name) + '</div></div></td><td class="bk-val">' + f(v[0]) + '</td><td class="bk-val" style="color:var(--text-3)">' + f(v[1]) + '</td>' +
+        '<td class="bk-yoy"><span style="color:' + col(d) + '">' + (d > 0 ? '+' : d < 0 ? '−' : '') + f(Math.abs(d)) + '</span></td><td class="bk-yoy"><span style="color:' + col(p) + '">' + pctTxt(p) + '</span></td></tr>';
+    }
+    function group(name, skip, idx, keys) {
+      var rs = rows(skip), h = '<tr class="bk-row-group bk-row-region"><td colspan="5"><div class="bk-name bk-group">' + name + '</div></td></tr>';
+      keys.forEach(function (k) { var v = agg(rs, idx, k[0]); if (v[0] || v[1]) h += tr(k[1], v, 'bk-row-child', 'bk-child'); });
+      return h;
+    }
+    var tot = agg(rows(), null), ref = agg(refRows(), null), rs0 = rows();
+    // Canales de la LoB, los de más volumen primero (en B2B2C el canal es el partner / white label)
+    var cv = {}; rs0.forEach(function (r) { if (r[0] === m && r[6]) cv[r[6]] = (cv[r[6]] || 0) + r[7]; });
+    var topCh = Object.keys(cv).sort(function (a, b) { return cv[b] - cv[a]; }).slice(0, 8).map(function (c) { return [c, c]; });
+    return '<div class="tcard"><div class="card-hdr"><span class="card-ttl">' + title + ' — hoy a la fecha</span></div>' +
+      '<table class="bk-table"><thead><tr><th>Línea / País / Producto</th><th style="text-align:right">Hoy</th><th style="text-align:right">Baseline</th><th style="text-align:right">Delta</th><th style="text-align:right">Var.</th></tr></thead><tbody>' +
+      tr('Total ' + (S.lob === 'b2b' ? 'B2B' : 'B2B2C'), tot, 'bk-row-total', 'bk-group') + tr('B2C · la vara', ref, 'bk-row-child', 'bk-child') +
+      (S.lob === 'b2b' ? group('Por línea', null, 8, B2B_LINES) : '') + group('Por país', 'pais', 4, PAISES) + group('Por producto', 'prod', 5, PRODS) + group('Por canal (top 8)', 'canal', 6, topCh) +
+      '</tbody></table></div>';
+  }
+  function chip(icon, key, list, all) {
+    return '<div class="fchip"><svg class="fchip-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">' + icon + '</svg><select data-rt="' + key + '"><option value="">' + all + '</option>' +
+      list.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === S[key] ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></div>';
+  }
+  var IC_PAIS = '<circle cx="12" cy="12" r="10"></circle><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>';
+  var IC_PROD = '<rect x="2" y="3" width="20" height="14" rx="2"></rect><path d="M8 21h8M12 17v4"></path>';
+  var IC_CANAL = '<path d="M4 6h16M4 12h16M4 18h10"></path>';
+
+  function render() {
+    if (!active) return;
+    var body = el('rt-body'); if (!body) return;
+    if (S.state === 'error') { body.innerHTML = '<div class="content"><div class="bench-sub" style="padding:48px 0;text-align:center">No se pudo leer el Datalake: ' + esc(S.error) + '</div></div>'; return; }
+    if (!S.data) { body.innerHTML = '<div class="content"><div class="bench-sub" style="padding:48px 0;text-align:center">Consultando el Datalake…</div></div>'; return; }
+    var canales = {}; S.data.rows.forEach(function (r) { if (r[6] && inLob(r)) canales[r[6]] = 1; });
+    var canalList = Object.keys(canales).sort().map(function (c) { return [c, c]; });
+    el('rt-fbar').innerHTML = '<span class="fbar-label">Filtros</span>' +
+      '<div class="lob-toggle">' + LOBS.map(function (l) { return '<button class="lob-btn' + (l[0] === S.lob ? ' active' : '') + '" data-lob="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>' +
+      chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + chip(IC_CANAL, 'canal', canalList, 'Todos los canales') +
+      '<span class="bench-sub" style="margin-left:auto">Actualizado ' + new Date(S.data.generatedAt).toLocaleTimeString() + ' · horas GMT-3' + (S.error ? ' · el último refresco falló: ' + esc(S.error) : '') + '</span>';
+
+    var rs = rows(), h = hourly(rs), sr = series(h), T = totals(rs), R = totals(refRows()), hasGb = !S.data.gbError;
+    var rb = pctOf(R.b[0], R.b[1]), rsr = pctOf(R.s[0], R.s[1]), rg = pctOf(R.g[0], R.g[1]);
+    var rcT = R.s[0] ? R.b[0] / R.s[0] : null, rcB = R.s[1] ? R.b[1] / R.s[1] : null, rc = rcT != null && rcB ? (rcT / rcB - 1) * 100 : null;
+    var vb = pctOf(T.b[0], T.b[1]), vs = pctOf(T.s[0], T.s[1]), vg = pctOf(T.g[0], T.g[1]);
+    var cvT = T.s[0] ? T.b[0] / T.s[0] : null, cvB = T.s[1] ? T.b[1] / T.s[1] : null, vc = cvT != null && cvB ? (cvT / cvB - 1) * 100 : null;
+    var cvTxt = function (v) { return v == null ? '—' : (v * 100).toFixed(2) + '%'; };
+    body.innerHTML = '<div class="content">' +
+      '<div class="bench-sub" style="margin:14px 0 0;padding:8px 12px;border-radius:8px;background:var(--elevated);border-left:3px solid var(--primary)"><b>WIP</b> · en desarrollo: datos reales del Datalake, todavía sin validar contra Metabase ni contra el Daily.</div>' +
+      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div style="min-width:80px"></div></div>' +
+      '<div class="kpi-row" style="grid-template-columns:repeat(' + (hasGb ? 4 : 3) + ',1fr)">' +
+      kpiCard('Bookings — hoy a la fecha', nf(T.b[0]), vb, 'Baseline ' + nf(T.b[1]) + ' · ' + part(T.b[0], R.b[0]), 'accent-blue', refKpi(vb, rb)) +
+      kpiCard('Búsquedas — hoy a la fecha', nf(T.s[0]), vs, 'Baseline ' + nf(T.s[1]) + ' · ' + part(T.s[0], R.s[0]), 'accent-blue', refKpi(vs, rsr)) +
+      (hasGb ? kpiCard('GB — hoy a la fecha', usd(T.g[0]), vg, 'Baseline ' + usd(T.g[1]) + ' · ' + part(T.g[0], R.g[0]), 'accent-purple', refKpi(vg, rg)) : '') +
+      kpiCard('Conversión — hoy a la fecha', cvTxt(cvT), vc, 'Baseline ' + cvTxt(cvB) + ' · B2C ' + cvTxt(rcT), 'accent-green', refKpi(vc, rc)) + '</div>' +
+      '<div class="metric-charts">' +
+      mcCard('rt-c-b', 'Bookings por hora', nf(T.b[0]), vb, nf(T.b[1]), rb) +
+      mcCard('rt-c-s', 'Búsquedas por hora', nf(T.s[0]), vs, nf(T.s[1]), rsr) +
+      (hasGb ? mcCard('rt-c-g', 'GB por hora (USD)', usd(T.g[0]), vg, usd(T.g[1]), rg) : '<div class="mc-card"><span class="bench-sub">GB no disponible: ' + esc(S.data.gbError) + '</span></div>') +
+      mcCard('rt-c-c', 'Conversión por hora', cvTxt(cvT), vc, cvTxt(cvB), rc) + '</div>' +
+      '<div class="section-hdr-row"><span class="section-hdr">Variación a la fecha</span><div style="min-width:80px"></div></div>' +
+      '<div class="tables-row">' + sheet('Bookings', 'b', false) + sheet('Búsquedas', 's', false) + (hasGb ? sheet('GB', 'g', true) : '') + '</div>' +
+      '<div class="bench-sub" style="margin:12px 0 4px;line-height:1.5">Bookings = intentos de compra (thanks, checkout-recovery, checkout-cancel con transactionheader), una vez por transaction_id; no es el estado final. Búsquedas = flow search de USER_TRACKING. GB = gb_usd de las ventas confirmadas de pln_sales_fact_nrt_sales por hora de reserva (no es lo mismo que los intentos). NR y FVM no están disponibles casi en tiempo real. LoB según el canal (B2B2C; B2B = MIN, Agencias afiliadas, y API; B2C) con la tabla de reconocimiento. B2C es la vara, como en el Benchmark: su variación contra su propio baseline, la brecha en pp de la LoB contra B2C y la participación LoB / (LoB + B2C); respeta país y producto, no el canal. Los bookings y búsquedas de B2B API casi no pasan por el sitio. La hora en curso viene parcial (barra más clara); las tablas comparan hasta el mismo minuto, con las horas sin datos como 0.</div></div>';
+    drawChart('rt-c-b', sr.b.tgt, sr.b.base, 'n');
+    drawChart('rt-c-s', sr.s.tgt, sr.s.base, 'n');
+    if (hasGb) drawChart('rt-c-g', sr.g.tgt, sr.g.base, 'usd');
+    drawChart('rt-c-c', sr.c.tgt, sr.c.base, 'pct');
+  }
+
+  function buildView() {
+    if (el('view-realtime')) return;
+    var anchor = el('view-industry') || el('view-daily');
+    if (!anchor) return;
+    var v = document.createElement('div');
+    v.id = 'view-realtime'; v.style.display = 'none';
+    v.innerHTML = '<div class="fbar" id="rt-fbar"></div><div id="rt-body"></div>';
+    anchor.parentNode.insertBefore(v, anchor.nextSibling);
+    v.addEventListener('change', function (e) {
+      var s = e.target.closest('select[data-rt]'); if (!s) return;
+      S[s.getAttribute('data-rt')] = s.value; render();
+    });
+    v.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-lob]'); if (!b) return;
+      S.lob = b.getAttribute('data-lob'); S.canal = ''; render();
+    });
+    var nav = document.querySelector('.view-nav');
+    if (nav && !el('vnav-realtime')) {
+      var btn = document.createElement('button');
+      btn.className = 'vnav-btn'; btn.id = 'vnav-realtime'; btn.textContent = 'Real Time'; btn.title = 'En desarrollo (WIP): datos reales del Datalake, todavía sin validar contra Metabase ni el Daily';
+      var wip = document.createElement('span'); wip.textContent = 'WIP'; wip.style.cssText = 'margin-left:5px;font-size:9px;font-weight:700;padding:1px 5px;border-radius:999px;background:var(--primary-d);color:var(--secondary)'; btn.appendChild(wip);
+      btn.addEventListener('click', function () { window.switchMainView('realtime'); });
+      var ind = el('vnav-industry');
+      nav.insertBefore(btn, ind ? ind.nextSibling : null);
+    }
+  }
+
+  function hook() {
+    var orig = window.switchMainView;
+    if (typeof orig !== 'function' || orig._rt) return;
+    var wrapped = function (view) {
+      var v = el('view-realtime'), b = el('vnav-realtime');
+      if (view !== 'realtime') {
+        active = false; clearInterval(timer); timer = null;
+        if (v) v.style.display = 'none';
+        if (b) b.classList.remove('active');
+        return orig.apply(this, arguments);
+      }
+      orig.call(this, 'daily');
+      active = true;
+      el('view-daily').style.display = 'none';
+      var ind = el('view-industry'); if (ind) ind.style.display = 'none';
+      document.querySelectorAll('.view-nav .vnav-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+      var lt = el('daily-lob-toggle'); if (lt) lt.style.display = 'none';
+      var t = el('topbar-title'); if (t) t.textContent = 'Real Time';
+      if (v) v.style.display = '';
+      render(); load();
+      if (!timer) timer = setInterval(function () { if (active && !document.hidden) load(); }, 60000);
+    };
+    wrapped._rt = true;
+    window.switchMainView = wrapped;
+  }
+
+  document.addEventListener('DOMContentLoaded', function () { buildView(); hook(); });
+})();
+
 /* Link desde el buscador de la portada (public/portal-ask.js, 2026-10-30): abre el Daily en una solapa y un LoB.
- *   ?tab=benchmark|weekly|flow|tracker|industry   solapa (sin tab: Daily)
+ *   ?tab=benchmark|weekly|flow|tracker|industry|realtime   solapa (sin tab: Daily)
  *   ?lob=b2b|b2b2c (en Weekly también all)        LoB
  *   ?pais=<país>&partner=<partner>                 filtros de B2B2C; se eligen cuando llegan los datos (si no existen, quedan en Todos)
  * No usa ?view=: en Apps Script ?view=tracker abre el Tracker suelto (doGet de Codigo.js).
@@ -981,7 +1239,7 @@
       };
     }
     try {
-      if (/^(benchmark|weekly|flow|tracker|industry)$/.test(tab || '')) window.switchMainView(tab);
+      if (/^(benchmark|weekly|flow|tracker|industry|realtime)$/.test(tab || '')) window.switchMainView(tab);
       if (tab === 'weekly') {
         var ws = { all: 'B2B+B2B2C', b2b: 'B2B', b2b2c: 'B2B2C' }[lob];
         if (ws && typeof window._wsSwitchLob === 'function') window._wsSwitchLob(ws);

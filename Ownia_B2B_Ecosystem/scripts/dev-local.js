@@ -42,6 +42,18 @@ if (!fs.existsSync(storeDir)) {
   process.exit(1);
 }
 
+// Datalake para la solapa "Real Time" del Daily: las credenciales locales del equipo (credenciales/.env.<usuario>, gitignoreado).
+// Solo se leen acá, en la PC; nunca se imprimen.
+try {
+  const envFile = path.resolve(__dirname, '..', '..', 'credenciales', `.env.${email.split('@')[0]}`);
+  if (fs.existsSync(envFile)) {
+    const kv = {};
+    fs.readFileSync(envFile, 'utf8').split(/\r?\n/).forEach((l) => { const m = l.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/); if (m) kv[m[1]] = m[2].replace(/^["']|["']$/g, ''); });
+    if (kv.USER && !process.env.DATALAKE_USER) process.env.DATALAKE_USER = kv.USER;
+    if (kv.PASSWORD && !process.env.DATALAKE_PASSWORD) process.env.DATALAKE_PASSWORD = kv.PASSWORD;
+  }
+} catch (e) { /* sin credenciales: la solapa Real Time avisa que faltan */ }
+
 const { createApp } = require('../server/index');
 const app = createApp();
 app.startData().then(() => app.warmUp());
