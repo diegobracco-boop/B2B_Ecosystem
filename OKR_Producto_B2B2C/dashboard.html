@@ -53,14 +53,17 @@ main{padding:40px 48px;max-width:2200px;margin:0 auto}
 .okr-lob-hdr{background:#5457D9;color:#fff;padding:18px 22px;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:space-between;border-radius:var(--radius) var(--radius) 0 0}
 .okr-table{width:100%;border-collapse:collapse;font-size:16px;table-layout:fixed}
 .okr-table th{background:#7C7FFF;color:#fff;padding:16px 10px;text-align:center;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid rgba(255,255,255,.15)}
-.okr-table th:nth-child(3){text-align:left;width:320px;padding-left:22px}
+.okr-table th:nth-child(3){text-align:left;width:260px;padding-left:22px}
+.okr-table th:nth-child(4){text-align:left;width:320px;padding-left:16px}
 .okr-table th:nth-child(1),.okr-table th:nth-child(2){width:130px;text-align:center}
-.okr-table th:nth-child(4){width:70px;text-align:center}
-.okr-table th:nth-child(n+5){width:135px}
+.okr-table th:nth-child(5){width:70px;text-align:center}
+.okr-table th:nth-child(n+6){width:135px}
 .okr-table th.th-q{background:#5457D9;border-left:2px solid rgba(255,255,255,.25)}
 .okr-table td{height:64px;padding:0 10px;text-align:center;border-bottom:1px solid var(--border);border-right:1px solid var(--border);font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .okr-table td:nth-child(1),.okr-table td:nth-child(2){color:var(--muted2);font-size:14px}
-.okr-table td:nth-child(3){text-align:left;font-weight:500;padding-left:22px;color:var(--text);white-space:normal;overflow:visible;text-overflow:unset;padding-top:10px;padding-bottom:10px;line-height:1.4}
+.okr-table td:nth-child(3),.okr-table td:nth-child(4){text-align:left;font-weight:500;padding-left:22px;color:var(--text);white-space:normal;overflow:visible;text-overflow:unset;padding-top:10px;padding-bottom:10px;line-height:1.4}
+.okr-table td:nth-child(3){color:var(--muted2);font-size:14px}
+.okr-table td:nth-child(4){padding-left:16px}
 .okr-table td.td-q{border-left:2px solid var(--border2);font-weight:700}
 .okr-table tr.okr-total td{font-weight:800;border-top:2px solid var(--border2);background:rgba(84,87,217,.04)}
 .okr-table tr:last-child td{border-bottom:none}
@@ -287,9 +290,14 @@ function fmtNominal(actual, target, isTbd) {
   return '<span style="font-size:13px">'+a+(t !== null ? ' <span style="color:var(--muted2)">/ '+t+'</span>' : '')+'</span>';
 }
 
+// Tribe Objective del KR (solo los de H2 lo traen en el payload).
+function fmtObjective(kr) {
+  return kr.objective || '<span style="color:var(--muted2)">—</span>';
+}
+
 // ── Construir thead ───────────────────────────────────────────
 function buildThead(d) {
-  var h = '<thead><tr><th>Owner</th><th>Nro KR</th><th>KR</th><th>Peso</th>';
+  var h = '<thead><tr><th>Owner</th><th>Nro KR</th><th>Tribe Objective</th><th>KR</th><th>Peso</th>';
   if (_monthly) {
     MON_SHORT.forEach(function(ml, mi) {
       h += '<th class="'+(mi % 3 === 0 ? 'th-q' : '')+'">'+ml+'</th>';
@@ -325,6 +333,7 @@ function renderOKR() {
       var ritmoBadge = isRitmo ? '<span class="okr-ritmo-badge">↗ ritmo</span>' : '';
       html += '<tr><td>'+OWNER+'</td>'
             + '<td style="color:var(--muted2)">KR'+(ki+1)+'</td>'
+            + '<td>'+fmtObjective(kr)+'</td>'
             + '<td>'+kr.label+ritmoBadge+'</td>'
             + '<td style="color:var(--muted2);font-size:12px">'+kr.weight+'%</td>';
       if (_monthly) {
@@ -340,7 +349,7 @@ function renderOKR() {
       html += '</tr>';
     });
     // Fila total (nunca TBD)
-    html += '<tr class="okr-total"><td></td><td></td><td>Total</td><td></td>';
+    html += '<tr class="okr-total"><td></td><td></td><td></td><td>Total</td><td></td>';
     if (_monthly) {
       d.totalMonthly.forEach(function(v, mi) {
         html += '<td class="'+(mi % 3 === 0 ? 'td-q' : '')+'">'+fmtOKR(v, false)+'</td>';
@@ -375,6 +384,7 @@ function renderOKR() {
       var unitSuffix = kr.unit ? ' <span style="color:var(--muted2);font-weight:400;font-size:13px">· '+kr.unit+'</span>' : '';
       html += '<tr><td>'+OWNER+'</td>'
             + '<td style="color:var(--muted2)">KR'+(ki+1)+'</td>'
+            + '<td>'+fmtObjective(kr)+'</td>'
             + '<td>'+kr.label+unitSuffix+'</td>'
             + '<td style="color:var(--muted2);font-size:12px">'+kr.weight+'%</td>';
       if (_monthly) {

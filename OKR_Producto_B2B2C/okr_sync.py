@@ -689,7 +689,7 @@ def compute_h2_partnerships() -> dict:
         elif esc == 'run rate/actuals':
             actuals[ym] = float(row[iV])
     return build_kr_result(
-        'Strategic Partnership Activations (#)', 40, _upto_now(actuals), budget, cumulative=True,
+        'Integrar 10 nuevos partners Tier I y II definidos en el budget, alcanzando en producción ≥2k de NR', 40, _upto_now(actuals), budget, cumulative=True,
         unit='partnerships activadas (acum. H2)',
         source=('Mismo KR que <strong>Deploy New Partnership</strong> del OKR del ecosistema (Hub y Daily): target y actual de la '
                 'sheet <code>Input_OKR</code>, vía <code>okr.json</code> (<code>Inputs_Planning_PnL/okr_builder.py</code>), '
@@ -710,7 +710,7 @@ def compute_h2_rewards() -> dict:
         if up is not None:
             actuals[ym] = up * 100
     return build_kr_result(
-        'Net Revenue Rewards Programs', 20, _upto_now(actuals), budget, cumulative=True,
+        'Incrementar unique buyers de plataformas de rewards (Burn, Burn+Earn) ≥10% vs Baseline (ab-test)', 20, _upto_now(actuals), budget, cumulative=True,
         unit='% uplift de usuarios compradores (meta ≥10% vs control)',
         source=(f'<a href="{H2_SHEET_URL}" target="_blank">Sheet OKRs_Tribu B2B2C</a>, pestaña <code>Rewards Programs</code> '
                 '(carga manual de la tribu según los A/B tests: sesión dual y exploración sin login). Actual = '
@@ -759,7 +759,7 @@ def compute_h2_partner_retention() -> dict:
         actuals[ym] = round(computable / total_nr * 100, 2) if total_nr else None
         print(f"  Partner Retention {ym}: {computable:,.0f} / {total_nr:,.0f} = {actuals[ym]}%")
     return build_kr_result(
-        'Partner Retention Rate', 20, actuals, budget, cumulative=True,
+        'Garantizar que los partners Tier I y II con adaptabilidad generen al menos el 50% del NR de la tribu', 20, actuals, budget, cumulative=True,
         unit='% del NR de la tribu en partners con ≥2 capabilities',
         source=(f'<a href="{H2_SHEET_URL}" target="_blank">Sheet OKRs_Tribu B2B2C</a>: <code>capabilities_tracking</code> '
                 '(carga manual mensual) + <code>Partners_Base</code> (NR 2026 anualizado). Un partner cuenta si tiene ≥2 '
@@ -853,7 +853,7 @@ def compute_h2_intent() -> dict:
     budget = {ym: target for ym in H2_PERIODS} if target else {}
     actuals = {ym: v for ym, v in users.items() if ym in H2_PERIODS}
     return build_kr_result(
-        'Acquisition, Retention, Repeat rate', 20, _upto_now(actuals), budget, cumulative=False,
+        'Incrementar los intent users en partners Tier 1 y 2 con capabilities de growth. ≥8% vs Baseline (H1 27)', 20, _upto_now(actuals), budget, cumulative=False,
         unit=f'intent users con growth capabilities (meta: baseline abr-sep 26 {baseline:,.0f} +{INTENT_GROWTH}%)' if baseline
              else 'intent users con growth capabilities',
         source=(f'Query de la tribu (<a href="{H2_SHEET_URL}" target="_blank">sheet OKRs_Tribu B2B2C</a>, pestaña '
@@ -864,9 +864,20 @@ def compute_h2_intent() -> dict:
         periods=H2_PERIODS, quarters=H2_QUARTERS)
 
 
+# Tribe Objective de cada KR de H2 (mismo orden que kr_list de build_h2), según la definición de la tribu (2026-12-04).
+H2_OBJECTIVES = [
+    'Reducir la fricción en la navegación entre interés y compra en el journey de rewards, generando canjes y acumulación incrementales.',
+    'Integrándonos a los principales players de las industrias.',
+    'Desarrollar capabilities de growth para acelerar adquisición, activación y optimización.',
+    'Convertir la solución en una extensión natural del partner, generando lock-in a través de la adaptabilidad.',
+]
+
+
 def build_h2() -> dict:
     print("\n--- Computando KRs H2 ---")
     kr_list = [compute_h2_rewards(), compute_h2_partnerships(), compute_h2_intent(), compute_h2_partner_retention()]
+    for kr, obj in zip(kr_list, H2_OBJECTIVES):   # columna "Tribe Objective" del dashboard
+        kr['objective'] = obj
     totals = compute_total(kr_list, H2_PERIODS, H2_QUARTERS)
     return {
         "label":          "OKRs Tribu Producto · B2B2C",
