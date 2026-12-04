@@ -407,6 +407,10 @@
   .glob-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
   .glob-name { font-weight: 700; font-size: 13px; color: #1f2937; line-height: 1.25; }
   .glob-unit { font-size: 10px; color: #9ca3af; margin-top: 2px; text-transform: uppercase; letter-spacing: .3px; }
+  .glob-info-btn { width: 15px; height: 15px; padding: 0; margin-left: 4px; border-radius: 50%; border: 1px solid #a78bfa; background: #f5f3ff; color: #6d28d9; font: italic 700 10px/13px Georgia, serif; cursor: pointer; vertical-align: middle; }
+  .glob-info-btn:hover { background: #6d28d9; color: #fff; }
+  .glob-info-pop { margin-top: 6px; padding: 8px 10px; background: #f9f8ff; border: 1px solid #ddd6fe; border-radius: 8px; font-size: 11px; color: #374151; line-height: 1.35; font-weight: 400; }
+  .glob-info-pop ul { margin: 4px 0 0; padding-left: 16px; }
   .glob-unit.glob-extra { text-transform: none; letter-spacing: 0; color: #6b7280; }
   .glob-placeholder-note { margin-top: 6px; padding: 6px 10px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; color: #92400e; font-size: 11px; }
   .glob-peso { background: #f0ecfe; color: #550FED; font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
@@ -4380,6 +4384,46 @@ function globKrExtra_(kr) {
   return kr.placeholder ? '<div class="glob-unit glob-extra">' + globKrExtraTxt_(kr) + '</div>' : '';
 }
 
+// Ícono "i" de cada card: explica cómo se calcula el actual de cada mes (mes cerrado vs mes en curso: última semana, últimos 30 días, MTD, RR...)
+var GLOB_INFO = {
+  grow_api_global_clients: ['Fuente: partners API (clientes con al menos 1 reserva de Hoteles no cancelada con PoS Global, agrupados por la cartera B2B).',
+    'Mes cerrado: valor congelado del mes (se congela el primer día hábil del mes siguiente).',
+    'Mes en curso: ÚLTIMOS 30 DÍAS cerrados (hoy-30 a ayer), no el mes calendario: a principios de mes es casi todo el mes anterior.',
+    'Si un mes no se congeló a tiempo queda sin dato hasta congelarlo a mano.'],
+  new_direct_properties: ['Fuente: Metabase 180230 (altas de cadenas NO Latam, nuevas + viejas vigentes), por semana.',
+    'Mes cerrado: ÚLTIMA SEMANA COMPLETA del mes.',
+    'Mes en curso: última semana que termina dentro del mes (RR). Mientras no cierre la primera semana del mes no hay dato; entra con el process_date siguiente.'],
+  price_competitiveness_ex_latam: ['Fuente: Metabase 180311, % de adversidad de Hoteles Directos Farm destino GL ponderado por POS.',
+    'Mes cerrado: cierre del mes. Mes en curso: Run Rate (RR).',
+    'KR inverso: menos es mejor.'],
+  sales_density_top100: ['Fuente: raw.b2b_kpi_sales_density (mensual): duplas vendidas top 50 clientes × top 100 hoteles sobre 5.000 posibles.',
+    'Mes cerrado: valor de cierre de la tabla.',
+    'Mes en curso: MTD proyectado al mes (duplas MTD × días del mes / días con dato hasta ayer).',
+    'Sin dato hasta que la tabla tenga la fila mensual del mes en curso.'],
+  oc_costos_atribuibles: ['Fuente: OKR_H2_FY27.json, OC API Others Countries (solo OC, sin costos atribuibles), igual que el contable.',
+    'Mes con cierre contable: cierre (Actual). Mes sin cierre: Run Rate (Proyección).',
+    'Target: Budget contable.']
+};
+function globInfo_(kr) {
+  var lines = GLOB_INFO[kr.id] ? GLOB_INFO[kr.id].slice() : (kr.medicion ? [kr.medicion] : []);
+  if (!lines.length) return '';
+  var m = (globalesData && globalesData.meta) || {}, ms = m.meses || [], lb = m.meses_label || ms;
+  var d = new Date(), cur = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2), con = [], sin = [];
+  ms.forEach(function(ym, i) {
+    if (ym > cur) return;
+    ((kr.actuals && typeof kr.actuals[ym] === 'number') ? con : sin).push(lb[i]);
+  });
+  if (con.length || sin.length) lines.push('Hoy: con dato ' + (con.join(', ') || '—') + ' · sin dato ' + (sin.join(', ') || '—') + '.');
+  return '<div class="glob-info-pop" style="display:none"><b>Cómo se calcula</b><ul>' +
+    lines.map(function(t) { return '<li>' + t + '</li>'; }).join('') + '</ul></div>';
+}
+function globInfoBtn_(kr) {
+  return globInfo_(kr)
+    ? ' <button type="button" class="glob-info-btn" title="Cómo se calcula" aria-label="Cómo se calcula" ' +
+      'onclick="event.stopPropagation();var p=this.closest(\'.glob-head\').querySelector(\'.glob-info-pop\');p.style.display=p.style.display===\'block\'?\'none\':\'block\'">i</button>'
+    : '';
+}
+
 function fmtGlobalTarget(v, unit) {
   if (v === null || v === undefined || v === '') return '—';
   if (unit === '$M') return '$' + Number(v).toFixed(1) + 'M';
@@ -4577,10 +4621,10 @@ function renderGlobales() {
       : '<span class="glob-peso">' + Math.round((kr.weight || 0) * 100) + '%</span>';
 
     var head = '<div class="glob-head"><div>' +
-      '<div class="glob-name">' + kr.name + '</div>' +
+      '<div class="glob-name">' + kr.name + globInfoBtn_(kr) + '</div>' +
       '<div class="glob-unit">' + (kr.unit || '') +
       (typeof kr.baseline === 'number' ? ' · Baseline ' + (kr.baseline_label || '') + ': ' + fmtGlobalTarget(kr.baseline, kr.unit) : '') +
-      (kr.medicion ? ' · ' + kr.medicion : '') + '</div>' + globKrExtra_(kr) + '</div>' + peso + '</div>';
+      (kr.medicion ? ' · ' + kr.medicion : '') + '</div>' + globKrExtra_(kr) + globInfo_(kr) + '</div>' + peso + '</div>';
 
     // Valores de target definidos (para recorrido inicial→final).
     var tv = meses.map(function(ym){ var t = kr.targets ? kr.targets[ym] : null; return (typeof t === 'number') ? t : null; });
