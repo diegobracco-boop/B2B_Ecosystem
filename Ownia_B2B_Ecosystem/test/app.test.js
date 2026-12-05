@@ -378,6 +378,21 @@ test('Manual: mismo título que en GAS y embebible (ALLOWALL)', async () => {
   assert.ok(config.GAS_ROOT, 'GAS_ROOT resuelto');
 });
 
+test('Real Time del Daily (en desarrollo): solo el equipo B2B ve el botón y los datos', async () => {
+  const fuera = await request(realServer, 'GET', `${BASE}/daily`, { headers: { 'x-test-email': 'chief@despegar.com' } });
+  assert.equal(fuera.status, 200);
+  assert.doesNotMatch(fuera.text, /data-equipo="1"/);
+  const eq = await request(realServer, 'GET', `${BASE}/daily`, { headers: { 'x-test-email': EQUIPO_B2B[0].toUpperCase() } });
+  assert.match(eq.text, /daily-layout\.js[^>]*data-equipo="1"/);
+  const srv = await listen(createApp({ BASE_PATH: BASE, TRUSTED_IDENTITY_HEADER: 'x-test-email', fileStore: null, realtime: { get: async () => ({ ok: 1 }) } }));
+  try {
+    assert.equal((await request(srv, 'GET', `${BASE}/realtime/data`, { headers: { 'x-test-email': 'chief@despegar.com' } })).status, 403);
+    const d = await request(srv, 'GET', `${BASE}/realtime/data`, { headers: { 'x-test-email': EQUIPO_B2B[0] } });
+    assert.equal(d.status, 200);
+    assert.deepEqual(JSON.parse(d.text), { ok: 1 });
+  } finally { srv.close(); }
+});
+
 test('Resumen semanal: botón en la portada para quien abre el Daily y página con sus mismos permisos', async () => {
   const portada = await request(realServer, 'GET', `${BASE}/`, { headers: { 'x-test-email': 'chief@despegar.com' } });
   assert.match(portada.text, new RegExp(`id="resumen-btn" href="${BASE}/resumen-semanal"`));

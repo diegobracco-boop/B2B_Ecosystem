@@ -954,6 +954,10 @@
  */
 (function () {
   'use strict';
+  // Solo para el equipo que la desarrolla (2026-12-05, Diego): el servidor marca el <script> con data-equipo="1" (EQUIPO_B2B de
+  // server/modules.js) y /realtime/data responde 403 al resto. Sin la marca no se arma ni el botón ni la vista.
+  var RT_OK = !!(document.currentScript && document.currentScript.getAttribute('data-equipo') === '1');
+  if (!RT_OK) return;
   var PAISES = [['BR', 'Brasil'], ['MX', 'México'], ['AR', 'Argentina'], ['CO', 'Colombia'], ['CL', 'Chile'], ['PE', 'Perú'], ['OT', 'Otros']];
   var PRODS = [['flights', 'Flights'], ['hotels', 'Hotels'], ['combinedproducts', 'Packs'], ['activities', 'Activities'], ['transfers', 'Transfers'], ['insurance', 'Insurance'], ['cart', 'Cart'], ['other', 'Otros']];
   var SEGS = [['b2b2c', 'B2B2C'], ['min', 'B2B MIN · Agencias'], ['api', 'B2B API'], ['b2c', 'B2C'], ['otro', 'Sin clasificar']];
@@ -1239,6 +1243,8 @@
       };
     }
     try {
+      // realtime: solo si su botón existe (equipo B2B, ver la solapa Real Time); si no, queda en el Daily
+      if (tab === 'realtime' && !document.getElementById('vnav-realtime')) tab = null;
       if (/^(benchmark|weekly|flow|tracker|industry|realtime)$/.test(tab || '')) window.switchMainView(tab);
       if (tab === 'weekly') {
         var ws = { all: 'B2B+B2B2C', b2b: 'B2B', b2b2c: 'B2B2C' }[lob];

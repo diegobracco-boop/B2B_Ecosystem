@@ -522,6 +522,8 @@ function createApp(opts = {}) {
       if (!identity.email) return unauthorized(res);
       const dmod = findModule('daily');
       if (!dmod || !mayOpen(dmod, identity)) return forbidden(res);
+      // En desarrollo (2026-12-05, Diego): solo el equipo que lo desarrolla (EQUIPO_B2B). El botón tampoco aparece para el resto.
+      if (!isTeam(identity)) return sendJson(res, 403, { error: 'Real Time está en desarrollo: solo lo ve el equipo B2B', name: 'Forbidden' });
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
       if (!realtime) return sendJson(res, 404, { error: 'No encontrado' });
       try {
@@ -858,11 +860,14 @@ function createApp(opts = {}) {
       const project = getProject(mod);
       const reqCtx = { user: identity, userAgent: req.headers['user-agent'] || '', moduleUrl: `${publicOrigin(req)}${cfg.BASE_PATH}/${mod.slug}` };
       const output = project.doGet(gasEvent(url, parts.slice(1).join('/')), reqCtx);
+      // data-equipo="1" en las capas de Ownia: la persona es del equipo B2B (hoy lo usa la solapa Real Time del Daily, en desarrollo,
+      // para mostrar su botón; el permiso de verdad lo controla /realtime/data).
+      const equipoAttr = isTeam(identity) ? ' data-equipo="1"' : '';
       const clientScriptTag = `<script src="${cfg.BASE_PATH}/_gas/client.js?v=${clientVersion}" data-api="${cfg.BASE_PATH}/api/${mod.slug}"></script>\n` +
         `<script src="${cfg.BASE_PATH}/_gas/nav.js?v=${navVersion}" data-home="${escapeHtml(homeUrl)}" data-links="${navLinksAttr}"` +
         (mod.startView ? ` data-start-view="${escapeHtml(mod.startView)}"` : '') + '></script>' + '\n' + mapsAsset.tag(cfg.BASE_PATH) +
         layoutFiles(mod).map((file) =>
-          `\n<script src="${cfg.BASE_PATH}/_gas/layout/${file}?v=${layouts.get(file).version}" data-home="${escapeHtml(homeUrl)}" data-links="${navLinksAttr}"></script>`
+          `\n<script src="${cfg.BASE_PATH}/_gas/layout/${file}?v=${layouts.get(file).version}" data-home="${escapeHtml(homeUrl)}" data-links="${navLinksAttr}"${equipoAttr}></script>`
         ).join('');
       const out = renderOutput(output, { clientScriptTag });
       if (req.method === 'HEAD') return send(res, out.status, out.headers, '');
