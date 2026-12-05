@@ -158,9 +158,11 @@ function tile(m, basePath, canOpen, find) {
 function row(m, basePath, canOpen, find) {
   const p = parts(m, basePath, canOpen, find);
   const id = `card-${m.slug}`;
+  // Hover (2026-12-04, Tiago): efecto de React Bits PillNav, un círculo que llena la fila desde abajo y el título que rueda hacia arriba.
   return `<section id="${id}" class="row${m.quickInList ? ' showq' : ''}" aria-labelledby="${id}-t">
+          <span class="fill" aria-hidden="true"></span>
           <div class="ico">${icon(m, 22)}</div>
-          <div class="txt"><h3 id="${id}-t">${p.title}</h3><p>${p.desc}</p>${p.quick}${p.alt}</div>
+          <div class="txt"><h3 id="${id}-t"><span class="roll"><span class="roll-a">${p.title}</span><span class="roll-b" aria-hidden="true">${p.title}</span></span></h3><p>${p.desc}</p>${p.quick}${p.alt}</div>
           <a class="cta" href="${p.href}"${p.target} aria-label="Abrir ${p.title}">${CHEVRON}</a>
         </section>`;
 }
@@ -462,6 +464,18 @@ function shell(inner, { title = 'The B2B Ecosystem · Despegar', left = '<span c
   .more-g .row { padding: 10px 2px; gap: 12px; border-top: 0; }
   .more-g .row h3 { font-size: 15px; }
   .more-g .row p { font-size: 13px; }
+  /* Hover estilo PillNav (solo en "Más tableros"): círculo gris que sube desde abajo y título que rueda. */
+  .more-g .row { overflow: hidden; border-radius: 12px; padding-left: 10px; padding-right: 10px; margin: 0 -8px; }
+  .more-g .row .ico, .more-g .row .txt { position: relative; }
+  .more-g .row .fill { position: absolute; left: 50%; bottom: 0; width: 150%; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
+                       background: color-mix(in srgb, var(--text) 7%, transparent); transform: translate(-50%, 100%) scale(.3);
+                       transition: transform .45s var(--ease); }
+  .more-g .row:hover .fill { transform: translate(-50%, 30%) scale(1.2); }
+  .more-g .roll { position: relative; display: inline-block; overflow: hidden; vertical-align: top; }
+  .more-g .roll-a, .more-g .roll-b { display: block; transition: transform .45s var(--ease); }
+  .more-g .roll-b { position: absolute; left: 0; top: 100%; }
+  .more-g .row:hover .roll-a, .more-g .row:hover .roll-b { transform: translateY(-100%); }
+  @media (prefers-reduced-motion: reduce) { .more-g .row .fill, .more-g .roll-a, .more-g .roll-b { transition: none; } }
   @media (max-width: 1100px) {
     .more-g .grow { display: block; }
     .more-g .grow + .grow, .more-g .grp + .grp { margin-top: var(--gap); }
