@@ -3427,8 +3427,11 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
   // Vista mensual: fila YoY debajo de cada mes (_flYoyPlugin_). En $ es % vs LY con los actuals a
   // TC Actuals LY (vY, igual que el "vs LY" del header); en %GB es la diferencia en pp. El mes en
   // curso compara MTD contra el mismo tramo de LY (lyDM se corta en viewDate).
+  // Semanal y Last 7 Days (2026-12-05, Diego): misma fila YoY, contra la misma semana LY (ly = fecha + 364 días,
+  // ver ly364_; Semanal solo trae semanas completas y Last 7 Days suma LY solo de los días con actual).
   var isMonthly = gran === 'monthly';
-  var yoyVals = !isMonthly ? null : daily.map(function(d){
+  var isAggYoy  = isMonthly || gran === 'weekly' || gran === 'rolling7';
+  var yoyVals = !isAggYoy ? null : daily.map(function(d){
     if (d.v == null || !d.ly) return null;
     if (isPct) return Math.round((d.v - d.ly) * 10) / 10;
     var vy = d.vY != null ? d.vY : d.v;
@@ -3448,7 +3451,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
 
   // Fast path: update data in-place — no canvas teardown, no re-layout
   var existing = chartsMap[key];
-  if (existing && existing._isLight === tv.isLight && existing._isPct === isPct && existing._hasB2C === hasB2C && existing._isMonthly === isMonthly && existing._hasLyw === hasLyw) {
+  if (existing && existing._isLight === tv.isLight && existing._isPct === isPct && existing._hasB2C === hasB2C && existing._isAggYoy === isAggYoy && existing._hasLyw === hasLyw) {
     var ds = existing.data.datasets;
     existing._flYoy = yoyVals;
     existing.data.labels  = labels;
@@ -3494,7 +3497,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
     data: { labels: labels, datasets: _datasets },
     options: {
       responsive: true,
-      layout: { padding: { bottom: isMonthly ? 14 : (hasLyw ? 24 : 0) } },
+      layout: { padding: { bottom: isAggYoy ? 14 : (hasLyw ? 24 : 0) } },
       plugins: {
         legend: { display: false },
         tooltip: { enabled: false }
@@ -3505,7 +3508,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
   chart._isLight      = tv.isLight;
   chart._isPct        = isPct;
   chart._hasB2C       = hasB2C;
-  chart._isMonthly    = isMonthly;
+  chart._isAggYoy     = isAggYoy;
   chart._hasLyw       = hasLyw;
   chart._flYoy        = yoyVals;
   chart._flYoyStagger = hasLyw;   // diario: días impares una línea más abajo
