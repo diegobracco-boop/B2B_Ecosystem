@@ -160,3 +160,215 @@
     if (typeof W._updateStickyOffsets_ === 'function') W._updateStickyOffsets_();
   });
 })();
+
+/* Más del panel (2026-12-07, Diego):
+ *  1) Millas (Todos / Con millas / Sin millas) y Viaje (Todos / Nacional / Internacional) como desplegables, como País o Partner. Los
+ *     chips del dashboard quedan ocultos y el desplegable los usa (elegir una opción = click en su chip: mismo setMillas_ / setViaje_).
+ *  2) Sin las cards de Gross Bookings / Net Revenues / FVM / Orders arriba de la tabla (.xkpi-*).
+ *  3) "Abrir por" también País y Producto: una columna por país o producto con el total del período elegido (Período ▾; sin elegir =
+ *     el FY), con los mismos filtros. El P&L de cada uno lo arma getMGBreakdown (server/gas-extras/pnl-managerial-breakdown.js, cacheado)
+ *     y la tabla es la misma del dashboard (_buildMGPanel_, con las columnas en vez de los períodos). Si los países / productos no suman
+ *     el total (RG del COI Brasil, filas sin producto) va una columna "Otros / ajustes" con la diferencia, así el Total es el de siempre.
+ *     Solo en la pestaña P&L y por mes / quarter / half (Semana y Día no abren así: al elegir País o Producto pasa a Quarter).
+ *  4) Leyenda de hasta cuándo hay reales: en el mes en curso, "real hasta el dd/mm + Run Rate desde el dd/mm" (mes_en_curso de getData,
+ *     lo escribe "Actualizar managerial"); en Semana / Día, el último día con datos (weekly / daily .hasta).
+ */
+(function () {
+  'use strict';
+  var W = window;
+  var css = document.createElement('style');
+  css.textContent =
+    '.xkpi-head,.xkpi-row{display:none!important}' +
+    '.pm-sel{appearance:none;-webkit-appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'8\' height=\'5\'%3E%3Cpath d=\'M0 0l4 5 4-5z\' fill=\'%236b7280\'/%3E%3C/svg%3E") no-repeat right 12px center;' +
+    'border:1px solid var(--border2,#e3def3);border-radius:999px;padding:6px 28px 6px 14px;font-size:11.5px;font-weight:600;font-family:inherit;color:var(--text,#1d1b29);cursor:pointer}' +
+    '.pm-sel:hover{border-color:#7C3AED}' +
+    '.pm-cdiv{width:1px;align-self:stretch;margin:5px 3px;background:rgba(27,21,51,.14)}' +
+    '.pm-ent-on #fb-period .prd-btn.prd-active:not(.pm-ent){background:none;box-shadow:none;color:var(--muted,#6b7280);font-weight:600}' +
+    '.pm-note{margin:12px 0 10px;font-size:11.5px;color:var(--muted,#6b7280)}' +
+    '#actuals-legend .al-cur{color:var(--muted,#6b7280)}';
+  (document.head || document.documentElement).appendChild(css);
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt) e.textContent = txt; return e; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function ddmm(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : String(iso || ''); }
+  function isWeek() { return typeof W._isWeek_ === 'function' && W._isWeek_(); }
+  function tabActive(id) { var t = $(id); return !!(t && t.classList.contains('active')); }
+
+  // ── 1) Chips → desplegable ──
+  function chipsAsSelect(wrapId, fnName) {
+    var wrap = $(wrapId);
+    if (!wrap) return;
+    var sel = el('select', 'pm-sel');
+    sel.setAttribute('aria-label', wrapId === 'millas-chips' ? 'Millas' : 'Viaje');
+    wrap.parentNode.insertBefore(sel, wrap);
+    wrap.style.display = 'none';
+    function sync() {
+      var chips = wrap.querySelectorAll('button');
+      sel.innerHTML = '';
+      Array.prototype.forEach.call(chips, function (b, i) {
+        var o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = b.textContent;
+        if (b.classList.contains('pais-chip-active')) o.selected = true;
+        sel.appendChild(o);
+      });
+    }
+    sel.addEventListener('change', function () { var b = wrap.querySelectorAll('button')[+sel.value]; if (b) b.click(); });
+    var orig = W[fnName];
+    if (typeof orig === 'function') W[fnName] = function () { var r = orig.apply(this, arguments); sync(); return r; };
+    sync();
+  }
+
+  // ── 3) Abrir por País / Producto ──
+  var ENT = null, cache = {}, busy = {};
+  try { var ls = localStorage.getItem('pm-ent'); if (ls === 'pais' || ls === 'prod') ENT = ls; } catch (e) { /* sin storage */ }
+  var ENT_LBL = { pais: 'País', prod: 'Producto' };
+  function msVals(id, onlyChecked) {
+    var w = $(id);
+    if (!w) return [];
+    return [].map.call(w.querySelectorAll('.ms-option:not(.ms-all) input' + (onlyChecked ? ':checked' : '')), function (c) { return c.value; });
+  }
+  function entItems() {
+    var id = ENT === 'pais' ? 'ms-pais' : 'ms-produto';
+    var sel = msVals(id, true);
+    return sel.length ? sel : msVals(id, false);
+  }
+  function setEnt(k) {
+    ENT = k;
+    try { localStorage.setItem('pm-ent', k || ''); } catch (e) { /* sin storage */ }
+    if (k && isWeek() && typeof W.setMGPeriod === 'function') { W.setMGPeriod('quarter'); ENT = k; }   // Semana / Día no abren por país / producto
+    syncEntUI();
+    if (typeof W._mgRefreshViews_ === 'function') W._mgRefreshViews_();
+  }
+  function syncEntUI() {
+    var on = !!ENT && !isWeek();
+    document.body.classList.toggle('pm-ent-on', on);
+    ['pais', 'prod'].forEach(function (k) { var b = $('pm-ent-' + k); if (b) b.classList.toggle('prd-active', on && ENT === k); });
+    var det = tabActive('tab-detalle');   // Detalle ya abre por país: ahí no aplica
+    ['pm-ent-div', 'pm-ent-pais', 'pm-ent-prod'].forEach(function (id) { var b = $(id); if (b) b.style.display = det ? 'none' : ''; });
+  }
+  function request(f, items, key) {
+    if (busy[key]) return;
+    busy[key] = true;
+    W.google.script.run
+      .withSuccessHandler(function (r) { cache[key] = r || { items: [] }; delete busy[key]; if (ENT) W.renderManagerialBGTable(); })
+      .withFailureHandler(function (e) { cache[key] = { error: (e && e.message) || String(e) }; delete busy[key]; if (ENT) W.renderManagerialBGTable(); })
+      .getMGBreakdown(f, ENT, items);
+  }
+  function hasData(a) { return Object.keys(a || {}).some(function (k) { return Math.abs(a[k] || 0) > 0.5; }); }
+  function minus(a, b) { var o = {}; Object.keys(a || {}).forEach(function (k) { o[k] = (a[k] || 0) - ((b || {})[k] || 0); }); return o; }
+  function addTo(acc, a) { Object.keys(a || {}).forEach(function (k) { acc[k] = (acc[k] || 0) + (a[k] || 0); }); return acc; }
+
+  function renderEnt() {
+    var c = $('mg-tables-container');
+    if (!c || !W._data) return;
+    var f = W.getFilters(), items = entItems(), lbl = ENT_LBL[ENT];
+    var key = ENT + '|' + JSON.stringify(f) + '|' + items.join(',');
+    function card(html) { c.innerHTML = '<div class="pnl-card" style="padding:18px;color:var(--muted)">' + html + '</div>'; }
+    if (!items.length) return card('Todavía no hay opciones de ' + lbl.toLowerCase() + ' para esta selección.');
+    var r = cache[key];
+    if (!r) { card('Calculando el P&amp;L por ' + lbl.toLowerCase() + '…'); return request(f, items, key); }
+    if (r.error) {
+      delete cache[key];
+      return card('No se pudo calcular por ' + lbl.toLowerCase() + ': ' + esc(r.error) + ' · <a href="#" onclick="window.renderManagerialBGTable();return false">Reintentar</a>');
+    }
+    var TOTAL = W.MG_TOTAL_LABEL;
+    var periods = W.mgGetPeriods_().filter(function (p) { return p !== TOTAL; }), months = [];
+    periods.forEach(function (p) { W.mgPeriodMonths_(p).forEach(function (m) { if (months.indexOf(m) < 0) months.push(m); }); });
+    var g = W._managerialGoal, gf = g === 'ly' ? 'ly' : g === 'forecast' ? 'forecast' : 'budget';
+    var goalLabel = g === 'ly' ? 'LAST YEAR' : g === 'forecast' ? 'FORECAST' : 'BUDGET';
+    var goalNA = (r.items || []).some(function (it) { return it.goal_na; }) && g !== 'ly';
+    var agg = {}, goal = {}, cols = [], sumB = {}, sumG = {};
+    (r.items || []).forEach(function (it) {
+      var b = W.mgAggPeriod_(it.agg, months), gg = W.mgAggPeriod_(it[gf], months);
+      if (!hasData(b) && !hasData(gg)) return;
+      cols.push(it.label); agg[it.label] = b; goal[it.label] = gg;
+      addTo(sumB, b); addTo(sumG, gg);
+    });
+    // Lo que no está en ninguna columna (RG del COI Brasil, filas sin producto, opciones fuera de la lista): "Otros / ajustes"
+    var restB = minus(W.mgAggPeriod_(W._data.agg, months), sumB), restG = minus(W.mgAggPeriod_(W._data[gf], months), sumG);
+    // Solo si la diferencia es real (no redondeos): más de USD 1.000 en GB, NR o FVM
+    function big(a) { return ['gross_bookings', 'net_revenue', 'npv'].some(function (k) { return Math.abs((a || {})[k] || 0) > 1000; }); }
+    if (big(restB) || (!goalNA && big(restG))) { cols.push('Otros / ajustes'); agg['Otros / ajustes'] = restB; goal['Otros / ajustes'] = restG; }
+    c.innerHTML = '';
+    var per = periods.length === 1 ? periods[0] : periods.length ? periods[0] + ' a ' + periods[periods.length - 1] : '';
+    var note = el('div', 'pm-note');
+    note.innerHTML = 'Abierto por <b>' + lbl.toLowerCase() + '</b>: cada columna es el total de ' + esc(per || 'el año') +
+      ' (Período ▾ para elegir). Mismos filtros que el resto del P&amp;L.' + (goalNA ? ' <b>Budget / Forecast no abren con esta selección:</b> usá Last Year.' : '');
+    c.appendChild(note);
+    var lob = W._activeLob === 'b2b2c' ? 'B2B2C' : 'B2B' + (W._activeCanal === 'may' ? ' · API (MAY)' : W._activeCanal === 'min' ? ' · HTML (MIN)' : '');
+    var colsT = cols.concat([TOTAL]), isLast = function (p) { return p === TOTAL; };
+    var origGL = W.mgGoalPeriodLabel_;
+    W.mgGoalPeriodLabel_ = function (p) { return p; };   // con Goal Last Year no hay "período del año anterior": la columna es el país / producto
+    try { W._buildMGPanel_(c, agg, goalNA ? null : goal, lob + ' · por ' + lbl.toLowerCase(), colsT, colsT.length, isLast, goalLabel); }
+    finally { W.mgGoalPeriodLabel_ = origGL; }
+  }
+
+  // ── 4) Leyenda: hasta cuándo hay reales ──
+  function legend() {
+    var elL = $('actuals-legend');
+    if (!elL || W._vsAccOn) return;
+    var old = elL.querySelector('.al-cur');
+    if (old) old.remove();
+    if (isWeek()) {
+      var dW = W._dataW, meta = dW && (dW.weekly || dW.daily);
+      if (!meta || !meta.hasta) { elL.style.display = 'none'; return; }
+      elL.innerHTML = '<span class="al-item"><span class="al-dot" style="background:#7C3AED"></span>Reales hasta el <strong>' + esc(ddmm(meta.hasta)) + '</strong>' +
+        (dW.weekly ? ' · solo semanas completas, de lunes a domingo' : '') + '</span>';
+      elL.style.display = 'flex';
+      return;
+    }
+    var m = W._data && W._data.mes_en_curso;
+    if (!m || !m.ym || elL.style.display === 'none') return;
+    var mes = typeof W._ymToShort === 'function' ? W._ymToShort(m.ym) : m.ym;
+    var txt = m.real_hasta
+      ? mes + ': real hasta el <strong>' + esc(ddmm(m.real_hasta)) + '</strong> + Run Rate desde el ' + esc(ddmm(m.rr_desde))
+      : mes + ': Run Rate todo el mes (todavía sin reales del mes)';
+    var s = el('span', 'al-item al-cur');
+    s.innerHTML = '<span class="al-dot" style="background:#7C3AED;opacity:.65"></span>' + txt;
+    elL.appendChild(s);
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    chipsAsSelect('millas-chips', '_renderMillasChips_');
+    chipsAsSelect('viaje-chips', '_renderViajeChips_');
+
+    // Botones País / Producto al lado de Half · Quarter · Mes · Semana · Día
+    var pT = $('mg-period-h') && $('mg-period-h').parentNode;
+    if (pT && typeof W._buildMGPanel_ === 'function' && typeof W.renderManagerialBGTable === 'function' && W.google && W.google.script) {
+      var d = el('span', 'pm-cdiv');
+      d.id = 'pm-ent-div';
+      pT.appendChild(d);
+      [['pais', 'País', 'Una columna por país, con el total del período elegido'], ['prod', 'Producto', 'Una columna por producto, con el total del período elegido']].forEach(function (o) {
+        var b = el('button', 'prd-btn pm-ent', o[1]);
+        b.type = 'button';
+        b.id = 'pm-ent-' + o[0];
+        b.title = o[2];
+        b.addEventListener('click', function () { setEnt(o[0]); });
+        pT.appendChild(b);
+      });
+      var origRT = W.renderManagerialBGTable;
+      W.renderManagerialBGTable = function () {
+        if (!ENT || isWeek() || !W._data) return origRT.apply(this, arguments);
+        try { return renderEnt(); } catch (e) { console.warn('[pnl-managerial-panel] abrir por ' + ENT + ':', e); return origRT.apply(this, arguments); }
+      };
+      // Elegir Half / Quarter / Mes / Semana / Día sale de País / Producto
+      ['mg-period-h', 'mg-period-q', 'mg-period-m', 'mg-period-w', 'mg-period-d'].forEach(function (id) {
+        var b = $(id);
+        if (b) b.addEventListener('click', function () { if (ENT) { ENT = null; try { localStorage.setItem('pm-ent', ''); } catch (e) { /* sin storage */ } syncEntUI(); } }, true);
+      });
+      ['setMGPeriod', 'switchTab', 'updateProductoFilterVis_'].forEach(function (fn) {
+        var o = W[fn];
+        if (typeof o === 'function') W[fn] = function () { var r = o.apply(this, arguments); syncEntUI(); return r; };
+      });
+      syncEntUI();
+    }
+
+    // Leyenda: después de la del dashboard y cuando llegan las semanas / días
+    ['updateActualsLegend', 'renderManagerialBGTable', 'render'].forEach(function (fn) {
+      var o = W[fn];
+      if (typeof o === 'function') W[fn] = function () { var r = o.apply(this, arguments); try { legend(); } catch (e) { /* leyenda opcional */ } return r; };
+    });
+  });
+})();

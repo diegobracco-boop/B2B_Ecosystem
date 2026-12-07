@@ -216,9 +216,10 @@ const mgrDrive = MODULES.find((m) => m.slug === 'pnl-managerial-drive');
 test('el P&L Managerial de todos lee la parte contable del consolidador; el respaldo con Drive usa el mismo código y es solo del equipo', () => {
   assert.equal(mgrConso.dir, mgrDrive.dir);
   assert.equal(mgrConso.fuente, 'consolidador');
-  assert.deepEqual(mgrConso.gasExtras, ['pnl-managerial-consolidador.js', 'fx-consolidador.js']);
+  // pnl-managerial-breakdown.js (2026-12-07): "Abrir por País / Producto" del panel, en los dos (no toca la fuente)
+  assert.deepEqual(mgrConso.gasExtras, ['pnl-managerial-consolidador.js', 'fx-consolidador.js', 'pnl-managerial-breakdown.js']);
   assert.equal(mgrDrive.fuente, undefined);
-  assert.equal(mgrDrive.gasExtras, undefined);
+  assert.deepEqual(mgrDrive.gasExtras, ['pnl-managerial-breakdown.js'], 'el respaldo no carga el consolidador');
   assert.equal(mgrConso.allowedUsers, undefined, 'abierto a todo el dominio, como antes');
   assert.ok(Array.isArray(mgrDrive.allowedUsers) && mgrDrive.allowedUsers.length > 0, 'el respaldo es solo del equipo');
 });
