@@ -86,9 +86,12 @@ test('sinónimos: WLs / white labels = B2B2C, portugués, gestional, cierre de m
 
 test('filtros: el P&L Dashboard recibe país / período / comparación en ?q=; el resto lo avisa', () => {
   assert.equal(top('cierre contable b2b brasil sep vs forecast'), 'hub {"q":"b2b brasil sep vs forecast"}');
-  const m = go('managerial b2b brasil')[0];
+  // Desde 2026-12-07 el Managerial también recibe país / producto (?q=, caja "Filtrar…"); el período sigue avisándose.
+  const m = go('managerial b2b brasil sep')[0];
   assert.equal(m.slug, 'pnl-managerial');
-  assert.match(m.notes.join(' '), /País \(Brasil\)/);
+  assert.equal(JSON.stringify(m.params), JSON.stringify({ view: 'b2b', q: 'b2b brasil sep' }));
+  assert.doesNotMatch(m.notes.join(' '), /País/);
+  assert.match(m.notes.join(' '), /Período/);
   // El Daily B2B2C sí filtra país y partner desde el link.
   assert.equal(top('daily b2b2c brasil'), 'daily {"lob":"b2b2c","pais":"Brasil"}');
   assert.equal(top('nubank'), 'daily {"lob":"b2b2c","partner":"Nubank"}');
@@ -97,6 +100,22 @@ test('filtros: el P&L Dashboard recibe país / período / comparación en ?q=; e
   const d = go('daily b2b vs run rate')[0];
   assert.equal(d.slug, 'daily');
   assert.match(d.notes.join(' '), /vs Run Rate/);
+});
+
+test('país, canal y producto en Daily, Managerial y Accounting (2026-12-07): canal = vista API / HTML, el resto por ?q=', () => {
+  // "api" junto a otro tablero es el canal (no el API One Pager); "api" solo sigue siendo el One Pager
+  assert.equal(top('daily api'), 'daily {"lob":"api"}');
+  assert.equal(top('daily html'), 'daily {"lob":"html"}');
+  assert.equal(top('daily api brasil hoteles'), 'daily {"lob":"api","q":"brasil hoteles api"}');
+  assert.equal(top('daily brasil chile'), 'daily {"q":"brasil chile"}');
+  assert.equal(top('daily b2b brasil'), 'daily {"lob":"b2b","q":"b2b brasil"}');
+  assert.equal(go('daily api brasil hoteles')[0].notes.length, 0);
+  assert.equal(top('managerial html sin brasil'), 'pnl-managerial {"q":"html sin brasil","view":"html"}');
+  assert.equal(top('managerial api'), 'pnl-managerial {"view":"api"}');
+  assert.equal(top('accounting api mexico'), 'pnl-accounting {"q":"mexico api","sec":"api"}');
+  assert.equal(top('accounting b2b2c hoteles'), 'pnl-accounting {"q":"b2b2c hoteles","view":"contable-b2b2c"}');
+  assert.equal(top('cierre contable api', false), 'pnl-accounting {"sec":"api"}');
+  assert.equal(top('api'), 'api-one-pager');
 });
 
 test('Banco de Chile: su P&L de profit sharing primero y el Daily del partner después', () => {

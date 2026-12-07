@@ -37,6 +37,12 @@ const EQUIPO_B2B = [
 // hub-krs-rr.js (2026-11-27; contable desde 2026-11-30): botón "Ver detalle" del OKR Status → ventana slide "KRs HTML" (backend Dashboard_B2B_WLs/Codigo_krs_rr.js).
 const HUB_LAYOUT = ['filter-aliases.js', 'portal-ask.js', 'hub-layout.js', 'hub-h2h1.js', 'oc-bridge.js', 'hub-slides.js', 'hub-cierre.js', 'hub-builder.js', 'hub-mkt-story.js', 'hub-krs-rr.js'];
 
+// Caja "Filtrar…" (2026-12-07, Diego): el diccionario de filtros, el intérprete de la portada y la caja compartida (public/filter-box.js).
+// Cada tablero agrega su adaptador después (daily-filterbox.js, pnl-managerial-filterbox.js; el Accounting lo tiene en su capa).
+const FILTER_BOX = ['filter-aliases.js', 'portal-ask.js', 'filter-box.js'];
+const MGR_LAYOUT = FILTER_BOX.concat(['pnl-managerial-filterbox.js', 'pnl-managerial-panel.js']);   // panel de controles como el Accounting (2026-12-07)
+const ACC_LAYOUT = FILTER_BOX.concat(['pnl-accounting-layout.js']);
+
 // Layout del módulo `krs` (tarjeta propia de KRs): las imágenes de la portada y la vista (public/hub-krs.js, solo actúa en /krs).
 const KRS_LAYOUT = ['hub-krs-img.js', 'hub-krs.js'];
 
@@ -167,7 +173,7 @@ const MODULES = [
     // daily-adhoc.js: solapa "Tabla adhoc" (foto de un día de B2B2C / B2B MAY / B2B MIN vs Budget, Run Rate y LY), 2026-11-27; va antes de daily-filtros.js (su pill queda al lado de Benchmark).
     // daily-filtros.js (va última: envuelve renderBenchmark_ después de daily-ceo-weekly.js): botón "+ Filtros" con Organic y COI Brasil, 2026-11-05.
     // daily-numfmt.js (después de daily-filtros.js: agrega su fila a "+ Filtros"): unidad y decimales de los montos, 2026-11-24.
-    layout: ['daily-layout.js', 'daily-ceo-weekly.js', 'daily-flow-nrq.js', 'daily-embed.js', 'daily-flow-tier.js', 'daily-flow-slides.js', 'daily-flowdeck.js', 'daily-tracker-gslides.js', 'daily-tracker-weekly.js', 'daily-tracker-krgb.js', 'daily-flow-b2b.js', 'daily-flow-yoy.js', 'daily-flow-yoy-seg.js', 'daily-flow-minto.js', 'daily-excel.js', 'daily-adhoc.js', 'daily-filtros.js', 'daily-numfmt.js'],
+    layout: ['daily-layout.js', 'daily-ceo-weekly.js', 'daily-flow-nrq.js', 'daily-embed.js', 'daily-flow-tier.js', 'daily-flow-slides.js', 'daily-flowdeck.js', 'daily-tracker-gslides.js', 'daily-tracker-weekly.js', 'daily-tracker-krgb.js', 'daily-flow-b2b.js', 'daily-flow-yoy.js', 'daily-flow-yoy-seg.js', 'daily-flow-minto.js', 'daily-excel.js', 'daily-adhoc.js', 'daily-filtros.js', 'daily-numfmt.js'].concat(FILTER_BOX, ['daily-filterbox.js']),
     // daily-resumen-semanal.js: getResumenSemanal, datos de la página "Resumen semanal" (server/resumen-semanal-page.js), 2026-11-02.
     gasExtras: ['daily-industry.js', 'daily-b2c-budget.js', 'daily-weekly-fvm.js', 'daily-resumen-semanal.js'],
     // Funciones que solo leen un JSON del espejo y devuelven lo mismo para todos: se cachea la respuesta ya comprimida (server/api-cache.js).
@@ -193,7 +199,7 @@ const MODULES = [
     quickViews: [['contable-combined', 'B2B + B2B2C'], ['contable-b2b', 'B2B'], ['contable-b2b2c', 'B2B2C']],
     // Solo Ownia (2026-10-26): escenario "Forecast - Bridge to budget" (botón "vs Forecast BTB").
     // El código GAS del módulo no cambia.
-    layout: 'pnl-accounting-layout.js',
+    layout: ACC_LAYOUT,
     // pnl-accounting-byprod.js: getEPMBreakdown, columnas por país / producto de la tabla Baseline vs Goal (2026-10-30). Va después de fbtb.
     // Desde 2026-11-17 lee del consolidador (compartido.<CONSOLIDADOR_DATASET>) en vez de los JSON de Drive: ver server/pnl-fuente.js.
     // Sin datos de conso responde 503 con el motivo (no cae a Drive en silencio); el respaldo con Drive es `pnl-accounting-drive`.
@@ -217,7 +223,7 @@ const MODULES = [
     allowedUsers: EQUIPO_B2B,
     startView: 'contable-combined',
     quickViews: [['contable-combined', 'B2B + B2B2C'], ['contable-b2b', 'B2B'], ['contable-b2b2c', 'B2B2C']],
-    layout: 'pnl-accounting-layout.js',
+    layout: ACC_LAYOUT,
     gasExtras: ['pnl-accounting-fbtb.js', 'pnl-accounting-byprod.js'],
     cacheFns: ['getEPMBaselineGoalData', 'getEPMBreakdown', 'getEPMB2BCountryDetail'],
     gasUrl: '',
@@ -232,6 +238,7 @@ const MODULES = [
     ownia: true,
     // Sin vista consolidada B2B + B2B2C (el módulo no la tiene): el tercer acceso es Managerial vs Accounting.
     quickViews: [['b2b', 'B2B'], ['b2b2c', 'B2B2C'], ['vsacc', 'Managerial vs Accounting']],
+    layout: MGR_LAYOUT,
     // Desde 2026-11-17 la parte contable ("Managerial vs Accounting") lee del consolidador en vez de actuals.json de Drive (los reales
     // gestionales siguen saliendo del Datalake): ver server/pnl-fuente.js y gas-extras/pnl-managerial-consolidador.js. Sin datos de conso
     // responde 503 con el motivo (no cae a Drive); el respaldo con Drive es `pnl-managerial-drive`.
@@ -251,6 +258,7 @@ const MODULES = [
     ownia: true,
     allowedUsers: EQUIPO_B2B,
     quickViews: [['b2b', 'B2B'], ['b2b2c', 'B2B2C'], ['vsacc', 'Managerial vs Accounting']],
+    layout: MGR_LAYOUT,
     cacheFns: ['getWeeklyData', 'getDailyData'],
     gasUrl: '',
   },

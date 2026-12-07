@@ -7164,8 +7164,9 @@ var _cierreSnap = null;    // snapshot del estado real del dashboard (se restaur
 var CIERRE_BTN_LOB = 'all';
 var CIERRE_ACTIVE_SCOPES = [
   { key:'all',   label:'B2B + B2B2C' },
-  { key:'b2b',   label:'B2B' },
+  // 2026-12-07 (Diego): B2B2C antes que B2B, así B2B queda pegado a API y HTML (equipos separados por director / VP).
   { key:'b2b2c', label:'B2B2C' },
+  { key:'b2b',   label:'B2B' },
   // 2026-11-11: API y HTML al final, con las mismas slides que B2B / B2B2C. Son B2B filtrado por canal
   // (API = MAY, HTML = MIN, igual que la barra de negocio de Ownia). Sin slide de OKRs: los OKR del Hub
   // no abren por canal y saldría repetida la de B2B.

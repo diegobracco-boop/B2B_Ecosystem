@@ -185,6 +185,12 @@
     var out = [], seen = {};
     // Sin tema pero con frecuencia: "semanal" / "mensual" → Presentaciones; "trimestral" → OKR.
     var T = r.topics;
+    // "api" junto a otro tablero ("daily api", "managerial api brasil") es el canal, no el API One Pager (2026-12-07). Va también en
+    // filterText para que el P&L Dashboard lo lea en su ?q= (su barra lo toma igual).
+    if (T.indexOf('api') >= 0 && T.length > 1) {
+      r = Object.assign({}, r, { canal: r.canal || 'may', filterText: ((r.filterText || '') + ' api').trim() });
+      T = T.filter(function (t) { return t !== 'api'; });
+    }
     if (!T.length && r.freq && !r.partner) T = [r.freq === 'trimestral' ? 'okr' : 'presentacion'];
     var has = function (t) { return T.indexOf(t) >= 0; };
     var own = function (slug) { return !!(dest[slug] && dest[slug].own); };
@@ -219,13 +225,22 @@
     var lob = r.lob;
     var lobSub = lob ? LOB_TXT[lob] : '';
     var hubCan = { pais: true, periodo: true, goal: true, producto: true, canal: true };
+    // Daily, P&L Managerial y P&L Accounting (2026-12-07, Diego): país, canal y producto llegan aplicados, como en el P&L Dashboard.
+    // El canal elige la vista (API / HTML); país y producto van en ?q= y los aplica la caja "Filtrar…" de cada tablero (public/filter-box.js).
+    var CH_VIEW = { may: 'api', min: 'html' }, CH_TXT = { may: 'B2B API', min: 'B2B HTML' };
+    var needQ = !!(r.producto || r.grupo || r.sinPaises.length || r.paises.length);
+    var boxCan = { pais: true, producto: true, canal: true };
 
     // P&L contable (cierre). Con el P&L Dashboard abierto para esta persona: ahí, con el LoB y los filtros;
     // si no, P&L Accounting (abierto a todo @despegar.com) en la vista del LoB.
+    function accounting() {
+      var p = r.canal ? { sec: CH_VIEW[r.canal] } : { view: { all: 'contable-combined', b2b: 'contable-b2b', b2b2c: 'contable-b2b2c' }[lob || 'all'] };
+      if (needQ) p.q = r.filterText;
+      add('pnl-accounting', p, r.canal ? CH_TXT[r.canal] : LOB_TXT[lob || 'all'], boxCan);
+    }
     function contable(sub) {
-      var accView = { all: 'contable-combined', b2b: 'contable-b2b', b2b2c: 'contable-b2b2c' }[lob || 'all'];
-      if (own('hub')) add('hub', clean({ q: r.filterText }), sub || ('P&L contable · ' + LOB_TXT[lob || 'all']), hubCan);
-      add('pnl-accounting', { view: accView }, LOB_TXT[lob || 'all']);
+      if (own('hub')) add('hub', clean({ q: r.filterText }), sub || ('P&L contable · ' + (r.canal ? CH_TXT[r.canal] : LOB_TXT[lob || 'all'])), hubCan);
+      accounting();
     }
     function daily(tab, sub) {
       var p = { tab: tab === 'daily' ? '' : tab };
@@ -236,15 +251,22 @@
         else if (lob === 'all' && tab === 'daily') notes.push('El Daily no tiene vista B2B + B2B2C: abre en B2B2C.');
         else if (lob === 'all') p.lob = 'all';
         if (r.partner && tab === 'daily') { p.lob = 'b2b2c'; p.partner = r.partner; can.partner = true; }
-        if (tab === 'daily' && p.lob !== 'b2b' && r.paises.length === 1) { p.pais = r.paises[0]; can.pais = true; }
+        if (tab === 'daily') {
+          if (r.canal && !r.partner) { p.lob = CH_VIEW[r.canal]; can.canal = true; }   // pills API / HTML del Daily
+          // Un solo país en B2B2C va como ?pais= (como siempre); el resto (varios países, "sin", producto, país en B2B) por ?q=
+          if (p.lob !== 'b2b' && !CH_VIEW[r.canal] && r.paises.length === 1 && !r.producto && !r.sinPaises.length && !r.grupo) { p.pais = r.paises[0]; can.pais = true; }
+          else if (needQ) { p.q = r.filterText; can.pais = can.producto = true; }
+        }
       }
       add('daily', clean(p), sub || [{ daily: 'Daily', weekly: 'Benchmark vs B2C · Weekly', benchmark: 'Benchmark vs B2C', tracker: 'Daily B2B Tracker', industry: 'Industry events', flow: 'Flow semanal' }[tab],
-        p.lob ? LOB_TXT[p.lob] : '', p.partner || ''].filter(Boolean).join(' · '), can, notes);
+        p.lob === 'api' || p.lob === 'html' ? CH_TXT[r.canal] : p.lob ? LOB_TXT[p.lob] : '', p.partner || ''].filter(Boolean).join(' · '), can, notes);
     }
     function managerial() {
-      var v = has('vs_contable') ? 'vsacc' : lob === 'b2b' || lob === 'b2b2c' ? lob : '';
-      add('pnl-managerial', clean({ view: v }), v === 'vsacc' ? 'Managerial vs Accounting' : lobSub,
-        {}, lob === 'all' && v !== 'vsacc' ? ['El P&L Managerial no tiene vista B2B + B2B2C: elegí B2B o B2B2C.'] : []);
+      var v = has('vs_contable') ? 'vsacc' : r.canal ? CH_VIEW[r.canal] : lob === 'b2b' || lob === 'b2b2c' ? lob : '';
+      var p = { view: v };
+      if (needQ && v !== 'vsacc') p.q = r.filterText;
+      add('pnl-managerial', clean(p), v === 'vsacc' ? 'Managerial vs Accounting' : r.canal ? CH_TXT[r.canal] : lobSub,
+        v === 'vsacc' ? {} : boxCan, lob === 'all' && v !== 'vsacc' && !r.canal ? ['El P&L Managerial no tiene vista B2B + B2B2C: elegí B2B o B2B2C.'] : []);
     }
     function flow(view) {
       add('flow', clean({ view: view }), { semanal: 'Semanal', mensual: 'Mensual', cierre: 'Cierre de mes', builder: 'Mis slides' }[view] || '');
@@ -277,7 +299,7 @@
         case 'gantt': add('manual', { view: 'gantt' }, 'Gantt'); break;
         case 'manual': add('manual', {}, ''); break;
         case 'managerial': managerial(); break;
-        case 'accounting': add('pnl-accounting', { view: { all: 'contable-combined', b2b: 'contable-b2b', b2b2c: 'contable-b2b2c' }[lob || 'all'] }, LOB_TXT[lob || 'all']); break;
+        case 'accounting': accounting(); break;
         case 'contable':
           contable();
           if (has('presentacion') || r.freq === 'mensual') flow('cierre');

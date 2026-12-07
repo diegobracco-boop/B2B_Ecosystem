@@ -2,6 +2,12 @@
  * Hub (`layout` en server/modules.js); se abre desde la pestaña "Slides mensuales" (botón #nav-slides
  * de Dashboard_B2B_WLs/dashboard.html, en PRIMARY de hub-layout.js).
  *
+ * ORDEN VIGENTE (2026-12-07, Diego: equipos separados por director / VP en API y HTML), por secciones con carátula:
+ *   General (Portada · H2 vs H1 · H2 vs H1 100% Budget · Resultados · Proyección vs Budget / Forecast) · White Labels (B2B2C mensual,
+ *   NR por trimestre ×4, B2B2C, NR y OC contable, NR y FVM Managerial, FVM vs OC) · B2B, API + HTML (Results, levers, P&L H2 por quarter,
+ *   OC Bridge Q3 / Q4) · B2B API (Evolution, mensual vs Budget, por región, NR y OC contable, NR y FVM Managerial RI, P&L H2) ·
+ *   B2B HTML (lo mismo sin la de segmentos). Ver slidesHtml / b2bSections. La numeración de abajo es la del orden anterior.
+ *
  * El mismo deck todos los meses, con el formato de "Business Performance B2B/B2B2C vs Budget":
  * detalle del mes que cerró y las comparaciones. Se elige el mes cerrado arriba; las slides de
  * resultados muestran el acumulado del FY (YTD; con septiembre cerrado = H1) y el mes.
@@ -49,7 +55,7 @@
   var MES_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var SEG = {
     total: { lob: 'all', name: 'TOTAL' }, b2b2c: { lob: 'b2b2c', name: 'B2B2C' }, b2b: { lob: 'b2b', name: 'B2B' },
-    min: { lob: 'b2b', canal: 'min', name: 'B2B-MIN' }, may: { lob: 'b2b', canal: 'may', name: 'B2B-MAY' },
+    min: { lob: 'b2b', canal: 'min', name: 'B2B HTML' }, may: { lob: 'b2b', canal: 'may', name: 'B2B API' },   // nombres API / HTML desde 2026-12-07 (antes MAY / MIN)
   };
   var REG = [['glob', 'Globales', 'other countries'], ['bra', 'Brasil', 'brasil'], ['mex', 'Mexico', 'mexico'],
     ['hisp', 'Hispa', 'argentina|chile|colombia|peru|ecuador']];
@@ -395,11 +401,6 @@
   // Sección "EVOLUTIVO MENSUAL · Managerial Information" (2026-11-30, Diego): carátula + NR y FVM mensual del P&L GESTIONAL
   // (getData de P&L Managerial, loadMgr) de White Labels, API y HTML, con el mismo gráfico que tenían NR y OC contable. B2B por
   // fecha de reconocimiento (RI), LY incluido (ly_ri del gestional, 2026-11-30); White Labels tiene una sola fecha. Real = meses cerrados del gestional (actual_months).
-  function sMgrCover() {
-    var p = state.month.split('-');
-    return '<div class="hs-cover"><div class="hs-cv1">EVOLUTIVO MENSUAL</div><div class="hs-cv2">Managerial Information</div>' +
-      '<div class="hs-cv3">' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · White Labels · API · HTML</div><div class="hs-cvlogo">despegar</div></div>';
-  }
   function sMgrMonthly(c) {
     var m = state.mg && state.mg[c], P = fyPeriods();
     var desc = fyTag().replace("FY'", 'FY ') + ' | ' + OM_NAME[c] + ' · NR y FVM mensual vs Budget y LY · Managerial' + (c === 'b2b2c' ? '' : ' por RI');
@@ -438,9 +439,9 @@
     var ci = closedIdx(), om = agg(state.data.min.s.oc, range(0, ci)), oy = agg(state.data.may.s.oc, range(0, ci));
     return head(ytdLabel() + ' | B2B Results', 'y el mes de ' + monthLabel(state.month)) +
       '<div class="hs-split"><div class="hs-res hs-res1">' + grid([col('b2b')]) + '</div><div class="hs-side">' +
-      '<div class="hs-sideh">B2B-MIN <b class="' + cls(om.vsAbs) + '">' + money(om.vsAbs) + '</b> Operating Contribution vs Budget</div>' +
+      '<div class="hs-sideh">B2B HTML <b class="' + cls(om.vsAbs) + '">' + money(om.vsAbs) + '</b> Operating Contribution vs Budget</div>' +
       noteBox('min_levers', 'Business levers', drivers(regions('min')).slice(0, 2).join('\n')) +
-      '<div class="hs-sideh">B2B-MAY <b class="' + cls(oy.vsAbs) + '">' + money(oy.vsAbs) + '</b> Operating Contribution vs Budget</div>' +
+      '<div class="hs-sideh">B2B API <b class="' + cls(oy.vsAbs) + '">' + money(oy.vsAbs) + '</b> Operating Contribution vs Budget</div>' +
       noteBox('may_levers', 'Business levers', drivers(regions('may')).slice(0, 2).join('\n')) + '</div></div>' + foot();
   }
   function sRegions(c) {
@@ -562,7 +563,7 @@
     var S = maySegs(), tot = { nr: state.data.may.s.nr, oc: state.data.may.s.oc };
     var leg = '<div class="hs-mleg">' + MAY_SEGS.map(function (g) { return '<span><i style="background:' + g.c + '"></i>' + g.lbl + '</span>'; }).join('') +
       '<span><i style="background:#d9dbe0"></i>Budget</span><span class="hs-mlegn">tono claro = proyección (Run Rate)</span></div>';
-    return head('B2B-MAY Monthly Performance vs Budget', 'NR y OC contable · real cerrado hasta ' + monthLabel(state.month) + ' + Run Rate · USD $M') +
+    return head('B2B API Monthly Performance vs Budget', 'NR y OC contable · real cerrado hasta ' + monthLabel(state.month) + ' + Run Rate · USD $M') +
       '<div class="hs-may"><div class="hs-mayl">' + leg + segChart('Net Revenues, en $M', S, tot, 'nr', state.data.may.s.gb) + segChart('Operating Contribution, en $M', S, tot, 'oc', state.data.may.s.gb) + '</div>' +
       '<div class="hs-mayr">' + segTable('NR vs Budget', S, tot, 'nr') + segTable('OC vs Budget', S, tot, 'oc') +
       '<div class="hs-otn" style="font-size:10.5px">Flights &amp; Dest. Serv.: todos los países · Hoteles Argentina: Argentina sin Flights / Dest. Serv. (en la práctica, solo hoteles) · Rest: resto del canal API</div></div></div>' + foot();
@@ -586,7 +587,7 @@
   }
   // Formato de cards (como "Resultados"): columnas B2B-MIN · B2B-MAY · B2B2C · Total, filas GB / NR / OC. Cada card:
   // el semestre proyectado grande y su Δ vs el objetivo; abajo el mes siguiente y cada Q con su Δ.
-  var OUT_COLS = [['min', 'B2B-MIN'], ['may', 'B2B-MAY'], ['b2b2c', 'B2B2C'], ['total', 'TOTAL']];
+  var OUT_COLS = [['min', 'B2B HTML'], ['may', 'B2B API'], ['b2b2c', 'B2B2C'], ['total', 'TOTAL']];
   function ocell(arr, per, gk, gShort) {
     var main = per.filter(function (x) { return x.half; }).slice(-1)[0] || per[per.length - 1];
     function dlt(o) {
@@ -866,55 +867,67 @@
   }
   function sB2BCover() {
     var p = state.month.split('-');
-    return '<div class="hs-cover"><div class="hs-cv1">B2B Business Performance</div><div class="hs-cv2">H2 por quarter · API y HTML · OC Bridge</div>' +
+    return '<div class="hs-cover"><div class="hs-cv1">B2B Business Performance</div><div class="hs-cv2">B2B · API · HTML</div>' +
       '<div class="hs-cv3">' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Budget</div><div class="hs-cvlogo">despegar</div></div>';
   }
-  function b2bSection(br) {
+  // Carátula de sección (2026-12-07): el deck va por secciones White Labels · B2B (API + HTML) · B2B API · B2B HTML
+  function sSecCover(t1, t2) {
+    var p = state.month.split('-');
+    return '<div class="hs-cover"><div class="hs-cv1">' + t1 + '</div><div class="hs-cv2">' + t2 + '</div>' +
+      '<div class="hs-cv3">' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Budget</div><div class="hs-cvlogo">despegar</div></div>';
+  }
+  // Secciones B2B (2026-12-07, Diego: los equipos se separaron por director / VP en API y HTML). B2B (API + HTML) queda como el
+  // total (híbrido hasta que termine el traspaso, y para contar cómo se compensan los dos canales); después API y HTML, cada uno
+  // con sus slides contables y gestionales (Managerial, RI).
+  function b2bSections(br) {
     return [
-      ['B2B · Portada', sB2BCover(), false, null, true],
+      ['B2B · Carátula', sSecCover('B2B', 'API + HTML'), false, null, true],
+      ['B2B Results', sResults(ytdLabel() + ' | B2B Results', [col('b2b'), col('min'), col('may')])],
+      ['B2B levers', sB2BLevers()],
       ['B2B · P&L H2 por quarter', sB2BPnl('b2b')],
-      ['B2B API · P&L H2 por quarter', sB2BPnl('may')],
-      ['B2B HTML · P&L H2 por quarter', sB2BPnl('min')],
       ['B2B · OC Bridge Q3', sB2BBridge(br, 2)],
       ['B2B · OC Bridge Q4', sB2BBridge(br, 3)],
+      ['B2B API · Carátula', sSecCover('B2B API', 'MAY'), false, null, true],
+      ['B2B API Evolution', sEvolution('may', 'Principales desafíos H2', 'may_challenges')],
+      ['B2B API mensual vs Budget', sMayMonthly()],
+      ['B2B API por región', sRegions('may')],
+      ['B2B API NR y OC mensual vs Budget y LY', sOcMonthly('may')],
+      ['B2B API NR y FVM mensual (Managerial, RI)', sMgrMonthly('may')],
+      ['B2B API · P&L H2 por quarter', sB2BPnl('may')],
+      ['B2B HTML · Carátula', sSecCover('B2B HTML', 'MIN'), false, null, true],
+      ['B2B HTML Evolution', sEvolution('min', 'Principales oportunidades H2', 'min_opportunities')],
+      ['B2B HTML por región', sRegions('min')],
+      ['B2B HTML NR y OC mensual vs Budget y LY', sOcMonthly('min')],
+      ['B2B HTML NR y FVM mensual (Managerial, RI)', sMgrMonthly('min')],
+      ['B2B HTML · P&L H2 por quarter', sB2BPnl('min')],
     ];
   }
 
   // extra: slides de "Mis slides" marcadas para el Flow mensual (hub-builder.js, OwniaBuilder.flowSlides), van al final
   function slidesHtml(h2h1, h2h1b, extra, fo, br) {
-    if (state.section === 'b2b') return framesHtml(b2bSection(br));
+    // "Sección: B2B": la portada B2B reemplaza a la carátula de la sección B2B (no van dos seguidas)
+    if (state.section === 'b2b') return framesHtml([['B2B · Portada', sB2BCover(), false, null, true]].concat(b2bSections(br).slice(1)));
+    // Por secciones (2026-12-07, Diego): General · White Labels · B2B (API + HTML) · B2B API · B2B HTML. Mismas slides que antes,
+    // reordenadas; las gestionales (Managerial) van en la sección de su negocio (sale la carátula "Evolutivo mensual").
     var list = [
       ['Portada', sCover()],
       ['H2 vs H1', h2h1 || '<div class="hs-err">No se pudo armar H2 vs H1.</div>', true],
       ['H2 vs H1 · 100% Budget', h2h1b || '<div class="hs-err">No se pudo armar H2 vs H1 Budget.</div>', true],
-      ['B2B-MAY Evolution', sEvolution('may', 'Principales desafíos H2', 'may_challenges')],
+      ['Resultados', sResults(ytdLabel() + ' | B2B Results', [col('min'), col('may'), col('b2b2c'), col('total')])],
+      ['Proyección vs Budget', sOutlook('budget'), false, 'budget'],
+      ['Proyección vs Forecast', sOutlook('btb'), false, 'btb'],
+      ['White Labels · Carátula', sSecCover('White Labels', 'B2B2C'), false, null, true],
       ['B2B2C mensual vs Budget', sB2B2CMonthly(), true],
       // NR por trimestre según origen de la cuenta (2026-11-27): Total, Hispa, Brasil y México / US
       ['B2B2C NR por trimestre · Total', sNrQuarter(''), true],
       ['B2B2C NR por trimestre · Hispa', sNrQuarter('SAH'), true],
       ['B2B2C NR por trimestre · Brasil', sNrQuarter('BR'), true],
       ['B2B2C NR por trimestre · México / US', sNrQuarter('NAM'), true],
-      ['B2B-MAY mensual vs Budget', sMayMonthly()],
-      ['B2B-MIN Evolution', sEvolution('min', 'Principales oportunidades H2', 'min_opportunities')],
-      ['Resultados', sResults(ytdLabel() + ' | B2B Results', [col('min'), col('may'), col('b2b2c'), col('total')])],
       ['B2B2C', sB2B2C()],
-      ['B2B', sResults(ytdLabel() + ' | B2B Results', [col('b2b'), col('min'), col('may')])],
-      ['B2B levers', sB2BLevers()],
-      ['B2B-MIN por región', sRegions('min')],
-      ['B2B-MAY por región', sRegions('may')],
-      ['Proyección vs Budget', sOutlook('budget'), false, 'budget'],
-      ['Proyección vs Forecast', sOutlook('btb'), false, 'btb'],
-      // NR y OC mensual contable (vuelven el 2026-12-01: el Flow lleva las dos versiones)
       ['White Labels NR y OC mensual vs Budget y LY', sOcMonthly('b2b2c')],
-      ['API NR y OC mensual vs Budget y LY', sOcMonthly('may')],
-      ['HTML NR y OC mensual vs Budget y LY', sOcMonthly('min')],
-      // Sección EVOLUTIVO MENSUAL · Managerial Information (2026-11-30): carátula + NR y FVM gestional (B2B por RI)
-      ['EVOLUTIVO MENSUAL · Managerial Information', sMgrCover(), false, null, true],
       ['White Labels NR y FVM mensual (Managerial)', sMgrMonthly('b2b2c')],
-      ['API NR y FVM mensual (Managerial, RI)', sMgrMonthly('may')],
-      ['HTML NR y FVM mensual (Managerial, RI)', sMgrMonthly('min')],
       ['B2B2C FVM vs OC', sFvmOc(fo)],
-    ].concat(b2bSection(br));   // sección B2B (2026-11-25): después del deck fijo, antes de las de Mis slides
+    ].concat(b2bSections(br));
     (extra || []).forEach(function (x) { list.push([x.title, x.html]); });
     return framesHtml(list);
   }
@@ -962,10 +975,11 @@
     var h2b = window.OwniaH2H1 && window.OwniaH2H1.slideBudgetHtml ? window.OwniaH2H1.slideBudgetHtml().catch(function () { return null; }) : Promise.resolve(null);
     var fb = window.OwniaBuilder && window.OwniaBuilder.flowSlides
       ? window.OwniaBuilder.flowSlides().catch(function (e) { console.warn('[hub-slides] Mis slides en el Flow:', e); return []; }) : Promise.resolve([]);
-    // Sección B2B: solo lo que usan sus slides (P&L del Hub, notas y el bridge del P&L Accounting)
+    // Sección B2B: solo lo que usan sus slides (P&L del Hub, notas, el bridge del P&L Accounting y, desde 2026-12-07, el
+    // gestional de API / HTML)
     var b2bOnly = state.section === 'b2b', none = Promise.resolve(null);
     Promise.all([loadAll(), loadNotes(), b2bOnly ? none : h2, b2bOnly ? none : h2b, b2bOnly ? Promise.resolve([]) : fb, b2bOnly ? none : loadFvmOc(), loadB2BBridge(),
-      b2bOnly ? none : loadMgr()]).then(function (r) {
+      loadMgr()]).then(function (r) {
       state.data = r[0];
       state.mg = r[7];
       deck.innerHTML = slidesHtml(r[2], r[3], r[4], r[5], r[6]);

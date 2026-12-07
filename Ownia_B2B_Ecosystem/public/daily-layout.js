@@ -1210,7 +1210,7 @@
 
 /* Link desde el buscador de la portada (public/portal-ask.js, 2026-10-30): abre el Daily en una solapa y un LoB.
  *   ?tab=benchmark|weekly|flow|tracker|industry|realtime   solapa (sin tab: Daily)
- *   ?lob=b2b|b2b2c (en Weekly también all)        LoB
+ *   ?lob=b2b|b2b2c (en Weekly también all)        LoB; api|html = B2B con el canal filtrado
  *   ?pais=<país>&partner=<partner>                 filtros de B2B2C; se eligen cuando llegan los datos (si no existen, quedan en Todos)
  * No usa ?view=: en Apps Script ?view=tracker abre el Tracker suelto (doGet de Codigo.js).
  */
@@ -1249,8 +1249,8 @@
       if (tab === 'weekly') {
         var ws = { all: 'B2B+B2B2C', b2b: 'B2B', b2b2c: 'B2B2C' }[lob];
         if (ws && typeof window._wsSwitchLob === 'function') window._wsSwitchLob(ws);
-      } else if ((lob === 'b2b' || lob === 'b2b2c') && typeof window.switchLob === 'function') {
-        window.switchLob(lob === 'b2b2c' ? 'b2bc' : 'b2b');
+      } else if (/^(b2b|b2b2c|api|html)$/.test(lob || '') && typeof window.switchLob === 'function') {
+        window.switchLob(lob === 'b2b2c' ? 'b2bc' : lob);   // api / html: B2B con el canal filtrado (pills del Daily)
       }
     } catch (e) { /* la capa de Ownia nunca rompe el Daily */ }
   });

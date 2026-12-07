@@ -39,10 +39,10 @@ texto o dictado → fixVoice → parse(texto, partners) → r (intención neutra
 
 | Tablero | Parámetros |
 |---|---|
-| Daily | `?tab=benchmark\|weekly\|flow\|tracker\|industry`, `?lob=b2b\|b2b2c`, `?pais=`, `?partner=` |
+| Daily | `?tab=benchmark\|weekly\|flow\|tracker\|industry`, `?lob=b2b\|b2b2c\|api\|html`, `?pais=`, `?partner=`, `?q=` (país / producto, caja "Filtrar…") |
 | P&L Dashboard (Hub) | `?q=<filtros>` (se aplica como la barra "Filtrar…") y `?sec=detailcountry\|h2h1\|okr` |
-| P&L Accounting | `?view=contable-combined\|contable-b2b\|contable-b2b2c` |
-| P&L Managerial | `?view=b2b\|b2b2c\|vsacc` |
+| P&L Accounting | `?view=contable-combined\|contable-b2b\|contable-b2b2c`, `?sec=api\|html`, `?q=` (país / producto) |
+| P&L Managerial | `?view=b2b\|b2b2c\|api\|html\|vsacc`, `?q=` (país / producto) |
 | Presentaciones | `?view=semanal\|mensual\|cierre\|builder` |
 | OKR | `?view=q\|m` |
 | Manual | `?view=gantt` |

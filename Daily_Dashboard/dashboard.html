@@ -842,7 +842,11 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
   </div>
   <div id="daily-lob-toggle" class="lob-toggle" style="margin-left:6px">
     <button class="lob-btn active" id="btn-lob-b2bc" onclick="switchLob('b2bc')">B2B2C</button>
-    <button class="lob-btn" id="btn-lob-b2b" onclick="switchLob('b2b')">B2B</button>
+    <button class="lob-btn" id="btn-lob-b2b" onclick="switchLob('b2b')" title="B2B total (API + HTML)">B2B</button>
+    <!-- API / HTML (2026-12-07, Diego: los equipos se separaron por director / VP): atajo a B2B con el Canal ya filtrado
+         y los KRs en ese canal. B2B sigue siendo el total (híbrido hasta que termine el traspaso). Ver switchLob. -->
+    <button class="lob-btn" id="btn-lob-api"  onclick="switchLob('api')"  title="B2B filtrado al canal API (MAY)">API</button>
+    <button class="lob-btn" id="btn-lob-html" onclick="switchLob('html')" title="B2B filtrado al canal HTML (Agencias afiliadas, MIN)">HTML</button>
   </div>
   <!-- ORGANIC: YES = actuals × TC Actuals / TC del target de cada vista (ver _orgTargetFor_; vs Forecast: todo a TC Budget) -->
   <div class="org-wrap" id="org-wrap">
@@ -954,7 +958,7 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
   <span id="dir-note-b" style="display:none;flex-basis:100%;font-size:11px;color:#b45309">Filtro de director activo: aplica a actuals B2B (API/HTML) y a B2B2C (actuals y budget). El budget, RR y Forecast de B2B no se abren por director y se ocultan; KRs H2, Weekly y B2C no se filtran.</span>
   <div class="fchip">
     <svg class="fchip-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
-    <select id="b2b-sel-channel" onchange="reloadAllB2B()">
+    <select id="b2b-sel-channel" onchange="b2bChannelChanged_()">
       <option value="all">API + Agencias</option>
       <option value="API">API</option>
       <option value="Agencias afiliadas">Agencias afiliadas</option>
@@ -3779,7 +3783,18 @@ function toggleTheme() {
 
 // ── LOB switch ───────────────────────────────────────────────────
 var _lob = 'b2bc';
+// Pills API / HTML (2026-12-07): son B2B con el Canal fijado (b2b-sel-channel) y el detalle de KRs en ese canal; la pill B2B
+// vuelve al total. _lob queda en 'b2b' en los tres casos: el resto del Daily no cambia.
+var _LOB_CH_ = { api: 'API', html: 'Agencias afiliadas' };
 function switchLob(lob) {
+  if (lob === 'b2b' || _LOB_CH_[lob]) {
+    var ch = _LOB_CH_[lob];
+    if (!_ms_['b2b-sel-channel']) msify_('b2b-sel-channel', 'canales');   // ?lob=api|html llega antes que window.onload
+    msSet_('b2b-sel-channel', ch ? [ch] : [], true);   // silencioso: loadB2B() de abajo recalcula
+    _krdCh = ch ? lob : 'total';
+    document.querySelectorAll('[data-krdch]').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-krdch') === _krdCh); });
+    lob = 'b2b';
+  }
   _lob = lob;
   // B2B2C ya no tiene filtro de director: si quedó uno elegido en B2B, se limpia para no filtrar a ciegas.
   if (lob === 'b2bc' && _dirSel !== 'all') dirSet_('all');
@@ -3789,11 +3804,27 @@ function switchLob(lob) {
   document.getElementById('b2b-fbar').style.display       = (lob==='b2b')  ? 'flex' : 'none';
   var b2bcFbar = document.querySelector('.fbar:not(#b2b-fbar)');
   if (b2bcFbar) b2bcFbar.style.display = (lob==='b2bc') ? 'flex' : 'none';
-  document.getElementById('btn-lob-b2bc').classList.toggle('active', lob==='b2bc');
-  document.getElementById('btn-lob-b2b').classList.toggle('active', lob==='b2b');
+  syncLobPills_();
   updateAiAgent(lob);
   if (lob==='b2b') loadB2B();  // loadB2B() renderiza si ya está precargado, o hace fetch si no
   _syncOrganicUI_();
+}
+// Pill activa según la sección y el Canal de B2B: un solo canal elegido = su pill (API / HTML); si no, B2B.
+function syncLobPills_() {
+  var chs = msGet_('b2b-sel-channel'), one = (chs && chs.length === 1) ? chs[0] : null;
+  var b2b = _lob === 'b2b';
+  document.getElementById('btn-lob-b2bc').classList.toggle('active', _lob === 'b2bc');
+  document.getElementById('btn-lob-b2b').classList.toggle('active', b2b && !one);
+  document.getElementById('btn-lob-api').classList.toggle('active', b2b && one === _LOB_CH_.api);
+  document.getElementById('btn-lob-html').classList.toggle('active', b2b && one === _LOB_CH_.html);
+}
+// Cambio a mano del filtro Canal de B2B: la pill y el detalle de KRs siguen al canal elegido.
+function b2bChannelChanged_() {
+  var chs = msGet_('b2b-sel-channel'), one = (chs && chs.length === 1) ? chs[0] : null;
+  _krdCh = one === _LOB_CH_.api ? 'api' : one === _LOB_CH_.html ? 'html' : 'total';
+  document.querySelectorAll('[data-krdch]').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-krdch') === _krdCh); });
+  syncLobPills_();
+  reloadAllB2B();
 }
 
 // ── B2B State ────────────────────────────────────────────────────

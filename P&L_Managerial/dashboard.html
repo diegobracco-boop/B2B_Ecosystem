@@ -857,7 +857,11 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
     <div class="logo-sub">Finance Dashboard · <?!= 'FY' + String(FY_END_YEAR).slice(-2) ?></div>
   </div>
   <div class="lob-seg" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:6px;align-items:center">
-    <button class="lob-btn" id="lob-b2b" onclick="switchLob('b2b')">B2B · Managerial View</button>
+    <button class="lob-btn" id="lob-b2b" onclick="switchLob('b2b')" title="B2B total (API + HTML)">B2B · Managerial View</button>
+    <!-- API / HTML (2026-12-07, Diego: los equipos se separaron por director / VP): B2B con el canal ya filtrado (lob_tipo
+         B2B-MAY o B2B-MIN). B2B sigue siendo el total, híbrido hasta que termine el traspaso. Ver switchLob / _b2bCanalKeys_. -->
+    <button class="lob-btn" id="lob-api"  onclick="switchLob('api')"  title="B2B canal API (MAY)">API</button>
+    <button class="lob-btn" id="lob-html" onclick="switchLob('html')" title="B2B canal HTML (MIN)">HTML</button>
     <button class="lob-btn active" id="lob-b2b2c" onclick="switchLob('b2b2c')">B2B2C · Managerial View</button>
     <button class="lob-btn" id="lob-vsacc" onclick="enterVsAcc()">Managerial vs Accounting</button>
   </div>
@@ -1039,8 +1043,8 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
     <label>Canal</label>
     <div style="display:flex;gap:6px">
       <button class="btn-target active" id="canal-all" type="button" onclick="switchCanal('all')">ALL</button>
-      <button class="btn-target" id="canal-may" type="button" onclick="switchCanal('may')">MAY</button>
-      <button class="btn-target" id="canal-min" type="button" onclick="switchCanal('min')">MIN</button>
+      <button class="btn-target" id="canal-may" type="button" onclick="switchCanal('may')">API</button>
+      <button class="btn-target" id="canal-min" type="button" onclick="switchCanal('min')">HTML</button>
     </div>
   </div>
   <div id="filter-status"><div class="fs-spin"></div>Cargando…</div>
@@ -2301,12 +2305,12 @@ function renderDetalle() {
   var pcm, bcm, lcm, fcm;
   var pcmY = null;   // ORGANIC opción B: baseline a TC Actuals LY, solo para la fila YoY%
   if(isB2B){
-    var b2bDet = _dataD.b2bCanalDetail || {};
+    var b2bDet = _b2bDetSel_(_dataD.b2bCanalDetail) || {};   // pills API / HTML: solo el canal elegido
     pcm = normOther(b2bCanalDetailToPCM_(b2bDet,'fc'));
     bcm = normOther(b2bCanalDetailToPCM_(b2bDet,'bgt'));
     lcm = normOther(b2bCanalDetailToPCM_(b2bDet,'ly'));
     fcm = normOther(b2bCanalDetailToPCM_(b2bDet,'fcst'));
-    var b2bDetY = _yoyOf_(_dataD, 'b2bCanalDetail', null);
+    var b2bDetY = _b2bDetSel_(_yoyOf_(_dataD, 'b2bCanalDetail', null));
     if(b2bDetY) pcmY = normOther(b2bCanalDetailToPCM_(b2bDetY,'fc'));
   } else {
     pcm = normOther(_dataD.partnerCountryMonthly||{});
@@ -2381,7 +2385,7 @@ function renderDetalle() {
     if(_dataD.organic && !_dataD.organic.error) meta.push('Organic (TC '+_orgTargetLabel_()+')');
     if(exclTBD) meta.push('sin TBD (proyección sin partner asignado)');
     titleEl.innerHTML =
-      '<div><h3>'+(isB2B?'B2B':'B2B2C')+' · '+metricName+' por país y '+(isB2B?'canal / producto':'partner')+' · '+(_detSel?_detSel.join(', '):YEAR_TAG)+'</h3>'
+      '<div><h3>'+(isB2B?('B2B'+(_b2bCanalTag_()?' '+_b2bCanalTag_():'')):'B2B2C')+' · '+metricName+' por país y '+(isB2B?'canal / producto':'partner')+' · '+(_detSel?_detSel.join(', '):YEAR_TAG)+'</h3>'
       +'<div class="dt-meta">'+meta.join(' · ')+'</div></div>'
       +'<div class="dt-legend">'
       +(actM.length?'<span><i style="background:var(--surface)"></i>Actuals '+rng(actM)+'</span>':'')
@@ -3183,9 +3187,11 @@ function renderManagerialBGTable(){
   if(_activeLob === 'b2b'){
     var panels = [
       { title:'B2B Total', agg:_data_.agg||{},     goal:goalNA ? null : (_data_[gf]||{}) },
-      { title:'B2B · MAY', agg:_data_.agg_may||{}, goal:goalNA ? null : (_data_[gf+'_may']||{}) },
-      { title:'B2B · MIN', agg:_data_.agg_min||{}, goal:goalNA ? null : (_data_[gf+'_min']||{}) }
+      { title:'B2B · API (MAY)', agg:_data_.agg_may||{}, goal:goalNA ? null : (_data_[gf+'_may']||{}) },
+      { title:'B2B · HTML (MIN)', agg:_data_.agg_min||{}, goal:goalNA ? null : (_data_[gf+'_min']||{}) }
     ];
+    // Pills API / HTML: un solo panel, el del canal (el backend ya filtró por lob_tipo)
+    if(_activeCanal !== 'all') panels = [{ title:'B2B · ' + (_activeCanal === 'may' ? 'API (MAY)' : 'HTML (MIN)'), agg:_data_.agg||{}, goal:goalNA ? null : (_data_[gf]||{}) }];
     panels.forEach(function(p){
       _buildMGPanel_(container, p.agg, p.goal, p.title, periods, n, isLast, goalLabel);
     });
@@ -4219,8 +4225,8 @@ function showLanding(){
 
 function goToView(target){
   document.getElementById('home-overlay').style.display = 'none';
-  if(target === 'b2b'){
-    switchLob('b2b');
+  if(target === 'b2b' || target === 'api' || target === 'html'){   // api / html: B2B con el canal fijado (2026-12-07)
+    switchLob(target);
   } else if(target === 'b2b2c'){
     switchLob('b2b2c');
   } else if(target === 'vsacc'){
@@ -4257,8 +4263,7 @@ function _vsAccChrome_(on){
   });
   var b = document.getElementById('lob-vsacc'); if(b) b.classList.toggle('active', on);
   if(on){
-    document.getElementById('lob-b2b').classList.remove('active');
-    document.getElementById('lob-b2b2c').classList.remove('active');
+    ['lob-b2b','lob-b2b2c','lob-api','lob-html'].forEach(function(id){ document.getElementById(id).classList.remove('active'); });
   }
 }
 function enterVsAcc(){
@@ -4290,11 +4295,38 @@ function _invalidatePanesOnSharedChange_(){
   if(isDetalleActive)  fetchDataD();
 }
 
+// Canal de B2B (2026-12-07): 'all' = B2B total; 'may' = API; 'min' = HTML. Las pills API / HTML del header son B2B con el
+// canal fijado: el backend filtra por lob_tipo (getFilters) y las vistas que abren por canal (paneles del resumen, Gráficos,
+// Detalle) muestran solo el elegido (_b2bDetSel_).
+var _B2B_PILL_CANAL_ = { b2b: 'all', api: 'may', html: 'min' };
+function _b2bCanalKeys_(){ return _activeCanal === 'may' ? ['B2B-MAY'] : _activeCanal === 'min' ? ['B2B-MIN'] : ['B2B-MIN','B2B-MAY']; }
+function _b2bCanalTag_(){ return _activeCanal === 'may' ? 'API' : _activeCanal === 'min' ? 'HTML' : ''; }
+// b2bCanalDetail ({'B2B-MIN':…, 'B2B-MAY':…}) solo con los canales elegidos
+function _b2bDetSel_(det){
+  if(!det || _activeCanal === 'all') return det;
+  var out = {}; _b2bCanalKeys_().forEach(function(k){ if(det[k]) out[k] = det[k]; }); return out;
+}
+function _syncLobPills_(){
+  var b2b = _activeLob === 'b2b' && !_vsAccOn;
+  document.getElementById('lob-b2b2c').classList.toggle('active', _activeLob === 'b2b2c' && !_vsAccOn);
+  document.getElementById('lob-b2b').classList.toggle('active',  b2b && _activeCanal === 'all');
+  document.getElementById('lob-api').classList.toggle('active',  b2b && _activeCanal === 'may');
+  document.getElementById('lob-html').classList.toggle('active', b2b && _activeCanal === 'min');
+  ['all','may','min'].forEach(function(c){ var el = document.getElementById('canal-' + c); if(el) el.classList.toggle('active', _activeCanal === c); });
+}
 function switchLob(lob){
+  var canal = _B2B_PILL_CANAL_[lob];
+  if(canal){
+    // Entre B2B / API / HTML (ya en B2B, fuera de Managerial vs Accounting): solo cambia el canal y se conservan los filtros
+    if(_activeLob === 'b2b' && !_vsAccOn){ if(canal !== _activeCanal) switchCanal(canal); return; }
+    _activeCanal = canal;
+    lob = 'b2b';
+  } else {
+    _activeCanal = 'all';
+  }
   exitVsAcc_();
   _activeLob = lob;
-  document.getElementById('lob-b2b2c').classList.toggle('active', lob === 'b2b2c');
-  document.getElementById('lob-b2b').classList.toggle('active', lob === 'b2b');
+  _syncLobPills_();
   // GD/RI solo en B2B
   document.getElementById('dt-switcher').classList.toggle('hidden', lob !== 'b2b');
   _gActiveTab = 'total'; _gSelectedPartners = [];
@@ -4324,9 +4356,7 @@ function switchDateType(dt){
 
 function switchCanal(canal){
   _activeCanal = canal;
-  document.getElementById('canal-all').classList.toggle('active', canal === 'all');
-  document.getElementById('canal-may').classList.toggle('active', canal === 'may');
-  document.getElementById('canal-min').classList.toggle('active', canal === 'min');
+  _syncLobPills_();
   reload();
   _invalidatePanesOnSharedChange_();
 }
@@ -4382,7 +4412,7 @@ function getFilters(){
   if(_activeLob === 'b2b2c'){
     lobTipo = ['B2B2C'];
   } else {
-    lobTipo = ['B2B-MIN','B2B-MAY'];
+    lobTipo = _b2bCanalKeys_();   // B2B total, o solo API / HTML con las pills del header
   }
   return {
     pais:           getPaisValues(),
@@ -5168,7 +5198,7 @@ function renderTrendCharts(months, agg, budgetAgg, lyAgg){
     // ── B2B Gráficos: por Canal y Producto ────────────────────────────────────
     document.getElementById('graficos-partner-filter').style.display='none';
 
-    var b2bDet = _dataG && _dataG.b2bCanalDetail;
+    var b2bDet = _b2bDetSel_(_dataG && _dataG.b2bCanalDetail);   // pills API / HTML: solo el canal elegido
     if(gwModeG){ var gwNote = document.createElement('div'); gwNote.innerHTML = _gwNoticeHtml_(_dataG); container.appendChild(gwNote); }
     var OTHER_ALIASES_B2B = ['other','others','otros','otro','other countries','globales'];
 
@@ -5201,7 +5231,7 @@ function renderTrendCharts(months, agg, budgetAgg, lyAgg){
     var minFcst = normB2BCanal((b2bDet&&b2bDet['B2B-MIN']&&b2bDet['B2B-MIN'].fcst)||{});
     var mayFcst = normB2BCanal((b2bDet&&b2bDet['B2B-MAY']&&b2bDet['B2B-MAY'].fcst)||{});
     // ORGANIC opción B: baseline a TC Actuals LY (null = sin organic)
-    var b2bDetY = _Y && _Y.b2bCanalDetail;
+    var b2bDetY = _b2bDetSel_(_Y && _Y.b2bCanalDetail);
     var minFCY  = b2bDetY ? normB2BCanal((b2bDetY['B2B-MIN']&&b2bDetY['B2B-MIN'].fc)||{}) : null;
     var mayFCY  = b2bDetY ? normB2BCanal((b2bDetY['B2B-MAY']&&b2bDetY['B2B-MAY'].fc)||{}) : null;
 
@@ -5321,8 +5351,8 @@ function renderTrendCharts(months, agg, budgetAgg, lyAgg){
         ));
 
         var dRows=[];
-        if(Object.keys(minT).length) dRows.push({label:'Minorista (MIN)', fcData:minT,  bgtData:minBT});
-        if(Object.keys(mayT).length) dRows.push({label:'Mayorista (MAY)', fcData:mayT,  bgtData:mayBT});
+        if(Object.keys(minT).length) dRows.push({label:'HTML (MIN)', fcData:minT,  bgtData:minBT});
+        if(Object.keys(mayT).length) dRows.push({label:'API (MAY)', fcData:mayT,  bgtData:mayBT});
         if(dRows.length && !gwModeG) container.appendChild(buildB2BDelta(country, dRows));  // Δ vs Budget: n/d por gateway
       });
 
@@ -5330,8 +5360,8 @@ function renderTrendCharts(months, agg, budgetAgg, lyAgg){
       // Per-country: MIN and MAY sections each with product delta table
       var b2bCountry = G_TAB_COUNTRY[_gActiveTab] || 'Globales';
       [
-        {label:'Minorista (MIN)', fc:minFC, bgt:minBgt, ly:minLY, fcst:minFcst, fcY:minFCY},
-        {label:'Mayorista (MAY)', fc:mayFC, bgt:mayBgt, ly:mayLY, fcst:mayFcst, fcY:mayFCY}
+        {label:'HTML (MIN)', fc:minFC, bgt:minBgt, ly:minLY, fcst:minFcst, fcY:minFCY},
+        {label:'API (MAY)', fc:mayFC, bgt:mayBgt, ly:mayLY, fcst:mayFcst, fcY:mayFCY}
       ].forEach(function(info, cIdx){
         var cTotal = b2bCtryTotal(info.fc,   b2bCountry);
         var cTotalY = info.fcY ? b2bCtryTotal(info.fcY, b2bCountry) : null;           // organic opción B
@@ -5380,7 +5410,7 @@ function renderTrendCharts(months, agg, budgetAgg, lyAgg){
           return res;
         }
 
-        var canalTag = ' · ' + (cIdx === 0 ? 'MIN' : 'MAY');
+        var canalTag = ' · ' + (cIdx === 0 ? 'HTML' : 'API');
         var piIdx = 0;
         featuredLow.forEach(function(fl) {
           var idx = allProdLow.indexOf(fl);

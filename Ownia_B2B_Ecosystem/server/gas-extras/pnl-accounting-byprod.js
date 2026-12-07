@@ -22,11 +22,13 @@ function getEPMBreakdown(filtersJson, dim) {
     return slim(computeGroupEPM_(s.ac, s.rr, s.bg, s.fc, cutoffIdx, pais, { goal: goalSource, lrr: s.lrr, baseline: s.bl, ly: s.ly }));
   }
   var out = [];
-  // Por LoB (2026-11-23, solo la sección B2B + B2B2C): una columna por LoB o por LoB y canal, con los mismos filtros de país y producto
+  // Por LoB (2026-11-23, sección B2B + B2B2C): una columna por LoB o por LoB y canal, con los mismos filtros de país y producto.
+  // Desde 2026-12-07 'lobcanal' también en la sección B2B (lobGroup 'b2b'): solo B2B-MIN (HTML) y B2B-MAY (API).
   if (dim === 'lob' || dim === 'lobcanal') {
     var rawProd = f.produto || f.producto || [];
     var prodArr = Array.isArray(rawProd) ? rawProd : (rawProd ? [rawProd] : []);
     var lobs = dim === 'lob' ? [['B2B2C', 'b2b2c'], ['B2B', 'b2b']] : [['B2B2C', 'b2b2c'], ['B2B-MIN', 'b2b_min'], ['B2B-MAY', 'b2b_may']];
+    if (dim === 'lobcanal' && f.lobGroup === 'b2b') lobs = lobs.slice(1);
     lobs.forEach(function (l) {
       out.push({ label: l[0], data: group(fetchEPMScenarios_(jData, l[1], baselineScen, prodArr.length ? prodArr : null), userPais) });
     });

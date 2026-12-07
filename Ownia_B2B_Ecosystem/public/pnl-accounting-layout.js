@@ -55,8 +55,9 @@
  *    getContableFilters (API = canal MAY, HTML = canal MIN). El Bridge de OC queda solo en B2B + B2B2C (se arma con el
  *    consolidado). Fuera: los bloques repetidos por LoB / país / producto.
  *  - Filtros: la fila País y Producto (en todas las secciones desde 2026-11-23: B2B2C también viene por producto).
- *  - Período "Año" junto a Mes / Quarter / Half, y "Columnas: Período / País / Producto": por país o producto cada columna
- *    es el total del período elegido (Año o los chips; sin marcar = el FY), solo los países / productos filtrados.
+ *  - "Columnas": Mes / Quarter / Half / Año (columnas por período; desde 2026-12-07 absorbe el toggle Mes / Quarter / Half, que queda
+ *    oculto) o País / Producto / LoB / LoB canal: cada columna es el total del período elegido (desplegable Período; sin marcar = el FY),
+ *    solo los países / productos filtrados. Dónde va cada control: bloque "Orden de los controles", al final.
  *    País sale de by_country (ya viene en la respuesta); producto, de getEPMBreakdown
  *    (server/gas-extras/pnl-accounting-byprod.js, cacheado). Las tablas usan buildBGScenHead / buildBGQHead / fillBGBody.
  * Se recuerdan en el navegador (pa-sec, pa-cols); ?sec=api y ?cols=pais|prod en la URL abren directo así.
@@ -86,7 +87,11 @@
 
   function S() { for (var i = 0; i < SECS.length; i++) if (SECS[i].k === sec) return SECS[i]; return SECS[0]; }
   function hasProd() { return true; }
-  function colsEff() { return COL_LOB.indexOf(cols) >= 0 && sec !== 'combined' ? 'periodo' : cols; }   // B2B2C y el consolidado también abren por producto (2026-11-23)
+  // LoB solo en B2B + B2B2C; LoB canal también en B2B (2026-12-07: ahí abre HTML y API). B2B2C y el consolidado también abren por producto (2026-11-23)
+  function colOk(k) { return k === 'lob' ? sec === 'combined' : k === 'lobcanal' ? (sec === 'combined' || sec === 'b2b') : true; }
+  function colsEff() { return colOk(cols) ? cols : 'periodo'; }
+  // Nombres de las columnas por LoB y canal: como las secciones (equipos API / HTML desde 2026-12)
+  var LOB_LBL = { 'B2B-MIN': 'HTML (MIN)', 'B2B-MAY': 'API (MAY)' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function cap(s) { return String(s).replace(/(^|\s)\S/g, function (c) { return c.toUpperCase(); }); }
   function btn(id, txt, title, cls) {
@@ -173,13 +178,15 @@
     document.getElementById('bg-period-label').textContent = 'Baseline (' + W._epmBaselineLabel() + ')  |  Goal: ' + W._epmGoalLabel();
     if (COL_LOB.indexOf(colsEff()) >= 0) {
       var byLob = colsEff() === 'lob';
-      setTitle('Abierto por ' + (byLob ? 'LoB' : 'LoB y canal') + ' · ' + per);
+      setTitle('Abierto por ' + (byLob ? 'LoB' : sec === 'b2b' ? 'canal' : 'LoB y canal') + ' · ' + per);
       var rl = breakdown(f, colsEff());
       if (!rl) return msg('Calculando el P&amp;L por ' + (byLob ? 'LoB' : 'LoB y canal') + '…');
       // Un error no queda en el cache: Reintentar (o volver a elegir la vista) lo pide de nuevo (2026-11-26)
       if (rl.error) { delete cache[colsEff() + '|' + JSON.stringify(f)]; return msg('No se pudo calcular por LoB: ' + esc(rl.error) + ' · <a href="#" onclick="window._refreshBGViews_();return false">Reintentar</a>'); }
       if (!rl.available) return msg('Sin apertura por LoB para esta selección.');
-      var le = (rl.items || []).filter(function (it) { return hasData(it.data); }).map(function (it) { return { key: it.label, g: it.data }; });
+      // En B2B el servidor ya no manda B2B2C (lobGroup); el filtro queda por si responde una versión anterior
+      var le = (rl.items || []).filter(function (it) { return hasData(it.data) && !(sec === 'b2b' && it.label === 'B2B2C'); })
+        .map(function (it) { return { key: LOB_LBL[it.label] || it.label, g: it.data }; });
       le.push({ key: 'Total', g: d.total });
       return draw(le);
     }
@@ -222,15 +229,25 @@
     W.appendLobWaterfall_(box, 'Sección ' + (S().title || S().lbl), d.total, splits);
   }
 
-  // Botones de "Columnas": LoB / LoB canal solo se ven en B2B + B2B2C; el activo es el que aplica en la sección
+  // Botones de "Columnas" (2026-12-07): Mes / Quarter / Half / Año (= columnas por período, con esa unidad) y País / Producto / LoB /
+  // LoB canal. LoB / LoB canal solo se ven en B2B + B2B2C; el activo es el que aplica en la sección.
+  var TIME_KEYS = ['m', 'q', 'h', 'y'], ENT_KEYS = ['pais', 'prod', 'lob', 'lobcanal'];
   function colButtons() {
-    COL_KEYS.forEach(function (k) {
+    var ce = colsEff();
+    TIME_KEYS.forEach(function (k) {
+      var b = document.getElementById('btn-cols-' + k);
+      if (b) b.classList.toggle('prd-active', ce === 'periodo' && (year ? k === 'y' : k === W._bgPeriodMode));
+    });
+    ENT_KEYS.forEach(function (k) {
       var b = document.getElementById('btn-cols-' + k);
       if (!b) return;
-      b.style.display = COL_LOB.indexOf(k) >= 0 && sec !== 'combined' ? 'none' : '';
-      b.classList.toggle('prd-active', k === colsEff());
+      b.style.display = colOk(k) ? '' : 'none';
+      b.classList.toggle('prd-active', k === ce);
     });
   }
+  // El desplegable Período (más abajo, barra de filtros) cambia sus opciones según las columnas: avisa con este evento
+  function colsChanged() { try { document.dispatchEvent(new CustomEvent('pa-cols')); } catch (e) { /* navegador viejo */ } }
+  W._paColsEff_ = function () { return colsEff(); };
 
   // ── Secciones: estado de la página según la sección ──
   function layoutSection() {
@@ -261,12 +278,19 @@
   var css = document.createElement('style');
   css.textContent = '#bg-country-blocks,#cont-b2b-nav,#cont-b2b2c-nav,#cont-b2b-detail,#cont-b2b2c-detail{display:none!important}#fg-cont-lob,#cont-filters-row .fg:has(#ms-cont-canal){display:none!important}' +
     '#header-subtabs > .header-tab:not(.pa-sec){display:none!important}' +
-    // Laptop (< ~1480px): las pestañas centradas en absoluto tapaban el título y los botones del header;
-    // pasan a una segunda fila del header, centradas.
-    '@media (max-width:1480px){header{flex-wrap:wrap;row-gap:8px;height:auto!important;padding-top:10px!important;padding-bottom:10px!important}header > div:first-child{order:1}' +
-    'header > div:last-child{order:2}#header-subtabs{position:static!important;transform:none!important;order:3;margin:0 auto}}' +
+    // Header (2026-12-07): el título va a la izquierda, al lado de la marca. Con space-between quedaba en el medio y en 1920px las
+    // pestañas centradas (en absoluto) lo tapaban. Hasta 1620px se oculta el "- Actuals & Projections Review" para que entren en una
+    // fila; hasta 1400px las pestañas pasan a una segunda fila del header, centradas (el panel de controles ya no queda fijo: bloque final).
+    'header > .om-wm + div{margin-right:auto;margin-left:16px}' +
+    '@media (max-width:1620px){header .logo > span{display:none}#header-subtabs .header-tab{padding-left:14px;padding-right:14px}}' +
+    // (el ::after de ancho 100% fuerza el salto de fila sin estirar el fondo de las pestañas)
+    '@media (max-width:1400px){header{flex-wrap:wrap;row-gap:0;height:auto!important;padding-top:10px!important;padding-bottom:10px!important}' +
+    'header > div:last-child{order:2}header::after{content:"";order:2;flex-basis:100%;height:0}' +
+    '#header-subtabs{position:static!important;transform:none!important;order:3;margin:8px auto 0}}' +
+    // Etiquetas de los controles, todas iguales (barra fija y header de la tabla)
+    '.pa-lbl,.pa-f > .pa-lbl{font-size:10px;font-weight:700;color:var(--muted2,#8a8fa3);text-transform:uppercase;letter-spacing:.08em;white-space:nowrap}' +
     // País / Producto como desplegables con forma de pill en la barra de controles
-    '.pa-f{display:inline-flex;align-items:center;gap:6px}.pa-f > span{font-size:11px;color:#3a4048;font-weight:700}' +
+    '.pa-f{display:inline-flex;align-items:center;gap:8px}' +
     '.pa-f .ms-btn{border-radius:999px;padding:6px 14px;font-size:11.5px;font-weight:600;min-width:0;background:#fff;color:#3a4048;' +
     'border:1px solid #e3def3;box-shadow:none;gap:8px}.pa-f .ms-btn:hover,.pa-f .ms-wrap.open .ms-btn{border-color:#7C3AED;color:#5b21b6}' +
     '.pa-f .ms-panel{z-index:60;min-width:200px}';
@@ -347,6 +371,7 @@
       yBtn.classList.toggle('prd-active', year);
       if (year) { var qb = document.getElementById('btn-period-q'); if (qb) qb.classList.remove('prd-active'); }
       if (colsEff() === 'periodo') setTitle(periodTitle());
+      colButtons();
       return r;
     };
     var origAP = W.getActivePeriods_;
@@ -355,56 +380,102 @@
       return origAP.apply(this, arguments);
     };
 
-    // Selector "Columnas"
-    var sep = document.createElement('span');
-    sep.style.cssText = 'width:1px;height:18px;background:rgba(0,0,0,.15);margin:0 2px';
+    // Selector "Columnas" (2026-12-07): absorbe Mes / Quarter / Half / Año (el toggle original queda oculto, con su estado).
+    // Mes / Quarter / Half / Año = columnas por período con esa unidad; País / Producto / LoB / LoB canal = una columna por cada uno,
+    // con el total del período elegido en el desplegable Período. Lo ubica en el header de la tabla el bloque "Orden de los controles".
     var lbl = document.createElement('span');
-    lbl.style.cssText = 'font-size:11px;color:#3a4048;font-weight:700';
-    lbl.textContent = 'Columnas:';
+    lbl.className = 'pa-lbl';
+    lbl.id = 'pa-cols-lbl';
+    lbl.textContent = 'Columnas';
     var grp = document.createElement('div');
     grp.className = 'prd-toggle';
-    var opts = [['periodo', 'Período', 'Columnas por mes / quarter / half / año'], ['pais', 'País', 'Una columna por país, con el total del período elegido'],
-      ['prod', 'Producto', 'Una columna por producto, con el total del período elegido'],
+    grp.id = 'pa-cols';
+    // Orden como el Hub del consolidador ("Abrir por": TOTAL · HALF · Q · MES | PAÍS · LOB · PRODUCTO · CANAL), 2026-12-07
+    var opts = [['y', 'Año', 'Una sola columna con el año fiscal completo'], ['h', 'Half', 'Una columna por semestre'],
+      ['q', 'Quarter', 'Una columna por quarter'], ['m', 'Mes', 'Una columna por mes'], null,
+      ['pais', 'País', 'Una columna por país, con el total del período elegido'],
       ['lob', 'LoB', 'B2B2C y B2B, con el total del período elegido (solo en B2B + B2B2C)'],
-      ['lobcanal', 'LoB canal', 'B2B2C, B2B-MIN (HTML) y B2B-MAY (API), con el total del período elegido (solo en B2B + B2B2C)']];
+      ['prod', 'Producto', 'Una columna por producto, con el total del período elegido'],
+      ['lobcanal', 'LoB canal', 'B2B2C, HTML (B2B-MIN) y API (B2B-MAY), con el total del período elegido; en B2B, HTML y API (solo en B2B + B2B2C y B2B)']];
     opts.forEach(function (o) {
+      if (!o) { var d = document.createElement('span'); d.className = 'pa-cdiv'; grp.appendChild(d); return; }
       var b = btn('btn-cols-' + o[0], o[1], o[2]);
       b.addEventListener('click', function () {
-        cols = o[0];
+        var time = TIME_KEYS.indexOf(o[0]) >= 0;
+        // Misma unidad de tiempo que la que ya está (p. ej. de País a Quarter con Q3 elegido): se conserva el período elegido
+        var keep = time && o[0] !== 'y' && !year && W._bgPeriodMode === o[0];
+        cols = time ? 'periodo' : o[0];
         save('pa-cols', cols);
-        colButtons();
-        W._refreshBGViews_();
+        if (time && !keep) W.setBGPeriod(o[0]);
+        else { colButtons(); W._refreshBGViews_(); }
+        colsChanged();
       });
       grp.appendChild(b);
     });
     colButtons();
     var anchor = hBtn.parentNode;
-    anchor.parentNode.insertBefore(sep, anchor.nextSibling);
-    sep.parentNode.insertBefore(lbl, sep.nextSibling);
+    anchor.parentNode.insertBefore(lbl, anchor.nextSibling);
     lbl.parentNode.insertBefore(grp, lbl.nextSibling);
-    // País / Producto: se mueven los multi-select del dashboard (mismos ids, mismo comportamiento) a la barra, después de Columnas
+    // País / Producto: se mueven los multi-select del dashboard (mismos ids, mismo comportamiento) a la barra
     var after = grp;
-    [['pa-f-pais', 'País:', 'ms-cont-pais'], ['pa-f-prod', 'Producto:', 'ms-cont-producto']].forEach(function (f) {
+    [['pa-f-pais', 'País', 'ms-cont-pais'], ['pa-f-prod', 'Producto', 'ms-cont-producto']].forEach(function (f) {
       var ms = document.getElementById(f[2]);
       if (!ms) return;
-      var s2 = document.createElement('span');
-      s2.style.cssText = 'width:1px;height:18px;background:rgba(0,0,0,.15);margin:0 2px';
       var box = document.createElement('span');
       box.className = 'pa-f';
       box.id = f[0];
       var t = document.createElement('span');
+      t.className = 'pa-lbl';
       t.textContent = f[1];
       box.appendChild(t);
       box.appendChild(ms);
-      after.parentNode.insertBefore(s2, after.nextSibling);
-      s2.parentNode.insertBefore(box, s2.nextSibling);
-      if (f[0] === 'pa-f-prod') box._sep = s2;
+      after.parentNode.insertBefore(box, after.nextSibling);
       after = box;
     });
     // La navegación inicial (?view=…, ownia-nav.js) pudo abrir la vista B2B / B2B2C vieja antes de esta capa: se vuelve a la consolidada
     if (W._bgContableView && W._bgContableView !== 'combined') W.setContableView('combined');
     else { layoutSection(); if (sec !== 'combined') W.debouncedFetchBG(); }   // la primera carga pudo salir antes que estos filtros
   });
+
+  // ── Caja "Filtrar…" (2026-12-07, Diego): public/filter-box.js. Negocio / canal = la sección (B2B + B2B2C, B2B2C, B2B, API, HTML);
+  // país y producto = los desplegables ms-cont-pais / ms-cont-producto (sus opciones llegan con los datos de cada sección: refill).
+  // Va en la barra de controles, antes de País. También aplica el ?q= del buscador de la portada.
+  var FB = W.OwniaFilterBox;
+  if (FB) {
+    var msVals = function (id) {
+      var w = document.getElementById(id);
+      return w ? [].map.call(w.querySelectorAll('.ms-option:not(.ms-all) input'), function (c) { return c.value; }) : [];
+    };
+    var msSet = function (id, want) {
+      var w = document.getElementById(id);
+      if (!w) return;
+      w.querySelectorAll('.ms-option:not(.ms-all) input').forEach(function (c) { c.checked = want.indexOf(c.value) >= 0; });
+      var all = w.querySelector('input[value="__all__"]');
+      if (all) all.checked = !want.length;
+      if (typeof W.updateMsLabel === 'function') W.updateMsLabel(id);
+    };
+    var loaded = function () { return !refill && msVals('ms-cont-pais').length; };
+    FB.mount({
+      // En la columna izquierda del panel de controles (bloque final); si el panel no se armó, antes de País
+      host: function () { var l = document.querySelector('.pa-pl'), p = document.getElementById('pa-f-pais'); return l || (p && p.parentNode); },
+      before: function () { return document.querySelector('.pa-pl .pa-pl-h') || document.getElementById('pa-f-pais'); },
+      ready: loaded,
+      placeholder: 'Ej.: api brasil hoteles',
+      examples: ['api brasil', 'html sin brasil', 'b2b2c hoteles', 'consolidado mexico', 'limpiar'],
+      apply: function (sel) {
+        var k = sel.canal ? (sel.canal === 'may' ? 'api' : 'html') : sel.lob === 'all' ? 'combined' : sel.lob;
+        if (k && SEC_KEYS.indexOf(k) >= 0 && k !== sec) goSection(k);
+        if (!sel.paises.length && !sel.paisNot.length && !sel.producto && !sel.clear) return;
+        FB.when(loaded, function () {
+          var ps = sel.clear ? [] : FB.paises(msVals('ms-cont-pais'), sel);
+          if (ps) msSet('ms-cont-pais', ps);
+          if (sel.clear) msSet('ms-cont-producto', []);
+          if (sel.producto) msSet('ms-cont-producto', FB.pick(msVals('ms-cont-producto'), 'producto', sel.producto));
+          W.debouncedFetchBG();
+        });
+      },
+    }).style.margin = '0';
+  }
 })();
 
 /* Lectura de las tablas Baseline vs Goal (2026-10-30, auditoría): todas las .qpnl-table del P&L Accounting.
@@ -505,10 +576,12 @@
     var box = document.createElement('span');
     box.style.cssText = 'display:inline-flex;align-items:center;gap:8px;margin-left:auto';
     var lbl = document.createElement('span');
-    lbl.style.cssText = 'font-size:11px;color:#3a4048;font-weight:700';
-    lbl.textContent = 'Mostrar:';
+    lbl.className = 'pa-lbl';
+    lbl.id = 'pa-show-lbl';
+    lbl.textContent = 'Mostrar';
     var grp = document.createElement('div');
     grp.className = 'prd-toggle';
+    grp.id = 'pa-show';
     [['all', 'Todo'], ['b', 'Baseline'], ['g', 'Goal'], ['d', 'Δ']].forEach(function (o) {
       var b = document.createElement('button');
       b.type = 'button';
@@ -614,7 +687,8 @@
     'border:1px solid #e3def3;border-radius:999px;padding:6px 28px 6px 14px;font-size:11.5px;font-weight:600;font-family:inherit;color:#3a4048;cursor:pointer}' +
     '.pa-sel:hover{border-color:#7C3AED;color:#5b21b6}' +
     '#ms-bg-period{display:inline-block}#ms-bg-period .ms-btn{border-radius:999px;padding:6px 14px;font-size:11.5px;font-weight:600;min-width:0;background:#fff;color:#3a4048;border:1px solid #e3def3;box-shadow:none;gap:8px}' +
-    '#ms-bg-period .ms-panel{z-index:60;min-width:170px}' +
+    '#ms-bg-period .ms-panel{z-index:60;min-width:170px;max-height:420px;overflow:auto}' +
+    '#ms-bg-period .pa-pgrp{font-size:10px;font-weight:700;color:var(--muted2,#8a8fa3);text-transform:uppercase;letter-spacing:.08em;padding:8px 10px 2px}' +
     '.pa-fb{position:relative;margin-left:auto}' +
     '.pa-fb-btn{background:#fff;border:1px solid #e3def3;color:#3a4048;border-radius:999px;padding:6px 14px;font-size:11.5px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap}' +
     '.pa-fb-btn:hover,.pa-fb.open>.pa-fb-btn{background:#f5f3ff;border-color:#a78bfa}' +
@@ -649,16 +723,26 @@
     var selBase = select(gBase, [['bl', 'Actuals + Projections'], ['fc', 'Forecast']], W._epmBaselineSource || 'bl', function (v) { W.setEpmBaselineSource(v); });
     var goalOpts = Array.prototype.map.call(gGoal.querySelectorAll('button'), function (b) { return [b.id.replace('btn-egoal-', ''), b.textContent]; });
     var selGoal = select(gGoal, goalOpts, W._epmGoalSource || 'budget', function (v) { W.setEpmGoalSource(v); });
+    selBase.id = 'pa-sel-base';
+    selGoal.id = 'pa-sel-goal';
     var origBase = W.setEpmBaselineSource, origGoal = W.setEpmGoalSource;
     W.setEpmBaselineSource = function (v) { selBase.value = v; return origBase.apply(this, arguments); };
     W.setEpmGoalSource = function (v) { selGoal.value = v; return origGoal.apply(this, arguments); };
 
     // ── Período: desplegable (reemplaza los chips, misma selección: _bgPeriodSel) ──
+    // Desde 2026-12-07 va con su etiqueta en #pa-period-f, al lado de Columnas en el header de la tabla ("Orden de los controles").
+    // Con columnas por período lista los de esa unidad (meses, quarters o semestres; con Año no se muestra). Con columnas por país /
+    // producto / LoB lista todo agrupado (Semestre, Quarter, Mes): elegir uno de otra unidad cambia la unidad (setBGPeriod) y lo marca.
     var msP = document.createElement('div');
     msP.className = 'ms-wrap';
     msP.id = 'ms-bg-period';
     msP.innerHTML = '<button class="ms-btn" type="button"><span class="ms-label">Todos</span><span class="ms-arrow">▾</span></button><div class="ms-panel"><div class="ms-options"></div></div>';
-    pToggle.parentNode.insertBefore(msP, pToggle.nextSibling);
+    var perF = document.createElement('span');
+    perF.className = 'pa-f';
+    perF.id = 'pa-period-f';
+    perF.innerHTML = '<span class="pa-lbl">Período</span>';
+    perF.appendChild(msP);
+    pToggle.parentNode.insertBefore(perF, pToggle.nextSibling);
     msP.querySelector('.ms-btn').addEventListener('click', function (e) {
       e.stopPropagation();
       var open = msP.classList.contains('open');
@@ -666,32 +750,44 @@
       fb.classList.remove('open');
       if (!open) msP.classList.add('open');
     });
-    function periodItems() {
-      var tag = W.FY_TAG || '';
-      if (W._bgPeriodMode === 'm') return (W.ALL_MONTHS_ORD_BG || []).slice();
-      if (W._bgPeriodMode === 'h') return ['H1 ' + tag, 'H2 ' + tag];
-      return ['Q1 ' + tag, 'Q2 ' + tag, 'Q3 ' + tag, 'Q4 ' + tag];
+    function isYear() { var y = document.getElementById('btn-period-y'); return !!(y && y.classList.contains('prd-active')); }
+    function byEntity() { return typeof W._paColsEff_ === 'function' && W._paColsEff_() !== 'periodo'; }
+    function unitOf(v) { return /^H\d/.test(v) ? 'h' : /^Q\d/.test(v) ? 'q' : 'm'; }
+    function periodGroups() {
+      var tag = W.FY_TAG || '', H = ['H1 ' + tag, 'H2 ' + tag], Q = ['Q1 ' + tag, 'Q2 ' + tag, 'Q3 ' + tag, 'Q4 ' + tag], M = (W.ALL_MONTHS_ORD_BG || []).slice();
+      if (byEntity()) return [['Semestre', H], ['Quarter', Q], ['Mes', M]];
+      return [[null, W._bgPeriodMode === 'm' ? M : W._bgPeriodMode === 'h' ? H : Q]];
     }
+    function syncPeriodVis() { perF.style.display = !byEntity() && isYear() ? 'none' : ''; }   // columnas por Año: una sola, no hay qué elegir
     function fillPeriod() {
-      var sel = W._bgPeriodSel || [], box = msP.querySelector('.ms-options');
+      var yr = isYear(), sel = yr ? [] : (W._bgPeriodSel || []), box = msP.querySelector('.ms-options'), all = 'Todo ' + (W.FY_TAG || 'el año');
       box.innerHTML = '';
-      [''].concat(periodItems()).forEach(function (v) {
+      function opt(v, txt) {
         var l = document.createElement('label'), c = document.createElement('input');
         l.className = 'ms-option' + (v ? '' : ' ms-all');
         c.type = 'checkbox';
         c.value = v || '__all__';
-        c.checked = v ? sel.indexOf(v) >= 0 : !sel.length;
+        c.checked = v ? unitOf(v) === W._bgPeriodMode && sel.indexOf(v) >= 0 : !sel.length;
         c.addEventListener('click', function (e) { e.stopPropagation(); });
         c.addEventListener('change', function () {
-          var picks = v && c.checked ? sel.concat([v]) : sel.filter(function (x) { return x !== v; });
-          setPeriodSel(v ? picks : []);
+          if (!v) return setPeriodSel([]);
+          if (yr || unitOf(v) !== W._bgPeriodMode) { W.setBGPeriod(unitOf(v)); return setPeriodSel(c.checked ? [v] : []); }
+          setPeriodSel(c.checked ? sel.concat([v]) : sel.filter(function (x) { return x !== v; }));
         });
         l.appendChild(c);
-        l.appendChild(document.createTextNode(' ' + (v || 'Todos')));
+        l.appendChild(document.createTextNode(' ' + txt));
         box.appendChild(l);
+      }
+      opt('', all);
+      periodGroups().forEach(function (g) {
+        if (g[0]) { var h = document.createElement('div'); h.className = 'pa-pgrp'; h.textContent = g[0]; box.appendChild(h); }
+        g[1].forEach(function (v) { opt(v, v); });
       });
       W.updateMsLabel('ms-bg-period');
+      if (!sel.length) msP.querySelector('.ms-label').textContent = all;
+      syncPeriodVis();
     }
+    document.addEventListener('pa-cols', fillPeriod);   // cambian las columnas (bloque de secciones): cambian las opciones
     function setPeriodSel(list) {
       W._bgPeriodSel = list.length ? list : null;
       fillPeriod();
@@ -702,16 +798,16 @@
     W.renderBGPeriodChips_ = function () { var r = origChips.apply(this, arguments); fillPeriod(); return r; };
     var origPeriod = W.setBGPeriod;
     W.setBGPeriod = function () {
-      var r = origPeriod.apply(this, arguments), y = document.getElementById('btn-period-y');
-      msP.style.display = y && y.classList.contains('prd-active') ? 'none' : '';   // con Año no hay períodos que elegir
+      var r = origPeriod.apply(this, arguments);
+      syncPeriodVis();
       renderActive();
       return r;
     };
 
-    // ── Panel Filtros: Organic y Unidades ──
+    // ── Panel "+ Filtros": Organic (Unidades va en la barra, al lado de Goal: bloque "Orden de los controles") ──
     var fb = document.createElement('div');
     fb.className = 'pa-fb';
-    fb.innerHTML = '<button class="pa-fb-btn" type="button">Filtros<span class="pa-fb-n" id="pa-fb-n"></span></button><div class="pa-fb-pop"></div>';
+    fb.innerHTML = '<button class="pa-fb-btn" type="button" title="Organic (tipo de cambio)">+ Filtros<span class="pa-fb-n" id="pa-fb-n"></span></button><div class="pa-fb-pop"></div>';
     var pop = fb.querySelector('.pa-fb-pop');
     function toPanel(group, extra) {
       var lbl = group.previousElementSibling, sep = lbl && lbl.previousElementSibling, row = document.createElement('div');
@@ -723,7 +819,7 @@
       if (sep && sep.tagName === 'SPAN' && !sep.textContent) sep.remove();
     }
     toPanel(orgT, orgNote);
-    toPanel(gScale);
+    gScale.id = 'pa-scale';   // M / K / Enteros: queda a la vista
     top.appendChild(fb);
     fb.querySelector('.pa-fb-btn').addEventListener('click', function () { fb.classList.toggle('open'); });
     document.addEventListener('click', function (e) { if (!e.target.closest('.pa-fb')) fb.classList.remove('open'); });
@@ -740,15 +836,12 @@
       });
     }
     function renderActive() {
-      var out = [], y = document.getElementById('btn-period-y');
-      if (!(y && y.classList.contains('prd-active'))) (W._bgPeriodSel || []).forEach(function (p) {
-        out.push({ l: p, clear: function () { setPeriodSel(W._bgPeriodSel.filter(function (x) { return x !== p; })); } });
-      });
+      // El período ya no va acá (2026-12-07): solo cambia la tabla y se ve en su desplegable, en el header de la tabla
+      var out = [];
       msItems('ms-cont-pais', out);
       msItems('ms-cont-producto', out);
       var hidden = 0;
       if (!W._epmOrganic) { hidden++; out.push({ l: 'Organic: NO', clear: function () { W.setEpmOrganic(true); } }); }
-      if (W._numScale !== 'M') { hidden++; out.push({ l: 'Unidades: ' + (W._numScale === 'K' ? 'K' : 'Enteros'), clear: function () { W.setNumScale('M'); } }); }
       active.innerHTML = '';
       out.forEach(function (it) {
         var b = document.createElement('button');
@@ -777,10 +870,13 @@
     };
     var showAll = document.getElementById('pa-show-all');
     if (!showAll) return;
+    // "Filas" (antes "Agrupar", 2026-12-07): hace par con "Columnas" en el header de la tabla
     var bar = showAll.parentNode.parentNode, lbl = document.createElement('span'), grp = document.createElement('div');
-    lbl.style.cssText = 'font-size:11px;color:#3a4048;font-weight:700';
-    lbl.textContent = 'Agrupar:';
+    lbl.className = 'pa-lbl';
+    lbl.id = 'pa-fmt-lbl';
+    lbl.textContent = 'Filas';
     grp.className = 'prd-toggle';
+    grp.id = 'pa-fmt';
     [['std', 'Contable', 'Net Revenues, Cost of Revenue, Sales & Marketing'], ['owner', 'Por owner', 'Las mismas líneas contables reagrupadas por owner de negocio: mismo Operating Contribution. No es P&L Managerial, que es gestional']].forEach(function (o) {
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'prd-btn' + (o[0] === fmt ? ' prd-active' : ''); b.id = 'pa-fmt-' + o[0]; b.textContent = o[1]; b.title = o[2];
@@ -917,4 +1013,223 @@
     if (tabs) tabs.addEventListener('click', function () { last = null; setTimeout(sync, 0); });
     sync();
   });
+})();
+
+/* Panel de controles como el Hub del consolidador (2026-12-07, Diego: "el nuestro tiene muy separado lo de agrupar y filas de los
+ * filtros"; referencia: captura del Hub de conso). Todo junto arriba, en filas con su etiqueta:
+ *   [¿Qué querés ver? Filtrar…] | Escenario   Actuals + Projections ▾  comparado contra  Budget ▾
+ *    (ancho: que se lea lo que  | Abrir por   Año · Half · Quarter · Mes ┆ País · LoB · Producto · LoB canal
+ *     se escribe)               | Mostrar     Todo/Baseline/Goal/Δ · Organic YES/NO · Estructura P&L Contable/Por owner
+ *                               | Formato     Unidades M/K/Enteros · Decimales 0/1/2
+ *                               | Filtrar     País ▾ · Producto ▾ · Período ▾ · Limpiar
+ * Debajo, los chips de lo que está filtrado. La sección (negocio) sigue en el header. En el header de la tabla quedan el título
+ * ("… · Agrupado por Quarter · FY27") y las descargas. El panel ya no queda fijo al bajar (con cuatro filas tapaba un cuarto de una
+ * laptop); el header sí. "+ Filtros" (Organic) sale: Organic va en Mostrar (el nodo queda oculto: renderActive escribe su contador).
+ * La tarjeta verde ORGANIC de conso se probó y salió: repetía el toggle (Diego).
+ * Solo mueve nodos que arman los bloques de arriba (por id): si falta alguno, deja todo donde estaba.
+ * "i" al lado de Refrescar: la aclaración de YaVas y qué es cada escenario (Baseline, Budget, Forecast, Last RR, Last Year). En la
+ * página queda solo "Datos reales (Actuals) cargados hasta …".
+ */
+(function () {
+  'use strict';
+  var W = window;
+  var css = document.createElement('style');
+  css.textContent =
+    // Panel: el lob-switcher deja de ser fijo; adentro de #epm-goal-top (que el dashboard muestra / oculta) va una grilla de tres columnas
+    'body .lob-switcher{position:relative!important;top:auto!important;padding-top:14px;padding-bottom:14px}' +
+    // Buscador ancho (2026-12-07: que se lea lo que se escribe) y los selectores a su derecha
+    '.pa-panel{flex:1 1 100%;display:grid;grid-template-columns:clamp(280px,27vw,400px) minmax(0,1fr);gap:12px 28px;align-items:stretch}' +
+    '.pa-pl{display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid #e3def3;border-radius:14px;padding:12px 14px}' +
+    '.pa-pl-t{font-size:12px;font-weight:600;color:#3a4048}.pa-pl-h{font-size:10.5px;line-height:1.35;color:var(--muted,#6b7280)}' +
+    '.pa-pl .ofb{display:flex;width:100%}.pa-pl .ofb input{width:100%!important;max-width:none}' +
+    '.pa-pm{display:flex;flex-direction:column;gap:8px;min-width:0}' +
+    '.pa-row{display:flex;align-items:flex-start;gap:10px;min-height:30px}' +
+    '.pa-rl{flex:0 0 74px;font-size:12px;font-weight:500;color:var(--muted,#6b7280);line-height:30px}' +
+    '.pa-ctl{flex:1;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}' +
+    '.pa-il{font-size:12px;font-weight:500;color:var(--muted,#6b7280);white-space:nowrap}' +
+    '.pa-row .pa-f > .pa-lbl{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--muted,#6b7280)}' +
+    '.pa-clear{background:none;border:none;color:#5b21b6;font-weight:600;font-size:11.5px;font-family:inherit;cursor:pointer;padding:4px 6px;text-transform:uppercase;letter-spacing:.06em}' +
+    '.pa-clear:hover{text-decoration:underline}' +
+    '.pa-cdiv{width:1px;align-self:stretch;margin:5px 3px;background:rgba(27,21,51,.14)}' +
+    // Tarjeta Organic (verde con Organic, gris en nominal)
+    // Organic: la nota del tipo de cambio va de tooltip; a la vista solo si hay un error (no se pudo leer el TC)
+    '.pa-row .org-note{display:none}.pa-row .org-note.err{display:inline;max-width:360px}' +
+    '@media (max-width:1100px){.pa-panel{grid-template-columns:minmax(0,1fr)}}' +
+    // Header de la tabla: título y descargas
+    '#cont-pnl-card{overflow:visible}#cont-pnl-card > div[style*="overflow"]{border-radius:0 0 var(--radius,16px) var(--radius,16px)}' +
+    '#cont-pnl-card > .pnl-card-hdr{flex-wrap:wrap;gap:12px 16px}.pa-acts{display:inline-flex;align-items:center;gap:8px;margin-left:auto}' +
+    // "Baseline: Actuals + Proj." repetía lo que dice la etiqueta de al lado
+    '#epm-baseline-label{display:none!important}' +
+    // "i" del header (z-index: el popover tiene que quedar arriba del panel, que viene después en el DOM)
+    'body header{z-index:301!important}.pa-info{position:relative;display:inline-flex}' +
+    '.pa-info-btn{width:30px;height:30px;border-radius:50%;border:1px solid #e3def3;background:#fff;color:#5b21b6;cursor:pointer;' +
+    'font:italic 700 14px/1 Georgia,serif;display:inline-flex;align-items:center;justify-content:center;padding:0}' +
+    '.pa-info-btn:hover,.pa-info.open .pa-info-btn{background:#f5f3ff;border-color:#a78bfa}' +
+    '.pa-info-pop{display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:400;width:460px;max-width:calc(100vw - 40px);background:#fff;' +
+    'border:1px solid #e3def3;border-radius:12px;box-shadow:0 12px 36px rgba(27,21,51,.16);padding:14px 18px;font-size:12px;line-height:1.5;color:#3a4048;text-align:left}' +
+    '.pa-info.open .pa-info-pop{display:block}.pa-info-defs{margin:6px 0 0;padding-left:16px}.pa-info-defs li{margin:4px 0}' +
+    '.pa-info-pop .cont-disclaimer{display:block;margin:12px 0 0;padding:10px 0 0;border:none;border-top:1px solid #ece8f6;border-radius:0;background:none;box-shadow:none;font-size:12px}' +
+    '.pa-info-pop .cont-disclaimer-icon{display:none}';
+  (document.head || document.documentElement).appendChild(css);
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt) e.textContent = txt; return e; }
+  // Etiqueta de la fila y, al lado, sus controles en un contenedor propio: si no entran en una línea, siguen alineados debajo
+  function row(label, nodes) {
+    var r = el('div', 'pa-row'), c = el('div', 'pa-ctl');
+    r.appendChild(el('span', 'pa-rl', label));
+    nodes.forEach(function (n) { if (n) c.appendChild(n); });
+    r.appendChild(c);
+    return r;
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    infoButton();
+    var top = $('epm-goal-top'), pais = $('pa-f-pais'), prod = $('pa-f-prod'), base = $('pa-sel-base'), goal = $('pa-sel-goal'),
+      scale = $('pa-scale'), orgT = $('org-toggle'), orgNote = $('org-note'), fb = top && top.querySelector('.pa-fb'),
+      hdr = document.querySelector('#cont-pnl-card > .pnl-card-hdr'), cols = $('pa-cols'), per = $('pa-period-f'),
+      fmt = $('pa-fmt'), show = $('pa-show'), ex = $('pa-excel');
+    if (![top, pais, prod, base, goal, scale, orgT, orgNote, fb, hdr, cols, per, fmt, show, ex].every(Boolean)) {
+      console.warn('[pnl-accounting-layout] panel de controles: falta algún control, queda como estaba');
+      return;
+    }
+    // Header de la tabla: título y, a la derecha, las descargas. Filas / Mostrar / Columnas / Período suben al panel.
+    var oldBox = show.parentNode, acts = el('span', 'pa-acts');
+    [ex, $('pa-excel-ocgb')].forEach(function (b) { if (b) acts.appendChild(b); });
+    hdr.appendChild(acts);
+    ['pa-cols-lbl', 'pa-fmt-lbl', 'pa-show-lbl'].forEach(function (id) { var n = $(id); if (n) n.remove(); });
+
+    // Goal: con "comparado contra" adelante, el "vs" de cada opción sobra
+    Array.prototype.forEach.call(goal.options, function (o) { o.textContent = o.textContent.replace(/^vs\s+/, ''); });
+    // Organic: YES primero y después NO (2026-12-07); la tarjeta verde de la derecha salió (repetía este toggle)
+    var orgBox = el('span', 'pa-f');
+    orgBox.appendChild(el('span', 'pa-il', 'Organic'));
+    var yesB = orgT.querySelector('[data-o="yes"]');
+    if (yesB) orgT.insertBefore(yesB, orgT.firstChild);
+    orgBox.appendChild(orgT);
+    orgBox.appendChild(orgNote);
+    var clear = el('button', 'pa-clear', 'Limpiar');
+    clear.type = 'button';
+    clear.title = 'Saca los filtros de país, producto y período';
+    clear.addEventListener('click', limpiar);
+
+    // Columna izquierda: la caja Filtrar… (la monta filter-box.js antes de País; si todavía no está, se la espera)
+    var left = el('div', 'pa-pl');
+    left.appendChild(el('span', 'pa-pl-t', '¿Qué querés ver?'));
+    left.appendChild(el('span', 'pa-pl-h', 'País, canal o producto ("html sin brasil", "b2b2c hoteles") y Enter. "limpiar" saca los filtros.'));
+    var mid = el('div', 'pa-pm');
+    // Decimales (2026-12-07): 0 / 1 / 2 en los montos de la tabla (fmtMM / fmtKK, más abajo), se recuerda en el navegador (pa-dec)
+    var decG = el('div', 'prd-toggle');
+    decG.id = 'pa-dec';
+    [0, 1, 2].forEach(function (n) {
+      var b = el('button', 'prd-btn' + (n === DEC ? ' prd-active' : ''), String(n));
+      b.type = 'button';
+      b.id = 'pa-dec-' + n;
+      b.title = n === 0 ? 'Sin decimales' : n + (n === 1 ? ' decimal' : ' decimales');
+      b.addEventListener('click', function () { setDec(n); });
+      decG.appendChild(b);
+    });
+    fmt.title = 'Contable: Net Revenues, Cost of Revenue, Sales & Marketing. Por owner: las mismas líneas reagrupadas por owner de negocio';
+    mid.appendChild(row('Escenario', [base, el('span', 'pa-il', 'comparado contra'), goal]));
+    mid.appendChild(row('Abrir por', [cols]));
+    mid.appendChild(row('Mostrar', [show, orgBox, el('span', 'pa-il', 'Estructura P&L'), fmt]));
+    mid.appendChild(row('Formato', [el('span', 'pa-il', 'Unidades'), scale, el('span', 'pa-il', 'Decimales'), decG]));
+    mid.appendChild(row('Filtrar', [pais, prod, per, clear]));
+
+    Array.prototype.forEach.call(top.children, function (c) { c.style.display = 'none'; });   // lo viejo (toggles originales, etiquetas, "+ Filtros")
+    var panel = el('div', 'pa-panel');
+    panel.appendChild(left);
+    panel.appendChild(mid);
+    top.appendChild(panel);
+    var ofb = document.querySelector('.ofb');
+    if (ofb) left.insertBefore(ofb, left.children[1]);
+    else whenOfb(function (b) { left.insertBefore(b, left.children[1]); });
+    if (oldBox && oldBox !== hdr && !oldBox.children.length) oldBox.remove();
+
+    // Tooltip de Organic con la nota del dashboard (_syncOrganicUI_ la escribe: lo llaman el toggle, el Goal y la respuesta del servidor)
+    function syncOrgTip() {
+      var on = typeof W._orgOn_ === 'function' ? W._orgOn_() : !!W._epmOrganic;
+      orgBox.title = orgNote.textContent || (on ? '' : 'Nominal: USD a tipo de cambio real de cada mes');
+    }
+    if (typeof W._syncOrganicUI_ === 'function') {
+      var origSync = W._syncOrganicUI_;
+      W._syncOrganicUI_ = function () { var r = origSync.apply(this, arguments); syncOrgTip(); return r; };
+    }
+    syncOrgTip();
+  });
+
+  // La caja Filtrar… se monta sola (filter-box.js, cuando existe País): si llegó después del panel, se la pasa a la columna izquierda
+  function whenOfb(cb) {
+    var n = 0, t = setInterval(function () {
+      var b = document.querySelector('.ofb');
+      if (b || ++n > 100) { clearInterval(t); if (b) cb(b); }
+    }, 100);
+  }
+
+  // ── Decimales: 0 / 1 / 2 en los montos (antes fijo: 1 en M, 0 en K / Enteros y en Orders). Separador de miles "," y decimal ".",
+  // como el Hub de conso (antes K / Enteros usaban "." de miles y "123.456K" se leía como decimales). Orders sigue en K.
+  var DEC = 1;
+  try { var dv = localStorage.getItem('pa-dec'); if (dv === '0' || dv === '1' || dv === '2') DEC = +dv; } catch (e) { /* sin storage */ }
+  function grp(s) { var p = s.split('.'); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ','); return p.join('.'); }
+  function setDec(n) {
+    DEC = n;
+    try { localStorage.setItem('pa-dec', String(n)); } catch (e) { /* sin storage */ }
+    [0, 1, 2].forEach(function (k) { var b = $('pa-dec-' + k); if (b) b.classList.toggle('prd-active', k === n); });
+    if (typeof W._refreshBGViews_ === 'function') W._refreshBGViews_();
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    if (typeof W.fmtMM !== 'function' || typeof W.fmtKK !== 'function') return;
+    W.fmtMM = function (v) {
+      if (v === null || v === undefined || isNaN(v)) return '—';
+      if (W._numScale === 'K') return grp((v / 1e3).toFixed(DEC)) + 'K';
+      if (W._numScale === 'raw') return grp((+v).toFixed(DEC));
+      return grp((v / 1e6).toFixed(DEC)) + 'M';
+    };
+    W.fmtKK = function (v) { return (v === null || v === undefined || isNaN(v)) ? '—' : grp((v / 1e3).toFixed(DEC)) + 'K'; };
+  });
+
+  // Limpiar: país, producto y período (no toca escenario, columnas ni Organic)
+  function limpiar() {
+    ['ms-cont-pais', 'ms-cont-producto'].forEach(function (id) {
+      var w = $(id);
+      if (!w) return;
+      w.querySelectorAll('.ms-option input').forEach(function (c) { c.checked = false; });
+      var all = w.querySelector('input[value="__all__"]');
+      if (all) all.checked = true;
+      if (typeof W.updateMsLabel === 'function') W.updateMsLabel(id);
+    });
+    W._bgPeriodSel = null;
+    if (typeof W.renderBGPeriodChips_ === 'function') W.renderBGPeriodChips_();
+    if (typeof W.debouncedFetchBG === 'function') W.debouncedFetchBG();
+  }
+
+  // "i" al lado de Refrescar: mueve adentro el cuadro de YaVas (con su id: la sección B2B2C lo sigue ocultando) y las definiciones de
+  // los escenarios (lo que sigue al <br> de #epm-scenario-note, una por renglón). En la página queda la primera línea de la nota.
+  function infoButton() {
+    var refresh = document.querySelector('header .btn-refresh[onclick*="refreshData"]'), note = $('epm-scenario-note'), disc = $('cont-disclaimer');
+    if (!refresh || !note || !disc || document.querySelector('.pa-info')) return;
+    var info = el('div', 'pa-info');
+    info.innerHTML = '<button type="button" class="pa-info-btn" aria-label="Cómo leer este tablero" title="Cómo leer este tablero" aria-expanded="false">i</button>' +
+      '<div class="pa-info-pop" role="dialog" aria-label="Cómo leer este tablero"><span class="pa-lbl">Escenarios</span><ul class="pa-info-defs"></ul></div>';
+    var pop = info.querySelector('.pa-info-pop'), ul = info.querySelector('ul'), btnI = info.querySelector('button');
+    var span = note.querySelector('span:not(.cont-disclaimer-icon)'), br = span && span.querySelector('br');
+    if (br) {
+      var tmp = document.createElement('div');
+      while (br.nextSibling) tmp.appendChild(br.nextSibling);
+      br.remove();
+      tmp.innerHTML.split(/\s*&nbsp;·&nbsp;\s*/).forEach(function (h) {
+        if (!h.trim()) return;
+        var li = document.createElement('li');
+        li.innerHTML = h.trim();
+        ul.appendChild(li);
+      });
+    }
+    if (!ul.children.length) pop.removeChild(pop.firstChild);
+    pop.appendChild(disc);
+    refresh.parentNode.insertBefore(info, refresh);
+    function setOpen(on) { info.classList.toggle('open', on); btnI.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+    btnI.addEventListener('click', function (e) { e.stopPropagation(); setOpen(!info.classList.contains('open')); });
+    document.addEventListener('click', function (e) { if (!e.target.closest('.pa-info')) setOpen(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setOpen(false); });
+  }
 })();
