@@ -272,13 +272,13 @@
     '.ohn-vsw button:focus-visible{outline:2px solid #a780ff;outline-offset:1px}',
     '#ohn-top.ohn-mode-table .ohn-deck-wrap{display:none}#ohn-top.ohn-mode-cards #ohn-pnl-slot{display:none}',
     '#ohn-pnl-slot>.sec{margin-top:0}',
-    // OKR Status: el detalle de los KRs vive en el mapa de KRs de B2B; acá queda un acceso.
-    '#okr-col.ohn-okr-link{flex:0 1 320px;min-width:260px}',
-    '.ohn-okrcard{background:#fff;border:1px solid #ebe8f3;border-radius:12px;padding:18px 20px;font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
-    '.ohn-okrcard h4{margin:0 0 6px;font-size:11px;font-weight:700;color:#6b6b85;text-transform:uppercase;letter-spacing:.08em}',
-    '.ohn-okrcard p{margin:0 0 14px;font-size:13px;line-height:1.5;color:#3d3b52}',
-    '.ohn-okrcard a{display:inline-block;background:#550fed;color:#fff;text-decoration:none;font:600 13px Poppins,sans-serif;padding:8px 16px;border-radius:999px}',
-    '.ohn-okrcard a:hover{background:#3d00d1}.ohn-okrcard a:focus-visible{outline:2px solid #a780ff;outline-offset:2px}',
+    // OKR Status: el detalle de los KRs vive en el mapa de KRs de B2B; acá queda una franja con el acceso (se ve con tarjetas y con tabla).
+    '#okr-col.ohn-okr-link{display:none}',
+    '.ohn-okrbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 6px;padding:12px 18px;max-width:1280px;box-sizing:border-box;',
+    '  background:#f3eeff;border:1px solid #d9ccff;border-radius:12px;text-decoration:none;font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
+    '.ohn-okrbar b{font-size:14px;font-weight:700;color:#3d00d1}',
+    '.ohn-okrbar span.go{background:#550fed;color:#fff;font:600 13px Poppins,sans-serif;padding:7px 16px;border-radius:999px;white-space:nowrap}',
+    '.ohn-okrbar:hover span.go{background:#3d00d1}.ohn-okrbar:focus-visible{outline:2px solid #a780ff;outline-offset:2px}',
     // "Ver detalle": el bloque de análisis queda plegado al final.
     '#ohn-detail-wrap{border-top:1px solid #ebe8f3;padding-top:20px}',
     '.ohn-detail-btn{font:600 14px Poppins,sans-serif;color:#550fed;background:#f5f2ff;border:1px solid #d9ccff;border-radius:999px;padding:8px 18px;cursor:pointer}',
@@ -497,7 +497,7 @@
     // mismo lugar y el switch elige cuál se ve. El Cuadro Resumen se saca antes de reescribir #ohn-top para que no se pierda.
     var pnlSec = document.getElementById('pnl-title') && document.getElementById('pnl-title').closest('.sec');
     if (pnlSec && top.contains(pnlSec)) top.parentNode.insertBefore(pnlSec, top.nextSibling);
-    html += readingHtml(st, goal) + deckHtml(st, goal, period) + '<div id="ohn-pnl-slot"></div>' + yearHtml();
+    html += readingHtml(st, goal) + deckHtml(st, goal, period) + '<div id="ohn-pnl-slot"></div>' + okrBar() + yearHtml();
     html += '<div class="ohn-facts">' + marginHtml(st) + benchHtml(st) + okrHtml(st) + '</div>';
     top.innerHTML = html;
     top.classList.toggle('ohn-mode-cards', mode === 'cards');
@@ -518,16 +518,17 @@
   function pnlView() { try { return localStorage.getItem(PNL_VIEW_KEY) === 'table' ? 'table' : 'cards'; } catch (e) { return 'cards'; } }
   // Mapa de KRs de B2B (módulo krs, hermano del Hub: <home>krs).
   var KRS_URL = (home || '/').replace(/\/?$/, '/') + 'krs';
-  // OKR Status: sin el detalle de KRs acá; una tarjeta que lleva al mapa. renderOKR del Hub reescribe #okr-col en cada render.
+  // OKR Status: sin el detalle de KRs acá. La franja (okrBar, fuera de la tabla/tarjetas) lleva al mapa; la columna del Hub se esconde.
+  function okrBar() {
+    return '<a class="ohn-okrbar" href="' + esc(KRS_URL) + '"><b>OKR Status ' + esc(window.FY_TAG || 'FY27') + ' · ' + esc(window._okrHalf || 'H2') +
+      '</b><span class="go">Ver mapa de KRs →</span></a>';
+  }
   function okrLink() {
     var col = document.getElementById('okr-col');
     if (!col) return;
-    var h = (window._okrHalf || 'H2'), fy = window.FY_TAG || 'FY27';
     col.classList.add('ohn-okr-link');
     col.dataset.ohnKrs = '1';
-    col.innerHTML = '<div class="ohn-okrcard"><h4>OKR Status ' + esc(fy) + ' · ' + esc(h) + '</h4>' +
-      '<p>El detalle de los KRs de B2B está en el mapa de KRs: cumplimiento por KR, por mes y por país.</p>' +
-      '<a href="' + esc(KRS_URL) + '">Ver mapa de KRs B2B →</a></div>';
+    col.innerHTML = '';
   }
 
   // ── Barra "Filtrar…" ─────────────────────────────────────────────────────────────────────────
@@ -967,7 +968,7 @@
         return esc(o[k].label) + ' <b class="k-pct ' + cls + '">' + (v < 70 ? '&lt;70' : Math.min(v, 130).toFixed(0)) + '%</b>';
       }).join(' · ');
     };
-    var btn = ' <a class="ohn-okr-go" href="' + esc(KRS_URL) + '">Ver mapa de KRs</a>';
+    var btn = '';   // el acceso al mapa de KRs es la franja de arriba (okrBar)
     if (!all) {
       var one = line(st.okr), h = window._okrHalf ? ' ' + window._okrHalf : '';
       return one ? '<p><span>OKR' + esc(h) + '</span>' + one + btn + '</p>' : '';
