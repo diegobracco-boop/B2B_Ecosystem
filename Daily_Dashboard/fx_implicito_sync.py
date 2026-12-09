@@ -89,6 +89,9 @@ def build_fx_implicito(fetch, hasta: date = None) -> dict:
     hasta = hasta or (date.today() - timedelta(days=1))
     cerrado = last_closed_month()
     desde = _next_month(cerrado)
+    # Solo el primer mes abierto (el que acaba de terminar / está por cerrarse) toma el TC real; los meses
+    # siguientes (dic–mar) siguen con el TC del Run Rate del archivo (2026-12-09, pedido de Gregorio).
+    hasta = min(hasta, _next_month(f"{desde.year}-{desde.month:02d}") - timedelta(days=1))
     meta = {"generated_at": datetime.now().isoformat(timespec="seconds"), "last_closed": cerrado,
             "hasta": str(hasta),
             "fuente": "B2C: sum(c.gross_booking_local_currency) / sum(c.gross_booking), bi_transactional_fact_charges",

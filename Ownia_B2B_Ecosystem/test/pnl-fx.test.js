@@ -71,6 +71,23 @@ test('fxParaOrganic: ACT hasta el último cerrado, RR después; LRR solo despué
   assert.throws(() => fxParaOrganic([], { ultimoCerrado: '2026-10-01', lrrHasta: '2026-09-01' }), /actuals/);
 });
 
+test('fxParaOrganic: actHasta extiende el ACT más allá del último cerrado (nov real, dic RR)', () => {
+  const { fxParaOrganic } = require('../server/pnl-fx');
+  const rows = [
+    { scenario: 'ACT', year: 'FY27', mes: 11, currency: 'Brazil', rate: 5.47 },
+    { scenario: 'ACT', year: 'FY27', mes: 12, currency: 'Brazil', rate: 5.2 },
+    { scenario: 'RR', year: 'FY27', mes: 11, currency: 'Brazil', rate: 5.17 },
+    { scenario: 'RR', year: 'FY27', mes: 12, currency: 'Brazil', rate: 5.3 },
+    { scenario: 'BGT', year: 'FY27', mes: 11, currency: 'Brazil', rate: 5.8 },
+    { scenario: 'FC1', year: 'FY27', mes: 11, currency: 'Brazil', rate: 5.6 },
+  ];
+  const { fx } = fxParaOrganic(rows, { ultimoCerrado: '2026-10-01', lrrHasta: '2026-09-01', actHasta: '2026-11-01' });
+  assert.deepEqual(fx.actuals, { 'brasil§2026-11': 5.47, 'brasil§2026-12': 5.3 });
+  // actHasta anterior al último cerrado no lo achica
+  const r2 = fxParaOrganic(rows, { ultimoCerrado: '2026-12-01', lrrHasta: '2026-09-01', actHasta: '2026-11-01' });
+  assert.deepEqual(r2.fx.actuals, { 'brasil§2026-11': 5.47, 'brasil§2026-12': 5.2 });
+});
+
 test('gas-extras/fx-consolidador.js: readFxTable_ y _fxMod_ salen del host; sin FX falla con el motivo', () => {
   const vm = require('vm');
   const code = fs.readFileSync(path.join(__dirname, '..', 'server', 'gas-extras', 'fx-consolidador.js'), 'utf8');

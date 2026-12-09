@@ -14,6 +14,8 @@ const FX_CHECK_MS = 10 * 60 * 1000;   // la tabla de FX se relee como mucho cada
 const CHECK_MS = 60 * 1000;
 const ULTIMO_CERRADO_DEFAULT = '2026-10-01';   // último mes con actuals cerrados: se mueve a mano en cada cierre (APP_SECRETS.PNL_ULTIMO_CERRADO)
 
+const FX_ACT_HASTA_DEFAULT = '2026-11-01';   // TC de noviembre = ACT (real); dic–mar siguen con RR
+
 function createPnlFuente(cfg, { consolidador, log = () => {}, onChange = () => {}, now = () => Date.now(), ajustes } = {}) {
   const secretos = (cfg && cfg.secrets) || {};
   const pedido = secretos.PNL_ULTIMO_CERRADO;
@@ -21,6 +23,8 @@ function createPnlFuente(cfg, { consolidador, log = () => {}, onChange = () => {
   // Hasta qué mes el Last RR es actual (el resto sale del LRR de la tabla). Por defecto el mes anterior al último cerrado; se pisa con
   // APP_SECRETS.PNL_LRR_HASTA si conso carga una ronda de LRR hecha con otro corte.
   const lrrHasta = /^\d{4}-\d{2}-01$/.test(secretos.PNL_LRR_HASTA || '') ? secretos.PNL_LRR_HASTA : mesAnterior(ultimoCerrado);
+  // Último mes cuyo TC organic sale de ACT (el real), aunque el P&L siga con el mes abierto; después, RR. Se pisa con APP_SECRETS.PNL_FX_ACT_HASTA.
+  const fxActHasta = /^\d{4}-\d{2}-01$/.test(secretos.PNL_FX_ACT_HASTA || '') ? secretos.PNL_FX_ACT_HASTA : FX_ACT_HASTA_DEFAULT;
   const st = { mgr: null, errorMgr: null, sinMapearMgr: null, hub: null, errorHub: null, sinMapearHub: null, tieneColumnaVersion: null, fx: null, errorFx: null, fxVersion: null, fxLeidoEn: 0, canon: null, sinMapear: null, version: null, publicadoEn: null, construidoEn: null, revisadoEn: 0, error: null, filas: {} };
   let enCurso = null;
 
@@ -68,7 +72,7 @@ function createPnlFuente(cfg, { consolidador, log = () => {}, onChange = () => {
       const r = await consolidador.leer('fx');
       if (!r.ok) throw new Error(r.error);
       const antes = st.fxVersion;
-      st.fx = fxParaOrganic(r.data.rows, { ultimoCerrado, lrrHasta }).fx; st.errorFx = null; st.fxVersion = r.data.version;
+      st.fx = fxParaOrganic(r.data.rows, { ultimoCerrado, lrrHasta, actHasta: fxActHasta }).fx; st.errorFx = null; st.fxVersion = r.data.version;
       if (avisar && antes !== null && antes !== st.fxVersion) onChange(st.version);
     } catch (e) { st.errorFx = e.message || String(e); log({ level: 'error', msg: 'pnl-fuente: no se pudo leer el FX del consolidador', error: st.errorFx }); }
   }

@@ -99,8 +99,10 @@ function compararFx(conso, drive, { top = 30 } = {}) {
  *  - España NO se convierte (el xlsx no la tenía): ver SIN_CONVERTIR.
  */
 const SIN_CONVERTIR = new Set(['espana']);
-function fxParaOrganic(rows, { ultimoCerrado, lrrHasta }) {
-  const corte = String(ultimoCerrado).slice(0, 7);
+function fxParaOrganic(rows, { ultimoCerrado, lrrHasta, actHasta }) {
+  // `actHasta` (AAAA-MM-01): último mes cuyo TC sale de ACT aunque el P&L no lo haya cerrado todavía (2026-12-09: nov real, dic–mar RR).
+  // Nunca antes del último cerrado.
+  const corte = [ultimoCerrado, actHasta].filter(Boolean).map((s) => String(s).slice(0, 7)).sort().pop();
   const corteLrr = String(lrrHasta).slice(0, 7);
   const base = fxDesdeConso(rows);
   const rr = fxDesdeConso((rows || []).filter((r) => norm(r.scenario) === 'rr').map((r) => ({ ...r, scenario: 'ACT' }))).fx.actuals;
