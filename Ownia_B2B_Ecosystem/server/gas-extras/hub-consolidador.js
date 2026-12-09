@@ -13,7 +13,7 @@
 // 2026-11-30 (Diego): true otra vez. El LRR que conso cargó el 30/11 no cuadra con lo presentado (OC H2 oct-mar 33,76 nominal contra
 // 32,84 de lastrunrate.json = LastRunRate_OC del 3/11 + Reverso AxI, 31,44 organic): el Last RR vuelve a salir de Drive.
 // 2026-12-09: false. El goal "Run Rate" del Hub (serie lrr) es ACT hasta lrrHasta + el escenario RR vigente de la tabla (pnl-consolidador.js,
-// buildHubCanonicals), no la ronda anterior de Drive. El Accounting sigue con su propio flag.
+// especificacion), no la ronda anterior de Drive. Igual en el Accounting (su propio flag, también false).
 var LRR_DESDE_DRIVE_ = false;
 var _hubOrigReadJson_ = readJson_;
 var _hubOrigLastMod_ = _getJsonsLastMod_;

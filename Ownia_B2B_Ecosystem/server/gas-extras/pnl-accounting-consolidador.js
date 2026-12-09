@@ -12,7 +12,9 @@
 // (especificacion en pnl-consolidador.js); en nov-mar ya coincide con lastrunrate.json. Con true vuelve a leer Drive.
 // 2026-11-30 (Diego): true otra vez. El LRR que conso cargó el 30/11 no cuadra con lo presentado (OC H2 oct-mar 33,76 nominal contra
 // 32,84 de lastrunrate.json = LastRunRate_OC del 3/11 + Reverso AxI, 31,44 organic): el Last RR vuelve a salir de Drive.
-var LRR_DESDE_DRIVE_ = true;
+// 2026-12-09: false. El goal "Run Rate" del Accounting (serie lrr) es ACT hasta lrrHasta + el escenario RR vigente de la tabla (igual que el Hub),
+// no la ronda anterior de Drive.
+var LRR_DESDE_DRIVE_ = false;
 var _consOrigRead_ = _readCanonical_;
 var _consOrigMaxMod_ = _canonicalsMaxMod_;
 

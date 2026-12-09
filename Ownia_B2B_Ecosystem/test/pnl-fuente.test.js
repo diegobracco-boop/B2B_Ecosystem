@@ -325,11 +325,10 @@ function almacenLrr(updatedAt) {
   return { get: (id) => (id === LRR_ID ? entry : null), findByName: () => [], inFolder: () => [], hasFolder: () => false, listMeta: () => [] };
 }
 
-test('P&L Accounting: el LRR sale de lastrunrate.json (LRR_DESDE_DRIVE_ = true, y el cache sigue también al archivo); con false, de la tabla', async () => {
+test('P&L Accounting: el goal Run Rate sale de la tabla (LRR_DESDE_DRIVE_ = false desde 2026-12-09); con true, de lastrunrate.json y el cache sigue también al archivo', async () => {
   const { canon } = buildCanonicals({ cols: COLS, rows: FILAS }, { ajustes: { cols: [], rows: [] } });
   const p = new GasProject(conso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: almacenLrr(9999), pnlCanon: () => ({ canon, modificado: 4242 }) });
-  assert.equal(evalEn(p, 'LRR_DESDE_DRIVE_'), true);
-  evalEn(p, 'LRR_DESDE_DRIVE_ = false');
+  assert.equal(evalEn(p, 'LRR_DESDE_DRIVE_'), false);
   assert.equal(evalEn(p, '_readCanonical_(CANONICAL_IDS_.lrr).meta.concepto'), 'lrr');
   assert.equal(evalEn(p, '_canonicalsMaxMod_()'), 4242);
   evalEn(p, 'LRR_DESDE_DRIVE_ = true');

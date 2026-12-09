@@ -131,7 +131,7 @@ function _fxShiftYm_(ym, dy) { return (parseInt(ym.slice(0, 4), 10) + dy) + ym.s
 function organicConverter_(target, src) {
   var fx = readFxTable_();
   var act = fx[src || 'actuals'], tgt = (target === 'ly') ? null : fx[target];
-  if (src === 'lrr') {
+  if (src === 'lrr' || src === 'rr') {
     var lrrTc = act;
     act = {};
     Object.keys(fx.actuals).forEach(function(k) { act[k] = fx.actuals[k]; });
@@ -230,7 +230,8 @@ function epmOrganicSetup_(jData, organic, goalSource, baselineScen) {
     }
     // Goal Last RR: actuals (a TC Actuals) + LRR (a TC LRR), los dos a TC Budget
     (ORGANIC_LRR_GOALS_[goalSource] || []).forEach(function(p) {
-      var convL = organicConverter_('budget', p[1]);
+      // En Ownia el TC de la ronda es el del escenario RR (fx.rr, 2026-12-09); con el xlsx de Drive, el del LRR.
+      var convL = organicConverter_('budget', (p[1] === 'lrr' && readFxTable_().rr) ? 'rr' : p[1]);
       _ORG_GOAL_SCEN_[p[0]] = epmOrganicScen_(jData, p[0], 'budget@' + p[1], convL);
       Object.keys(convL.missing).forEach(function(k) { missing[k] = true; });
     });
