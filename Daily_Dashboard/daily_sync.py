@@ -2536,7 +2536,7 @@ def _get_drive_service():
     return build("drive", "v3", credentials=creds)
 
 
-def _download_json_from_drive(filename: str, folder_id: str = DRIVE_FOLDER_ID):
+def _download_json_from_drive(filename: str, folder_id: str = DRIVE_FOLDER_ID, strict: bool = False):
     """Descarga y parsea un JSON ya publicado en Drive. None si no existe o falla
     (usado como fallback de Forecast, ver más abajo — nunca debe cortar la corrida)."""
     try:
@@ -2551,6 +2551,8 @@ def _download_json_from_drive(filename: str, folder_id: str = DRIVE_FOLDER_ID):
         content = service.files().get_media(fileId=files[0]["id"]).execute()
         return json.loads(content)
     except Exception as e:
+        if strict:   # el que llama NO puede seguir con "no existe": una lectura fallida no debe pisar el archivo con vacío
+            raise
         print(f"  WARN no se pudo leer {filename} de Drive (fallback de Forecast): {e}")
         return None
 
@@ -2834,7 +2836,7 @@ elif fx_impl_payload is not None:
 print("\n--- Partners API (KR Global B2B API, congelado mensual) ---")
 try:
     import partners_api_sync as _pas
-    _pas_payload = _pas.build_payload(fetch, _download_json_from_drive(_pas.SNAPSHOT_FILE_NAME) or {})
+    _pas_payload = _pas.build_payload(fetch, _download_json_from_drive(_pas.SNAPSHOT_FILE_NAME, strict=True) or {})
     if _pas_payload is not None:
         upload_to_drive(json.dumps(_pas_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), _pas.SNAPSHOT_FILE_NAME)
 except (Exception, SystemExit) as e:

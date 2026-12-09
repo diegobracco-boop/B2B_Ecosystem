@@ -176,17 +176,25 @@ def build_payload(fetch, prev, hoy=None):
     hoy = hoy or date.today()
     prev = prev or {}
     meses = dict(prev.get("meses") or {})
-    ym = _mes_anterior(hoy)
-    if ym >= DESDE and ym not in meses:
-        if hoy.weekday() < 5 and hoy.day <= FREEZE_MAX_DAY:
+    # Congela el mes anterior el primer dia habil; si esa ventana se pierde (o un mes quedo sin congelar, 2026-12-09: octubre y
+    # noviembre se perdieron), se congela igual en la corrida siguiente, marcado "congelado_tarde", para no dejar el KR en blanco.
+    en_ventana = hoy.weekday() < 5 and hoy.day <= FREEZE_MAX_DAY
+    ultimo = _mes_anterior(hoy)
+    y, m = int(DESDE[:4]), int(DESDE[5:7])
+    while f"{y}-{m:02d}" <= ultimo:
+        ym = f"{y}-{m:02d}"
+        if ym not in meses:
             r = contar_mes(fetch, ym)
+            tarde = not (en_ventana and ym == ultimo)
             r.update({"congelado_at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "congelado_el": str(hoy)})
+            if tarde:
+                r["congelado_tarde"] = True
             meses[ym] = r
-            print(f"  [Partners API] {ym} CONGELADO el {hoy}: {r['total']:.0f} partners ({r['codigos']} codigos, "
+            print(f"  [Partners API] {ym} CONGELADO el {hoy}{' (tarde)' if tarde else ''}: {r['total']:.0f} partners ({r['codigos']} codigos, "
                   f"{len(r['sin_cartera'])} fuera de la cartera)")
-        else:
-            print(f"  AVISO [Partners API] {ym} sin congelar y hoy ({hoy}) no es dia habil de los primeros {FREEZE_MAX_DAY} del mes: "
-                  f"congelarlo a mano  (python Daily_Dashboard/partners_api_sync.py --freeze {ym})")
+        m += 1
+        if m > 12:
+            y, m = y + 1, 1
     # Meses congelados antes de que existiera "hoteles_global" (KR nuevo, 2026-11-25): se calcula UNA vez y se agrega solo ese campo;
     # el resto del mes congelado (total, por_pais, detalle del KR vigente) no se toca. Queda marcado con la fecha en que se calculo.
     for ym_c in sorted(meses):
