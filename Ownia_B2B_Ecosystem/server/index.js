@@ -527,7 +527,7 @@ function createApp(opts = {}) {
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
       if (!realtime) return sendJson(res, 404, { error: 'No encontrado' });
       try {
-        return sendJson(res, 200, await realtime.get({ force: url.searchParams.get('refresh') === '1' }));
+        return await sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(await realtime.get({ force: url.searchParams.get('refresh') === '1' })));
       } catch (e) {
         const status = e.status || 502;
         log({ level: 'error', msg: 'realtime falló', error: e.message || String(e) });
