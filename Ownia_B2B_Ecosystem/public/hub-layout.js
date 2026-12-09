@@ -274,7 +274,9 @@
     '#ohn-pnl-slot>.sec{margin-top:0}',
     // OKR Status: el detalle de los KRs vive en el mapa de KRs de B2B; acá queda una franja con el acceso (se ve con tarjetas y con tabla).
     '#okr-col.ohn-okr-link{display:none}',
-    '.ohn-okrbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 6px;padding:12px 18px;max-width:1280px;box-sizing:border-box;',
+    // "Share B2B + B2B2C en Portfolio" al lado del Cuadro Resumen (donde estaba el OKR); si no entra, baja.
+    '.pnl-okr-wrap{flex-wrap:wrap}.pnl-okr-wrap>#share-card{flex:0 0 auto;margin-top:0!important}',
+    '.ohn-okrbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;padding:12px 18px;max-width:1280px;box-sizing:border-box;',
     '  background:#f3eeff;border:1px solid #d9ccff;border-radius:12px;text-decoration:none;font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
     '.ohn-okrbar b{font-size:14px;font-weight:700;color:#3d00d1}',
     '.ohn-okrbar span.go{background:#550fed;color:#fff;font:600 13px Poppins,sans-serif;padding:7px 16px;border-radius:999px;white-space:nowrap}',
@@ -497,13 +499,15 @@
     // mismo lugar y el switch elige cuál se ve. El Cuadro Resumen se saca antes de reescribir #ohn-top para que no se pierda.
     var pnlSec = document.getElementById('pnl-title') && document.getElementById('pnl-title').closest('.sec');
     if (pnlSec && top.contains(pnlSec)) top.parentNode.insertBefore(pnlSec, top.nextSibling);
-    html += readingHtml(st, goal) + deckHtml(st, goal, period) + '<div id="ohn-pnl-slot"></div>' + okrBar() + yearHtml();
+    html = okrBar() + html + readingHtml(st, goal) + deckHtml(st, goal, period) + '<div id="ohn-pnl-slot"></div>' + yearHtml();
     html += '<div class="ohn-facts">' + marginHtml(st) + benchHtml(st) + okrHtml(st) + '</div>';
     top.innerHTML = html;
     top.classList.toggle('ohn-mode-cards', mode === 'cards');
     top.classList.toggle('ohn-mode-table', mode === 'table');
     var slot = top.querySelector('#ohn-pnl-slot');
     if (slot && pnlSec) slot.appendChild(pnlSec);
+    var share = document.getElementById('share-card'), okrw = pnlSec && pnlSec.querySelector('.pnl-okr-wrap');
+    if (share && okrw && share.parentNode !== okrw) okrw.appendChild(share);   // el Hub lo sigue llenando por id
     var sw = top.querySelector('.ohn-vsw');
     if (sw) sw.onclick = function (ev) {
       var v = ev.target && ev.target.dataset && ev.target.dataset.v;
