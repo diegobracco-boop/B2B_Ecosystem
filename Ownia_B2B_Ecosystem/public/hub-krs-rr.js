@@ -329,7 +329,7 @@
   // ── Botón "Ver detalle" en la cabecera del OKR Status (renderOKR del Hub reescribe #okr-col: se vuelve a poner) ──
   function addBtn() {
     var col = document.getElementById('okr-col'), hdr = col && col.firstElementChild;
-    if (!hdr || col.querySelector('.okr-placeholder')) return;
+    if (!hdr || col.querySelector('.okr-placeholder') || col.dataset.ohnKrs) return;   // ohnKrs: hub-layout.js dejó un acceso al mapa de KRs en vez de la tabla
     var bar = hdr.lastElementChild;
     if (!bar || !/OKR Status/.test(hdr.textContent || '')) return;
     var cur = col.querySelector('.krr-open-btn');

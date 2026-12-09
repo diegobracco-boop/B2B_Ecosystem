@@ -263,8 +263,22 @@
     '.ohn-facts p{font-size:14px;color:#3d3b52;margin:0;padding-left:104px;text-indent:-104px}',
     '.ohn-facts p > span{display:inline-block;text-indent:0;width:104px;font-weight:600;color:#12111e}',
     '.ohn-okr-note{font-style:normal;font-size:12px;color:#8a88a0;margin-left:4px}',
-    '.ohn-okr-go{font:600 12px Poppins,sans-serif;color:#550fed;background:none;border:none;padding:0 0 0 6px;cursor:pointer;text-decoration:underline}',
+    '.ohn-okr-go{font:600 12px Poppins,sans-serif;color:#550fed;background:none;border:none;padding:0 0 0 6px;cursor:pointer;text-decoration:underline}',   // <a> hacia el mapa de KRs
     '.ohn-legend{font-size:11.5px;color:#8a88a0;margin-top:8px}',
+    // Switch Tarjetas / Tabla (2026-12-09): la misma información en dos visuales, una por vez (las dos se usan en presentaciones distintas).
+    '.ohn-vsw{display:inline-flex;gap:2px;background:#f4f2f9;border-radius:8px;padding:2px;margin-left:auto}',
+    '.ohn-vsw button{border:none;background:none;font:600 12.5px Poppins,sans-serif;color:#6b6b85;padding:5px 12px;border-radius:6px;cursor:pointer}',
+    '.ohn-vsw button[aria-pressed="true"]{background:#fff;color:#3d00d1;box-shadow:0 1px 3px rgba(18,17,30,.16)}',
+    '.ohn-vsw button:focus-visible{outline:2px solid #a780ff;outline-offset:1px}',
+    '#ohn-top.ohn-mode-table .ohn-deck-wrap{display:none}#ohn-top.ohn-mode-cards #ohn-pnl-slot{display:none}',
+    '#ohn-pnl-slot>.sec{margin-top:0}',
+    // OKR Status: el detalle de los KRs vive en el mapa de KRs de B2B; acá queda un acceso.
+    '#okr-col.ohn-okr-link{flex:0 1 320px;min-width:260px}',
+    '.ohn-okrcard{background:#fff;border:1px solid #ebe8f3;border-radius:12px;padding:18px 20px;font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
+    '.ohn-okrcard h4{margin:0 0 6px;font-size:11px;font-weight:700;color:#6b6b85;text-transform:uppercase;letter-spacing:.08em}',
+    '.ohn-okrcard p{margin:0 0 14px;font-size:13px;line-height:1.5;color:#3d3b52}',
+    '.ohn-okrcard a{display:inline-block;background:#550fed;color:#fff;text-decoration:none;font:600 13px Poppins,sans-serif;padding:8px 16px;border-radius:999px}',
+    '.ohn-okrcard a:hover{background:#3d00d1}.ohn-okrcard a:focus-visible{outline:2px solid #a780ff;outline-offset:2px}',
     // "Ver detalle": el bloque de análisis queda plegado al final.
     '#ohn-detail-wrap{border-top:1px solid #ebe8f3;padding-top:20px}',
     '.ohn-detail-btn{font:600 14px Poppins,sans-serif;color:#550fed;background:#f5f2ff;border:1px solid #d9ccff;border-radius:999px;padding:8px 18px;cursor:pointer}',
@@ -471,19 +485,49 @@
     }).join('');
     var fBtn = document.querySelector('#ownia-hubnav .ohn-filters-btn');
     if (fBtn) fBtn.setAttribute('aria-expanded', String(!!st.filtersExpanded));
+    var mode = pnlView();
     var html = '<div class="ohn-ctx">' +
       (period ? '<span class="ohn-period">' + esc(period) + '</span>' : '') +
       '<span class="ohn-pill"><b>' + esc(bizName(st) || LOB_NAME[current] || '') + '</b></span>' + pills +
+      '<span class="ohn-vsw" role="group" aria-label="Visual del resumen">' +
+      '<button type="button" data-v="cards" aria-pressed="' + (mode === 'cards') + '">Tarjetas</button>' +
+      '<button type="button" data-v="table" aria-pressed="' + (mode === 'table') + '">Tabla</button></span>' +
       '</div>';
-    html += readingHtml(st, goal) + deckHtml(st, goal, period) + yearHtml();
+    // Las dos visuales muestran lo mismo: la grilla de tarjetas y el Cuadro Resumen P&L (el nodo del Hub, que se sigue llenando) van en el
+    // mismo lugar y el switch elige cuál se ve. El Cuadro Resumen se saca antes de reescribir #ohn-top para que no se pierda.
+    var pnlSec = document.getElementById('pnl-title') && document.getElementById('pnl-title').closest('.sec');
+    if (pnlSec && top.contains(pnlSec)) top.parentNode.insertBefore(pnlSec, top.nextSibling);
+    html += readingHtml(st, goal) + deckHtml(st, goal, period) + '<div id="ohn-pnl-slot"></div>' + yearHtml();
     html += '<div class="ohn-facts">' + marginHtml(st) + benchHtml(st) + okrHtml(st) + '</div>';
     top.innerHTML = html;
-    var okrBtn = top.querySelector('.ohn-okr-go');
-    if (okrBtn) okrBtn.onclick = function () {
-      var wrap = document.getElementById('ohn-detail-wrap'), col = document.getElementById('okr-col');
-      if (wrap && !wrap.classList.contains('open')) wrap.querySelector('.ohn-detail-btn').click();
-      if (col) setTimeout(function () { col.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+    top.classList.toggle('ohn-mode-cards', mode === 'cards');
+    top.classList.toggle('ohn-mode-table', mode === 'table');
+    var slot = top.querySelector('#ohn-pnl-slot');
+    if (slot && pnlSec) slot.appendChild(pnlSec);
+    var sw = top.querySelector('.ohn-vsw');
+    if (sw) sw.onclick = function (ev) {
+      var v = ev.target && ev.target.dataset && ev.target.dataset.v;
+      if (!v) return;
+      try { localStorage.setItem(PNL_VIEW_KEY, v); } catch (e) { /* sin storage: solo esta vista */ }
+      top.classList.toggle('ohn-mode-cards', v === 'cards');
+      top.classList.toggle('ohn-mode-table', v === 'table');
+      Array.prototype.forEach.call(sw.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === v)); });
     };
+  }
+  var PNL_VIEW_KEY = 'ohn-hub-pnl-view';
+  function pnlView() { try { return localStorage.getItem(PNL_VIEW_KEY) === 'table' ? 'table' : 'cards'; } catch (e) { return 'cards'; } }
+  // Mapa de KRs de B2B (módulo krs, hermano del Hub: <home>krs).
+  var KRS_URL = (home || '/').replace(/\/?$/, '/') + 'krs';
+  // OKR Status: sin el detalle de KRs acá; una tarjeta que lleva al mapa. renderOKR del Hub reescribe #okr-col en cada render.
+  function okrLink() {
+    var col = document.getElementById('okr-col');
+    if (!col) return;
+    var h = (window._okrHalf || 'H2'), fy = window.FY_TAG || 'FY27';
+    col.classList.add('ohn-okr-link');
+    col.dataset.ohnKrs = '1';
+    col.innerHTML = '<div class="ohn-okrcard"><h4>OKR Status ' + esc(fy) + ' · ' + esc(h) + '</h4>' +
+      '<p>El detalle de los KRs de B2B está en el mapa de KRs: cumplimiento por KR, por mes y por país.</p>' +
+      '<a href="' + esc(KRS_URL) + '">Ver mapa de KRs B2B →</a></div>';
   }
 
   // ── Barra "Filtrar…" ─────────────────────────────────────────────────────────────────────────
@@ -923,7 +967,7 @@
         return esc(o[k].label) + ' <b class="k-pct ' + cls + '">' + (v < 70 ? '&lt;70' : Math.min(v, 130).toFixed(0)) + '%</b>';
       }).join(' · ');
     };
-    var btn = ' <button type="button" class="ohn-okr-go">Ver KRs</button>';
+    var btn = ' <a class="ohn-okr-go" href="' + esc(KRS_URL) + '">Ver mapa de KRs</a>';
     if (!all) {
       var one = line(st.okr), h = window._okrHalf ? ' ' + window._okrHalf : '';
       return one ? '<p><span>OKR' + esc(h) + '</span>' + one + btn + '</p>' : '';
@@ -1126,14 +1170,14 @@
       wrap.className = 'sec';   // el Hub muestra/oculta los .sec del P&L al cambiar de sección
       wrap.id = 'ohn-detail-wrap';
       wrap.innerHTML = '<button type="button" class="ohn-detail-btn" aria-expanded="false" aria-controls="ohn-detail"></button>' +
-        '<p class="ohn-detail-sub">Cuadro Resumen y OKR · Gross Bookings y Net Revenue por grupo y por concepto · ' +
+        '<p class="ohn-detail-sub">Bridges de Gross Bookings, Net Revenue y Operating Contribution por grupo y por concepto · ' +
         'benchmark completo vs B2C · evolución comparada con B2C</p><div id="ohn-detail"></div>';
       evoSec.parentNode.insertBefore(wrap, evoSec.nextSibling);
       var det = wrap.querySelector('#ohn-detail');
-      var pnlSec = document.getElementById('pnl-title') && document.getElementById('pnl-title').closest('.sec');
-      var more = document.createElement('div'); more.id = 'ohn-wf-more'; more.className = 'wf-grid';
+      var wfSec = document.getElementById('wf-grid') && document.getElementById('wf-grid').closest('.sec');
       // Las tablas de YoY quedan en su lugar del Hub, debajo del gráfico de evolución: se leen de corrido.
-      [pnlSec, more, document.getElementById('comp-pnl-section'), document.getElementById('breakdown-section'),
+      // El Cuadro Resumen ya no va acá: está arriba, junto a las tarjetas (renderTop).
+      [wfSec, document.getElementById('comp-pnl-section'), document.getElementById('breakdown-section'),
         document.getElementById('drilldown-section')].forEach(function (el) { if (el) det.appendChild(el); });
       setupDrillTabs();
       wrap.querySelector('.ohn-detail-btn').onclick = function () {
@@ -1150,29 +1194,29 @@
       var gl = goalOf(st)[1], per = document.getElementById('period-label-bar');
       var sel = (st.selectedPeriods || []).slice().sort(), last = st.filters && st.filters.lastActuals;
       var base = sel.length && last && sel[sel.length - 1] <= last ? 'Real' : 'Real + proyección';
-      wfT.textContent = '¿Dónde está el desvío de Operating Contribution? ' + base + ' vs ' + gl + (per ? ' · ' + label(per) : '');
+      wfT.textContent = '¿Dónde está el desvío? Gross Bookings, Net Revenue y Operating Contribution · ' + base + ' vs ' + gl + (per ? ' · ' + label(per) : '');
     }
-    Array.prototype.forEach.call(document.querySelectorAll('#wf-grid td, #ohn-wf-more td'), function (td) {
+    Array.prototype.forEach.call(document.querySelectorAll('#wf-grid td'), function (td) {
       if (td.children.length) return;
       var t = td.textContent.trim();
       if (t === 'Baseline YoY %') td.textContent = 'vs año pasado';
       else if (t === 'Actuals + RR') td.textContent = 'Real + proyección';
     });
-    // Waterfalls: el Hub vacía #wf-grid en cada render; el de Operating Contribution queda a la vista, los otros en el detalle.
-    var grid = document.getElementById('wf-grid'), more2 = document.getElementById('ohn-wf-more');
-    if (grid && more2) {
-      more2.innerHTML = '';
-      var kids = Array.prototype.slice.call(grid.children);
-      var keep = kids.filter(function (c) { return c.querySelector('#wfc-oc'); })[0] || kids[0];
-      kids.forEach(function (c) { if (c !== keep) more2.appendChild(c); });
-      if (keep && !keep.parentNode.querySelector('.ohn-wf-note')) {
-        var note = document.createElement('p');
-        note.className = 'ohn-wf-note';
-        note.textContent = 'Hispa = Argentina, Chile, Colombia, Perú y Ecuador · Globales = Other Countries · ' +
-          'OPS+RG revierte el COI de Brasil. El Budget trae el COI y su reversión en todos los meses; el Run Rate, ninguno de los dos: ' +
-          'en los meses proyectados, Brasil y OPS+RG se compensan entre sí.';
-        keep.parentNode.appendChild(note);
-      }
+    // Waterfalls: el Hub arma #wf-grid en cada render con Operating Contribution primero; acá quedan juntos, en orden GB, NR, OC.
+    var grid = document.getElementById('wf-grid');
+    if (grid && grid.children.length) {
+      var ORDER = ['wfc-gb', 'wfc-nr', 'wfc-oc'], pos = function (c) {
+        for (var i = 0; i < ORDER.length; i++) if (c.querySelector('#' + ORDER[i])) return i;
+        return ORDER.length;
+      };
+      Array.prototype.slice.call(grid.children).filter(function (c) { return !c.classList.contains('ohn-wf-note'); })
+        .sort(function (a, b) { return pos(a) - pos(b); }).forEach(function (c) { grid.appendChild(c); });
+      var note = grid.querySelector('.ohn-wf-note') || document.createElement('p');
+      note.className = 'ohn-wf-note';
+      note.textContent = 'Hispa = Argentina, Chile, Colombia, Perú y Ecuador · Globales = Other Countries · ' +
+        'OPS+RG revierte el COI de Brasil. El Budget trae el COI y su reversión en todos los meses; el Run Rate, ninguno de los dos: ' +
+        'en los meses proyectados, Brasil y OPS+RG se compensan entre sí.';
+      grid.appendChild(note);
     }
   }
 
@@ -1269,6 +1313,7 @@
     });
     wrap('toggleFiltersPanel', function () { renderTop(); syncDrawer(true); });
     wrap('renderOKR', renderTop);
+    wrap('renderOKR', okrLink);   // sin el detalle de KRs: tarjeta que lleva al mapa de KRs B2B
     // Las tablas de OKR abren en H2, aunque el período sea de H1: es el semestre en juego y el único con KR Global B2B API. H1 queda en su botón.
     var okrH2Done = /[?&]embedded=1(&|$)/.test(location.search);
     wrap('renderOKR', function () {
