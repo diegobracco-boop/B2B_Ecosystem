@@ -136,6 +136,25 @@ def _conso():
     return pnl_conso
 
 
+def _reintentos_drive():
+    """Cuota "Units per minute per user" de Drive (2026-12-09): tras bajar el JSON grande del Daily, las consultas siguientes devolvían 403
+    rateLimitExceeded y el builder seguía en silencio SIN altas_directas / price_comp / sales_density. execute() reintenta con backoff."""
+    try:
+        from googleapiclient.http import HttpRequest
+    except ImportError:
+        return
+    if getattr(HttpRequest.execute, "_okr_reintentos", False):
+        return
+    orig = HttpRequest.execute
+    def execute(self, http=None, num_retries=0):
+        return orig(self, http=http, num_retries=max(num_retries, 6))
+    execute._okr_reintentos = True
+    HttpRequest.execute = execute
+
+
+_reintentos_drive()
+
+
 def _download_json(svc, file_id, label):
     # Los canónicos del P&L (baseline, budget, actuals, runrate, forecast, ...) vienen del consolidador; el resto (okr.json, el JSON del
     # Daily, ...) sigue en Drive. Si el consolidador no responde esto LANZA: no se cae a Drive en silencio (PNL_FUENTE=drive es la salida
@@ -148,8 +167,17 @@ def _download_json(svc, file_id, label):
     dl  = MediaIoBaseDownload(buf, svc.files().get_media(fileId=file_id),
                               chunksize=8 * 1024 * 1024)
     done = False
+    esperas = 0
     while not done:
-        _, done = dl.next_chunk()
+        try:
+            _, done = dl.next_chunk()
+        except Exception as e:   # cuota "Units per minute per user" de Drive (2026-12-09, daily_b2b2c_data.json): esperar y seguir del mismo punto
+            if 'rateLimitExceeded' in str(e) and esperas < 12:
+                esperas += 1
+                print(f"  [Drive] {label}: cuota por minuto agotada, espero 30 s ({esperas}/12)")
+                import time; time.sleep(30)
+                continue
+            raise
     buf.seek(0)
     data = json.load(buf)
     print(f"  [Drive] {label}: OK")
