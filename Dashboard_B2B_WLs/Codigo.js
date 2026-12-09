@@ -172,7 +172,8 @@ function lastRunRateRows_(baseRows) {
 function lastRunRateRowsOrg_(baseRows) {
   var p = LAST_ACTUALS_YM.split('-'), corte = Date.UTC(+p[0], +p[1] - 1, 1);
   var a = applyOrganic_(baseRows.filter(function(r) { return r['fecha'] < corte; }), 'budget', 'actuals');
-  var l = applyOrganic_(readJson_(JSON_IDS.lastrunrate).filter(function(r) { return r['fecha'] >= corte; }), 'budget', 'lrr');
+  // En Ownia el TC de la ronda es el del escenario RR (fx.rr); con el xlsx de Drive, el del LRR.
+  var l = applyOrganic_(readJson_(JSON_IDS.lastrunrate).filter(function(r) { return r['fecha'] >= corte; }), 'budget', readFxTable_().rr ? 'rr' : 'lrr');
   var missing = a.missing.slice();
   l.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
   return { rows: a.rows.concat(l.rows), missing: missing };
@@ -557,7 +558,7 @@ function readFxTable_() {
 function applyOrganic_(rows, target, src) {
   var fx = readFxTable_();
   var act = fx[src || 'actuals'], tgt = (target === 'ly') ? null : fx[target];
-  if (src === 'lrr') {   // Last RR: TC de su ronda; en los meses sin TC LRR (cerrados al hacerla), TC Actuals
+  if (src === 'lrr' || src === 'rr') {   // goal Run Rate: TC de su ronda; en los meses sin TC de ronda (cerrados al hacerla), TC Actuals
     var lrrTc = act;
     act = {};
     Object.keys(fx.actuals).forEach(function(k) { act[k] = fx.actuals[k]; });

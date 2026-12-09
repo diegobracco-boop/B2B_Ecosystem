@@ -66,6 +66,7 @@ test('fxParaOrganic: ACT hasta el último cerrado, RR después; LRR solo despué
   assert.deepEqual(fx, {
     actuals: { 'brasil§2026-10': 5.38, 'brasil§2026-11': 5.65 },
     budget: { 'brasil§2026-11': 5.8 }, forecast: { 'brasil§2026-11': 5.6 }, lrr: { 'brasil§2026-10': 5.19 },
+    rr: { 'brasil§2026-10': 9, 'brasil§2026-11': 5.65 },   // TC de la ronda RR desde el mes siguiente a lrrHasta (goal Run Rate del Hub)
   });
   assert.throws(() => fxParaOrganic([], { ultimoCerrado: '2026-10-01', lrrHasta: '2026-09-01' }), /actuals/);
 });

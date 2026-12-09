@@ -111,6 +111,10 @@ function fxParaOrganic(rows, { ultimoCerrado, lrrHasta }) {
   for (const [k, v] of Object.entries(rr)) if (pasa(k) && ymDe(k) > corte) fx.actuals[k] = v;
   for (const esc of ['budget', 'forecast']) for (const [k, v] of Object.entries(base.fx[esc])) if (pasa(k)) fx[esc][k] = v;
   for (const [k, v] of Object.entries(base.fx.lrr)) if (pasa(k) && ymDe(k) > corteLrr) fx.lrr[k] = v;
+  // `rr`: TC de la ronda RR vigente desde el mes siguiente a lrrHasta (incluye el mes recién cerrado): el goal "Run Rate" del Hub (Codigo.js
+  // lastRunRateRowsOrg_). Slot propio para no mover el `lrr` que usa el Accounting.
+  fx.rr = {};
+  for (const [k, v] of Object.entries(rr)) if (pasa(k) && ymDe(k) > corteLrr) fx.rr[k] = v;
   for (const k of ['actuals', 'budget', 'forecast']) if (!Object.keys(fx[k]).length) throw new Error(`la tabla de FX del consolidador no trae tipos de cambio de "${k}"`);
   return { fx, duplicadas: base.duplicadas };
 }

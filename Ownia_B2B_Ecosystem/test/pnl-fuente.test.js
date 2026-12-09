@@ -339,11 +339,11 @@ test('P&L Accounting: el LRR sale de lastrunrate.json (LRR_DESDE_DRIVE_ = true, 
   assert.equal(evalEn(p, '_canonicalsMaxMod_()'), 9999, 'si cambia lastrunrate.json se renuevan los caches');
 });
 
-test('Hub: el Goal Last Run Rate sale de lastrunrate.json (LRR_DESDE_DRIVE_ = true); con false, de la tabla', async () => {
+test('Hub: el goal Run Rate sale de la tabla (LRR_DESDE_DRIVE_ = false desde 2026-12-09); con true, de lastrunrate.json', async () => {
   const f = createPnlFuente({ secrets: {} }, { consolidador: falsoConso(), ajustes: SIN_AJ });
   await f.listo();
   const p = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: almacenLrr(9e12), pnlCanon: f.canon });
-  assert.equal(evalEn(p, 'LRR_DESDE_DRIVE_'), true);
+  assert.equal(evalEn(p, 'LRR_DESDE_DRIVE_'), false);
   evalEn(p, 'LRR_DESDE_DRIVE_ = false');
   assert.ok(evalEn(p, '_getJsonsLastMod_()') < 9e12, 'apagado no sigue a lastrunrate.json');
   evalEn(p, 'LRR_DESDE_DRIVE_ = true');

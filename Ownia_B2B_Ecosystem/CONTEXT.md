@@ -377,6 +377,8 @@ ya usa solo AS REPORTED apenas la columna exista y `/consolidador/estado` avisa 
 `bg` = BGT; `rr` = RR desde el mes siguiente al último cerrado; `lrr` = ACT hasta el mes anterior al último cerrado + LRR desde ahí (2026-11-30, Diego: con octubre cerrado, octubre del Last RR es el proyectado del LRR y no el cierre, así el vs Last RR de H2 muestra el delta de octubre; `PNL_LRR_HASTA` lo pisa); el LRR (la de conso es real y **difiere a propósito** del `lastrunrate.json` de Drive, que es
 igual al RR); `ly` = ACT del FY26; **`fc` y `fbtb` = FC1** (el FC1 de conso ES el Bridge to Budget; ya no existe otro forecast).
 
+**Goal "Run Rate" del Hub (2026-12-09, pedido de antonella.difranco):** el Hub ya no ofrece el Run Rate vigente ni se llama "Last Run Rate": el goal "Run Rate" compara el cierre contra el **RR vigente de la tabla**. Serie `lrr` del Hub = ACT hasta `lrrHasta` + escenario **RR** desde el mes siguiente (el que acaba de cerrar); `LRR_DESDE_DRIVE_ = false` en `hub-consolidador.js`; TC organic de esa ronda en el slot `fx.rr` (`pnl-fx.js`). El P&L Accounting no cambia (su Last Run Rate sigue siendo ACT + LRR). Al cargar conso una ronda nueva de RR el goal la toma sola; `PNL_ULTIMO_CERRADO` y `LAST_ACTUALS_YM` se mueven en cada cierre.
+
 **Dos ajustes propios** (la tabla es AS REPORTED y el pipeline de Drive pone estas partidas), en `server/pnl-ajustes-*.json`, se regeneran con
 `python scripts/generar-ajustes-pnl.py` desde OneDrive:
 1. `pnl-ajustes-actuals.json`: reclasificación de GB y Orders de API B2B-MAY (abril-junio, neto 0). Conso no la incorpora. Aplica a ACT y FC1.

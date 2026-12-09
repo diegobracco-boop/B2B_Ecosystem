@@ -294,7 +294,12 @@ function buildHubCanonicals(cubo, opts = {}) {
   const vistaPorN2 = opts.vista ? (opts.vistaPorN2 || {}) : gl.vistaPorN2;   // línea que el Glosario no conoce: la vista de su N2
   const ix = Object.fromEntries(cubo.cols.map((c, i) => [c, i]));
   const sinMapear = { pais: new Set(), producto: new Set(), n2: new Set(), n3: new Set(), linea: new Set() };
-  const SPEC = especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado)).filter(([k]) => SERIES_HUB.includes(k));
+  // Serie `lrr` del Hub = el goal "Run Rate" (2026-12-09, Diego/Antonella): actuals hasta `lrrHasta` y, desde el mes siguiente (el que acaba
+  // de cerrar), el escenario RR vigente de la tabla, no el LRR (la ronda anterior). Así el mes recién cerrado compara contra el run rate que
+  // tenía conso. El Accounting no cambia: su `lrr` sigue siendo ACT + LRR (especificacion).
+  const lrrHasta = opts.lrrHasta || mesAnterior(ultimoCerrado);
+  const SPEC = especificacion(ultimoCerrado, rrDesde, lrrHasta).filter(([k]) => SERIES_HUB.includes(k))
+    .map(([k, partes]) => (k === 'lrr' ? [k, [['ACT', 'FY27', (f) => f <= lrrHasta], ['RR', 'FY27', (f) => f > lrrHasta]]] : [k, partes]));
   const filas = cubo.rows.map((r) => ({ scenario: r[ix.scenario], year: r[ix.year], mes: r[ix.mes], pais: r[ix.pais], lob: r[ix.lob], channel: r[ix.channel],
     product: r[ix.product], linea: r[ix.linea], n2: r[ix.n2], n3: r[ix.n3], valor: r[ix.valor] }));
   for (const a of ajustesComoFilas(opts.ajustes, ultimoCerrado)) {

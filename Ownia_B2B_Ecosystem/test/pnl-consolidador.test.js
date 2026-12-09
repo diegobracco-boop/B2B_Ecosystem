@@ -315,13 +315,24 @@ const COLS_HUB_IN = ['scenario', 'year', 'mes', 'pais', 'lob', 'channel', 'produ
 const cuboHub = (rows) => ({ version: 1, cols: COLS_HUB_IN, rows });
 const VISTA = { affiliates: 'palancas', fees: 'palancas', 'gross bookings domestic': 'gross bookings', 'orders domestic': 'orders' };
 
-test('lrr del Hub: mismo corte que el Accounting (octubre del LRR, no el cierre)', () => {
+test('lrr del Hub (goal Run Rate): actuals hasta el mes anterior al cierre y el RR vigente de la tabla desde el mes que cerró; el LRR no entra', () => {
   const { canon } = buildHubCanonicals(cuboHub([
+    ['ACT', 'FY27', 9, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 140],
     ['ACT', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 146],
-    ['LRR', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 180],
-  ]), { ultimoCerrado: '2026-10-01', ajustes: SIN_AJ, vista: VISTA });
+    ['RR', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 999],   // mes anterior al corte: manda el actual
+    ['RR', 'FY27', 11, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 166],
+    ['LRR', 'FY27', 11, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 192],   // la ronda anterior: no se usa
+  ]), { ultimoCerrado: '2026-10-01', lrrHasta: '2026-09-01', ajustes: SIN_AJ, vista: VISTA });
   const iF = canon.lrr.cols.indexOf('Fecha'); const iV = canon.lrr.cols.indexOf('Monto USD');
-  assert.deepEqual(canon.lrr.rows.map((r) => [r[iF], r[iV]]), [['2026-10-01', 180]]);
+  assert.deepEqual(canon.lrr.rows.map((r) => [r[iF], r[iV]]), [['2026-09-01', 140], ['2026-10-01', 999], ['2026-11-01', 166]]);
+  assert.equal(canon.lrr.meta.fuente, 'compartido.app_b2b_ecosystem ACT FY27 + RR FY27');
+  // con el cierre de noviembre (corte por defecto = octubre): actuals hasta octubre y RR desde noviembre
+  const nov = buildHubCanonicals(cuboHub([
+    ['ACT', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 146],
+    ['ACT', 'FY27', 11, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 165],
+    ['RR', 'FY27', 11, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', 166],
+  ]), { ultimoCerrado: '2026-11-01', ajustes: SIN_AJ, vista: VISTA }).canon;
+  assert.deepEqual(nov.lrr.rows.map((r) => [r[iF], r[iV]]), [['2026-10-01', 146], ['2026-11-01', 166]]);
 });
 
 test('buildHubCanonicals: una serie por JSON del Hub, con las columnas y el vocabulario de Drive, B2C incluido', () => {
