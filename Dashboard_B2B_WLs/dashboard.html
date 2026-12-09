@@ -1417,8 +1417,7 @@ header > img{filter:brightness(0) invert(1);opacity:.92}
       <label>Goal (referencia)</label>
       <select id="f-goal-bar" onchange="switchGoalBar()">
         <option value="budget">Budget</option>
-        <option value="runRate">Run Rate</option>
-        <option value="lastRunRate">Last Run Rate</option>
+        <option value="lastRunRate">Run Rate</option>
         <option value="forecast">Forecast</option>
         <option value="lastYear">Last Year</option>
       </select>
@@ -2847,7 +2846,7 @@ function _syncOrganicUI_() {
   } else if (_state.organic) {
     note.textContent = 'Actuals × TC Actuals / TC ' + _orgTargetLabel_() +
       (_state.goal === 'forecast' ? ' · Forecast a TC Budget' : '') +
-      (_isLrr_() ? ' · Last RR × TC LRR / TC Budget' : '') +
+      (_isLrr_() ? ' · Run Rate × TC de su ronda / TC Budget' : '') +
       (_state.goal === 'lastYear' ? '' : ' · YoY a TC Actuals LY');
     if (_orgMissing_.length) note.textContent += ' · sin TC: ' + _orgMissing_.slice(0, 5).join(', ') + (_orgMissing_.length > 5 ? ' …' : '');
   } else {
@@ -3079,7 +3078,7 @@ function _isFcBtb_() { return _state.goal === 'forecast' && _state.fcSource === 
 function _fcLabel_() { return _isFcBtb_() ? 'Forecast - Bridge to budget' : 'Forecast'; }
 // Goal "Last Run Rate" (2026-11-09): mismo criterio, es el Goal Run Rate con lastrunrate.json (rrSource 'lrr').
 function _isLrr_() { return _state.goal === 'runRate' && _state.rrSource === 'lrr'; }
-function _rrLabel_() { return _isLrr_() ? 'Last Run Rate' : 'Run Rate'; }
+function _rrLabel_() { return 'Run Rate'; }   // 2026-12-09: el goal Run Rate es el último RR proyectado (rrSource 'lrr'); el RR vigente ya no se ofrece, con meses cerrados no tiene contra qué comparar
 function _goalSelValue_() { return _isFcBtb_() ? 'forecastBtb' : _isLrr_() ? 'lastRunRate' : _state.goal; }
 // Goal sync from bar
 function switchGoalBar() {
