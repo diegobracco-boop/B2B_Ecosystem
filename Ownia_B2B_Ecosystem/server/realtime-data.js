@@ -1,69 +1,88 @@
-// Solapa "Real Time" del Daily (public/daily-layout.js): bookings, búsquedas y conversión por HORA, hoy vs el promedio
-// de los mismos días de la semana de las 4 semanas anteriores (criterio "Past" del dashboard "Search & Booking Highlights",
-// ver realtime_queries.md). Una sola query a Trino por HTTPS (DATALAKE_HOST, igual que reales-job.js); el front arma
-// los gráficos y las tablas de variación con las filas que devuelve.
+// Solapa "Real Time" del Daily (public/daily-layout.js): bookings, búsquedas, conversión y GB por HORA, hoy vs el promedio de los
+// mismos días de la semana de las 4 semanas anteriores (criterio "Past" del dashboard "Search & Booking Highlights", ver
+// realtime_queries.md). Trino por HTTPS (DATALAKE_HOST, igual que reales-job.js); el front arma gráficos y tablas con las filas.
 //
-// Horas en GMT-3 (el dashboard de Metabase las trae hardcodeadas así). Los eventos de raw.trk_pageview_conversion vienen en UTC
-// y event_date es la fecha UTC: se piden los dos días UTC que cubren cada día local y se filtra por la fecha local.
-// Bookings = intento de compra (flow thanks / checkout-recovery / checkout-cancel con transactionheader), deduplicado por transaction_id.
-// Búsquedas = flow search con origin USER_TRACKING.
+// Horas en GMT-3 (como el dashboard de Metabase). Los eventos de raw.trk_pageview_conversion vienen en UTC y event_date es la fecha
+// UTC: se piden los dos días UTC que cubren cada día local y se filtra por la fecha local.
+// Bookings = intento de compra (flow thanks / checkout-recovery / checkout-cancel con transactionheader), una vez por transaction_id.
+// Búsquedas = flow search con origin USER_TRACKING. GB = gb_usd de las ventas confirmadas de pln_sales_fact_nrt_sales por hora de
+// reserva (esa tabla no trae NR ni FVM, y cuenta ventas, no intentos: no cierra con los bookings).
 //
-// No usa pln_sales_fact_nrt_sales (2026-12-04): trae reservation_datetime y gb_usd casi en tiempo real, pero no NR ni FVM, y cuenta
-// ventas, no los intentos de compra del dashboard: no cerraría contra Metabase.
+// Velocidad (2026-12-09): la consulta completa tardaba ~15 s. Ahora se parte en piezas con su propio caché:
+//  - canal → línea de negocio (160 filas de la tabla de reconocimiento): 6 h;
+//  - baseline por hora de las 4 semanas anteriores (no cambia en el día): una vez por día;
+//  - baseline de la hora en curso en tramos de 10 minutos (para comparar "a la fecha" al mismo corte): una vez por hora;
+//  - hoy: la única pieza que se consulta en cada refresco (60 s), en segundo plano; el usuario recibe lo último que haya al instante.
+// El corte "a la fecha" es el inicio del tramo de 10 minutos en curso (hoy: eventos antes de esa hora:minuto; baseline: tramos anteriores).
 'use strict';
 
 const COUNTRIES = ['BR', 'MX', 'AR', 'CO', 'CL', 'PE'];
 const PRODUCTS = ['flights', 'hotels', 'combinedproducts', 'activities', 'transfers', 'insurance', 'cart'];
-const TTL_MS = 60 * 1000;
+const GB_PRODUCT = { Vuelos: 'flights', Hoteles: 'hotels', Paquetes: 'combinedproducts', Excursiones: 'activities', Traslados: 'transfers', 'Asistencia al viajero': 'insurance' };
+const TODAY_TTL_MS = 60 * 1000;
+const CHMAP_TTL_MS = 6 * 3600 * 1000;
+const FORCE_MIN_MS = 15 * 1000;   // el botón "Actualizar" no puede lanzar más de una consulta cada 15 s
+const FIELDS = ['m', 'k', 'hr', 'cut', 'country', 'product', 'channel', 'n', 'seg'];
 
-// Línea de negocio de cada canal, como el Daily: B2B2C, B2B MIN (parent_channel Agencias afiliadas), B2B API y B2C. Sale de la tabla de
-// reconocimiento (canal → line_of_business_code / parent_channel, últimos 90 días); el tracking y la tabla de ventas solo traen el canal.
-function chmapCte(nowMs) {
-  const since = new Date(nowMs - 90 * 86400e3).toISOString().slice(0, 10);
-  return `chmap AS (
-  SELECT channel, min(line_of_business_code) AS lob, min(parent_channel) AS parent
-  FROM data.analytics.bi_sales_fact_sales_recognition
-  WHERE partition_period > '${since}' GROUP BY channel
-)`;
+const q = (s) => String(s == null ? '' : s).replace(/'/g, "''");
+const inList = (a) => a.map((x) => `'${x}'`).join(',');
+const pad = (n) => String(n).padStart(2, '0');
+const iso = (d) => d.toISOString().slice(0, 10);
+
+// Reloj local (GMT-3): día, hora, tramo de 10 minutos en curso y hora:minuto de corte.
+function clock(nowMs) {
+  const loc = new Date(nowMs - 3 * 3600e3);
+  const hr = loc.getUTCHours(), slot = Math.floor(loc.getUTCMinutes() / 10);
+  return { loc, day: iso(loc), hr, slot, cutAt: `${pad(hr)}:${pad(slot * 10)}` };
+}
+const dayOf = (clk, k) => iso(new Date(clk.loc.getTime() - 7 * k * 86400e3));
+const nextDay = (d) => iso(new Date(new Date(d + 'T00:00:00Z').getTime() + 86400e3));
+
+// canal → línea de negocio (B2B2C, B2B MIN = Agencias afiliadas, B2B API, B2C) como el Daily: tabla de reconocimiento, últimos 90 días.
+function chmapSql(nowMs) {
+  const since = iso(new Date(nowMs - 90 * 86400e3));
+  return `SELECT channel, min(line_of_business_code) AS lob, min(parent_channel) AS parent
+FROM data.analytics.bi_sales_fact_sales_recognition WHERE partition_period > '${since}' GROUP BY channel`;
+}
+function chmapCte(map) {
+  const vals = (map && map.length ? map : [['', '', '']]).map((r) => `('${q(r[0])}','${q(r[1])}','${q(r[2])}')`).join(',');
+  return `chmap AS (SELECT * FROM (VALUES ${vals}) AS t(channel, lob, parent))`;
 }
 const segExpr = (lob, parent) => `CASE ${lob} WHEN 'B2B2C' THEN 'b2b2c' WHEN 'B2C' THEN 'b2c' WHEN 'B2B' THEN (CASE WHEN ${parent} = 'API' THEN 'api' ELSE 'min' END) ELSE 'otro' END`;
-const inList = (a) => a.map((x) => `'${x}'`).join(',');
+const countryExpr = (c) => `CASE WHEN ${c} IN (${inList(COUNTRIES)}) THEN ${c} ELSE 'OT' END`;
 
-// Una fila por (metric, k, hora, cutoff, país, producto, canal). k=0 hoy; k=1..4 los mismos días de semana de las 4 semanas anteriores.
-// "cut" = el evento es anterior a la hora:minuto actual (para comparar hoy a la fecha contra el histórico al mismo corte).
-function buildSql(nowMs = Date.now()) {
-  // Fecha y hora:minuto locales (GMT-3) y los días UTC que las cubren, como literales: el Datalake exige un filtro constante por
-  // event_date (partición), un JOIN no lo poda.
-  const loc = new Date(nowMs - 3 * 3600e3), iso = (d) => d.toISOString().slice(0, 10);
-  const base = iso(loc), hhmm = loc.toISOString().slice(11, 16);
-  const days = [];
-  for (let k = 0; k <= 4; k++) { const d = new Date(loc.getTime() - 7 * k * 86400e3), n = new Date(d.getTime() + 86400e3); days.push(`'${iso(d)}'`, `'${iso(n)}'`); }
+// part: 'today' (k=0; cut = antes del tramo en curso), 'full' (k=1..4 por hora; el corte lo pone el merge) o
+// 'partial' (k=1..4, solo la hora en curso, con el tramo de 10 minutos en la columna cut; hr = -1 para no sumar en los gráficos por hora).
+function hrCut(part, clk, ts) {
+  if (part === 'partial') return { hr: '-1', cut: `CAST(minute(${ts}) / 10 AS integer)` };
+  return { hr: `hour(${ts})`, cut: part === 'today' ? `date_format(${ts}, '%H:%i') < '${clk.cutAt}'` : 'true' };
+}
+const ksOf = (part) => (part === 'today' ? [0] : [1, 2, 3, 4]);
+
+function trackingSql(nowMs, chmap, part) {
+  const clk = clock(nowMs), ks = ksOf(part), hc = hrCut(part, clk, 'ts');
+  const dates = ks.map((k) => `(${k}, DATE '${dayOf(clk, k)}')`).join(',');
+  const eventDays = []; ks.forEach((k) => { const d = dayOf(clk, k); eventDays.push(`'${d}'`, `'${nextDay(d)}'`); });
   return `
 WITH
-${chmapCte(nowMs)},
-params AS (
-  SELECT DATE '${base}' AS base_date, '${hhmm}' AS hhmm_now
-),
-dates AS (
-  SELECT k, date_add('day', -7 * k, base_date) AS d
-  FROM params CROSS JOIN UNNEST(sequence(0, 4)) AS t(k)
-),
+${chmapCte(chmap)},
+dates AS (SELECT * FROM (VALUES ${dates}) AS t(k, d)),
 utc_days AS (
-  SELECT k, d, date_format(d, '%Y-%m-%d') AS ud FROM dates
+  SELECT k, date_format(d, '%Y-%m-%d') AS ud FROM dates
   UNION ALL
-  SELECT k, d, date_format(date_add('day', 1, d), '%Y-%m-%d') FROM dates
+  SELECT k, date_format(date_add('day', 1, d), '%Y-%m-%d') FROM dates
 ),
 raw_events AS (
   SELECT u.k, e.flow, e.transaction_id, e.country, e.product, e.channel,
          at_timezone(from_iso8601_timestamp(e.event_datetime), '-03:00') AS ts
   FROM raw.trk_pageview_conversion e
   JOIN utc_days u ON e.event_date = u.ud
-  WHERE e.event_date IN (${days.join(',')})
+  WHERE e.event_date IN (${eventDays.join(',')})
     AND ((e.flow IN ('thanks','checkout-recovery','checkout-cancel') AND e.transactionheader = 'true')
       OR (e.flow = 'search' AND e.origin = 'USER_TRACKING'))
 ),
 local_events AS (
-  SELECT r.* FROM raw_events r JOIN dates dt ON dt.k = r.k AND date(r.ts) = dt.d
+  SELECT r.* FROM raw_events r JOIN dates dt ON dt.k = r.k AND date(r.ts) = dt.d${part === 'partial' ? `\n  WHERE hour(r.ts) = ${clk.hr}` : ''}
 ),
 bookings AS (
   SELECT k, transaction_id, MIN(ts) AS ts, min_by(country, ts) AS country, min_by(product, ts) AS product, min_by(channel, ts) AS channel
@@ -73,45 +92,43 @@ ev AS (
   SELECT 'booking' AS metric, k, ts, country, product, channel FROM bookings
   UNION ALL
   SELECT 'search', k, ts, country, product, channel FROM local_events WHERE flow = 'search'
+),
+q AS (
+  SELECT ev.metric, ev.k, ${hc.hr} AS hr, ${hc.cut} AS cut,
+         ${countryExpr('ev.country')} AS country,
+         CASE WHEN ev.product IN (${inList(PRODUCTS)}) THEN ev.product ELSE 'other' END AS product,
+         COALESCE(ev.channel, '') AS channel,
+         ${segExpr('c.lob', 'c.parent')} AS seg
+  FROM ev LEFT JOIN chmap c ON c.channel = ev.channel
 )
-SELECT metric, k, hour(ts) AS hr,
-       date_format(ts, '%H:%i') <= (SELECT hhmm_now FROM params) AS cut,
-       CASE WHEN country IN (${inList(COUNTRIES)}) THEN country ELSE 'OT' END AS country,
-       CASE WHEN product IN (${inList(PRODUCTS)}) THEN product ELSE 'other' END AS product,
-       COALESCE(ev.channel, '') AS channel,
-       ${segExpr('c.lob', 'c.parent')} AS seg,
-       COUNT(*) AS n
-FROM ev LEFT JOIN chmap c ON c.channel = ev.channel
-GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-ORDER BY 1, 2, 3`;
+SELECT metric, k, hr, cut, country, product, channel, seg, COUNT(*) AS n
+FROM q GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
 }
 
-// GB por hora (2026-12-04): pln_sales_fact_nrt_sales (ventas confirmadas casi en tiempo real; reservation_datetime en UTC, partición reservation_date).
-// Solo GB: la tabla no trae NR ni FVM. Mismas horas GMT-3, mismos k y mismo corte que la query de intentos.
-const GB_PRODUCT = { Vuelos: 'flights', Hoteles: 'hotels', Paquetes: 'combinedproducts', Excursiones: 'activities', Traslados: 'transfers', 'Asistencia al viajero': 'insurance' };
-function buildGbSql(nowMs = Date.now()) {
-  const loc = new Date(nowMs - 3 * 3600e3), iso = (d) => d.toISOString().slice(0, 10);
-  const base = iso(loc), hhmm = loc.toISOString().slice(11, 16);
-  const days = [];
-  for (let k = 0; k <= 4; k++) { const d = new Date(loc.getTime() - 7 * k * 86400e3), n = new Date(d.getTime() + 86400e3); days.push(`DATE '${iso(d)}'`, `DATE '${iso(n)}'`); }
+function gbSql(nowMs, chmap, part) {
+  const clk = clock(nowMs), ks = ksOf(part), hc = hrCut(part, clk, 'ts');
+  const dates = ks.map((k) => `(${k}, DATE '${dayOf(clk, k)}')`).join(',');
+  const days = []; ks.forEach((k) => { const d = dayOf(clk, k); days.push(`DATE '${d}'`, `DATE '${nextDay(d)}'`); });
   const prod = Object.keys(GB_PRODUCT).map((k) => `WHEN '${k}' THEN '${GB_PRODUCT[k]}'`).join(' ');
   return `
 WITH
-${chmapCte(nowMs)},
-dates AS (SELECT k, date_add('day', -7 * k, DATE '${base}') AS d FROM UNNEST(sequence(0, 4)) AS t(k)),
+${chmapCte(chmap)},
+dates AS (SELECT * FROM (VALUES ${dates}) AS t(k, d)),
 ev AS (
   SELECT at_timezone(with_timezone(CAST(reservation_datetime AS timestamp), 'UTC'), '-03:00') AS ts,
          country_code, product, COALESCE(channel, '') AS channel, line_of_business AS lob, gb_usd
   FROM data.analytics.pln_sales_fact_nrt_sales
   WHERE reservation_date IN (${days.join(',')}) AND is_confirmed_flg = 1
+),
+q AS (
+  SELECT 'gb' AS metric, dt.k, ${hc.hr} AS hr, ${hc.cut} AS cut,
+         ${countryExpr('e.country_code')} AS country,
+         CASE e.product ${prod} ELSE 'other' END AS product,
+         e.channel, ${segExpr('e.lob', 'c.parent')} AS seg, e.gb_usd
+  FROM ev e JOIN dates dt ON date(e.ts) = dt.d LEFT JOIN chmap c ON c.channel = e.channel${part === 'partial' ? `\n  WHERE hour(e.ts) = ${clk.hr}` : ''}
 )
-SELECT 'gb' AS metric, dt.k, hour(e.ts) AS hr,
-       date_format(e.ts, '%H:%i') <= '${hhmm}' AS cut,
-       CASE WHEN e.country_code IN (${inList(COUNTRIES)}) THEN e.country_code ELSE 'OT' END AS country,
-       CASE e.product ${prod} ELSE 'other' END AS product,
-       e.channel, ${segExpr('e.lob', 'c.parent')} AS seg, SUM(e.gb_usd) AS n
-FROM ev e JOIN dates dt ON date(e.ts) = dt.d LEFT JOIN chmap c ON c.channel = e.channel
-GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
+SELECT metric, k, hr, cut, country, product, channel, seg, SUM(gb_usd) AS n
+FROM q GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
 }
 
 // Trino por HTTPS: POST /v1/statement y seguir nextUri hasta que no haya más.
@@ -139,41 +156,110 @@ async function runTrino(sql, { host, user, password, fetchFn }) {
   return { columns: columns || [], rows };
 }
 
+const CODE = { booking: 'b', search: 's', gb: 'g' };
+// Filas del Datalake → [m, k, hr, cut, country, product, channel, n, seg] (cut crudo: boolean, o tramo de 10 min en 'partial')
+function compact({ columns, rows }) {
+  const i = {}; columns.forEach((c, x) => { i[c] = x; });
+  return rows.map((r) => [CODE[r[i.metric]], r[i.k], r[i.hr], r[i.cut], r[i.country], r[i.product], r[i.channel], r[i.n], r[i.seg]]);
+}
+
+// Junta las piezas con el corte de ahora: baseline por hora con cut = 1 en las horas ya completas; baseline de la hora en curso (hr = -1)
+// con cut = 1 en los tramos de 10 minutos anteriores al actual; hoy con el cut que calculó la consulta.
+function merge(parts, nowMs) {
+  const clk = clock(nowMs), out = [];
+  (parts.today || []).forEach((r) => { const x = r.slice(); x[3] = r[3] ? 1 : 0; out.push(x); });
+  (parts.full || []).forEach((r) => { const x = r.slice(); x[3] = r[2] < clk.hr ? 1 : 0; out.push(x); });
+  (parts.partial || []).forEach((r) => { if (r[3] < clk.slot) { const x = r.slice(); x[3] = 1; out.push(x); } });
+  return out;
+}
+
 function createRealtime(cfg, opts = {}) {
   const secrets = (cfg && cfg.secrets) || {};
   const val = (k) => String(secrets[k] || process.env[k] || '').trim();
-  const host = () => val('DATALAKE_HOST') || 'datalake.despegar.com';
-  const user = () => val('DATALAKE_USER');
-  const password = () => val('DATALAKE_PASSWORD');
-  let cache = null;       // { at, data }
-  let inflight = null;
-
-  async function load() {
-    if (!user() || !password()) {
+  const conn = () => {
+    if (!val('DATALAKE_USER') || !val('DATALAKE_PASSWORD')) {
       const e = new Error('Faltan DATALAKE_USER / DATALAKE_PASSWORD para consultar el Datalake.');
       e.status = 503;
       throw e;
     }
-    const conn = { host: host(), user: user(), password: password(), fetchFn: opts.fetchFn };
-    const toRows = ({ columns, rows }, code) => {
-      const idx = {}; columns.forEach((c, i) => { idx[c] = i; });
-      return rows.map((r) => [code(r[idx.metric]), r[idx.k], r[idx.hr], r[idx.cut] ? 1 : 0, r[idx.country], r[idx.product], r[idx.channel], r[idx.n], r[idx.seg]]);
-    };
-    // El GB es un extra: si su tabla falla, los intentos y las búsquedas igual se ven.
-    const [att, gb] = await Promise.all([runTrino(buildSql(), conn), runTrino(buildGbSql(), conn).catch((e) => ({ error: e.message }))]);
-    const out = toRows(att, (m) => (m === 'booking' ? 'b' : 's'));
-    let gbError = null;
-    if (gb.error) gbError = gb.error; else out.push(...toRows(gb, () => 'g'));
-    return { generatedAt: new Date().toISOString(), tz: 'GMT-3', fields: ['m', 'k', 'hr', 'cut', 'country', 'product', 'channel', 'n', 'seg'], rows: out, gbError };
+    return { host: val('DATALAKE_HOST') || 'datalake.despegar.com', user: val('DATALAKE_USER'), password: val('DATALAKE_PASSWORD'), fetchFn: opts.fetchFn };
+  };
+  const now = opts.now || Date.now;
+  const log = opts.log || (() => {});
+
+  const S = { chmap: null, full: null, partial: null, today: null, lastForce: 0, err: null };   // cada pieza: { key|at, att, gb, gbError }
+  // Datalake: pocas consultas a la vez por usuario (si no, "Too many queued queries"); y reintento si igual se llena la cola.
+  const MAX_Q = 2, RETRY_MS = opts.retryMs != null ? opts.retryMs : 3000;
+  let running = 0; const waiting = [];
+  const slot = () => new Promise((res) => { if (running < MAX_Q) { running++; res(); } else waiting.push(res); });
+  const free = () => { const n = waiting.shift(); if (n) n(); else running--; };
+  async function q(sql, c) {
+    await slot();
+    try {
+      for (let i = 0; ; i++) {
+        try { return await runTrino(sql, c); }
+        catch (e) { if (i >= 4 || !/too many queued|queue is full/i.test(e.message)) throw e; await new Promise((r) => setTimeout(r, RETRY_MS * (i + 1))); }
+      }
+    } finally { free(); }
+  }
+  const flight = {};   // una consulta por pieza a la vez
+  const once = (name, fn) => { if (!flight[name]) flight[name] = fn().finally(() => { flight[name] = null; }); return flight[name]; };
+
+  async function getChmap() {
+    if (S.chmap && now() - S.chmap.at < CHMAP_TTL_MS) return S.chmap.map;
+    return once('chmap', async () => {
+      const r = await q(chmapSql(now()), conn());
+      const map = r.rows.map((x) => [x[0], x[1], x[2]]);
+      S.chmap = { at: now(), map };
+      return map;
+    });
+  }
+  // Intentos y GB por separado: si falla la tabla de ventas, igual se ven bookings y búsquedas (gbError).
+  async function loadPiece(part) {
+    const map = await getChmap(), t = now(), c = conn();
+    const [att, gb] = await Promise.all([
+      q(trackingSql(t, map, part), c).then(compact),
+      q(gbSql(t, map, part), c).then(compact).catch((e) => ({ error: e.message })),
+    ]);
+    return { att, gb: gb.error ? [] : gb, gbError: gb.error || null };
+  }
+  const refreshToday = () => once('today', async () => { const p = await loadPiece('today'); S.today = { ...p, at: now() }; S.err = null; });
+  const refreshFull = (day) => once('full', async () => { const p = await loadPiece('full'); S.full = { ...p, key: day }; });
+  const refreshPartial = (key, clk) => once('partial', async () => {
+    S.partial = clk.slot === 0 ? { att: [], gb: [], gbError: null, key } : { ...(await loadPiece('partial')), key };
+  });
+
+  // Lo que hace falta para que los números sean correctos (baseline del día y de la hora en curso) se espera; "hoy" solo cuando no hay nada.
+  async function ensure({ force } = {}) {
+    const clk = clock(now()), t = now();
+    const tasks = [];
+    if (!S.full || S.full.key !== clk.day) tasks.push(refreshFull(clk.day));
+    const pKey = `${clk.day}|${clk.hr}`;
+    if (!S.partial || S.partial.key !== pKey) tasks.push(refreshPartial(pKey, clk));
+    let forced = false;
+    if (force && t - S.lastForce >= FORCE_MIN_MS) { S.lastForce = t; forced = true; }
+    const stale = !S.today || t - S.today.at >= TODAY_TTL_MS;
+    if (!S.today || forced) tasks.push(refreshToday());
+    else if (stale) refreshToday().catch((e) => { S.err = e.message; log({ level: 'warn', msg: 'realtime: refresco de hoy falló', error: e.message }); });   // en segundo plano
+    await Promise.all(tasks);
   }
 
-  // Cache de 60 s compartido: varias personas mirando la solapa no multiplican las consultas al Datalake.
-  async function get() {
-    if (cache && Date.now() - cache.at < TTL_MS) return cache.data;
-    if (!inflight) inflight = load().then((d) => { cache = { at: Date.now(), data: d }; return d; }).finally(() => { inflight = null; });
-    return inflight;
+  function payload() {
+    const clk = clock(now()), T = S.today, F = S.full, P = S.partial;
+    const gbError = [T, F, P].map((x) => x && x.gbError).find(Boolean) || null;
+    const rows = merge({
+      today: [...T.att, ...(gbError ? [] : T.gb)],
+      full: [...F.att, ...(gbError ? [] : F.gb)],
+      partial: [...P.att, ...(gbError ? [] : P.gb)],
+    }, now());
+    return { generatedAt: new Date(T.at).toISOString(), cutAt: clk.cutAt, tz: 'GMT-3', fields: FIELDS, rows, gbError, refreshError: S.err };
   }
-  return { get };
+
+  async function get(o = {}) {
+    await ensure(o);
+    return payload();
+  }
+  return { get, _state: S };
 }
 
-module.exports = { createRealtime, buildSql, buildGbSql, runTrino };
+module.exports = { createRealtime, trackingSql, gbSql, chmapSql, merge, clock, compact, runTrino };

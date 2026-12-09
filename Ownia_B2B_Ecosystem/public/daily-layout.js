@@ -978,13 +978,16 @@
   function col(p) { return p == null || !isFinite(p) ? 'var(--text-3)' : p >= 0 ? 'var(--success)' : 'var(--danger)'; }
   function cssVar(n, fb) { var v = getComputedStyle(document.documentElement).getPropertyValue(n); return (v && v.trim()) || fb; }
 
-  function load() {
-    if (S.state === 'loading') return;
+  // force = botón "Actualizar": el servidor vuelve a consultar "hoy" al Datalake (el resto está cacheado); sin force devuelve lo último que tenga
+  function load(force) {
+    if (S.busy) return;
+    S.busy = true;
     if (!S.data) S.state = 'loading';
-    fetch(base() + '/realtime/data', { credentials: 'same-origin', cache: 'no-store' })
+    if (force) render();
+    fetch(base() + '/realtime/data' + (force ? '?refresh=1' : ''), { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
-      .then(function (d) { S.data = d; S.state = 'ok'; S.error = ''; render(); })
-      .catch(function (e) { S.state = S.data ? 'ok' : 'error'; S.error = e.message || String(e); render(); });
+      .then(function (d) { S.data = d; S.state = 'ok'; S.error = ''; S.busy = false; render(); })
+      .catch(function (e) { S.state = S.data ? 'ok' : 'error'; S.error = e.message || String(e); S.busy = false; render(); });
   }
 
   // Filas [m, k, hr, cut, country, product, channel, n, seg] (m: b bookings, s búsquedas, g GB) del filtro actual
@@ -1000,7 +1003,7 @@
   }
   function hourly(rs) {
     var o = { b: {}, s: {}, g: {} };
-    rs.forEach(function (r) { var a = o[r[0]][r[1]] || (o[r[0]][r[1]] = new Array(24).fill(0)); a[r[2]] += r[7]; });
+    rs.forEach(function (r) { if (r[2] < 0) return; var a = o[r[0]][r[1]] || (o[r[0]][r[1]] = new Array(24).fill(0)); a[r[2]] += r[7]; });
     return o;
   }
   function avgHist(h, m, hr) { var t = 0; for (var k = 1; k <= 4; k++) t += (h[m][k] || [])[hr] || 0; return t / 4; }
@@ -1122,7 +1125,8 @@
     el('rt-fbar').innerHTML = '<span class="fbar-label">Filtros</span>' +
       '<div class="lob-toggle">' + LOBS.map(function (l) { return '<button class="lob-btn' + (l[0] === S.lob ? ' active' : '') + '" data-lob="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>' +
       chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + chip(IC_CANAL, 'canal', canalList, 'Todos los canales') +
-      '<span class="bench-sub" style="margin-left:auto">Actualizado ' + new Date(S.data.generatedAt).toLocaleTimeString() + ' · horas GMT-3' + (S.error ? ' · el último refresco falló: ' + esc(S.error) : '') + '</span>';
+      '<span class="bench-sub" style="margin-left:auto">Datos de las ' + new Date(S.data.generatedAt).toLocaleTimeString() + ' · "a la fecha" hasta las ' + esc(S.data.cutAt) + ' (GMT-3)' + (S.error || S.data.refreshError ? ' · el último refresco falló: ' + esc(S.error || S.data.refreshError) : '') + '</span>' +
+      '<button class="lob-btn" data-act="refresh"' + (S.busy ? ' disabled' : '') + ' title="Vuelve a consultar solo los datos de hoy al Datalake (no toca el Actualizar reales)">' + (S.busy ? 'Actualizando…' : 'Actualizar') + '</button>';
 
     var rs = rows(), h = hourly(rs), sr = series(h), T = totals(rs), R = totals(refRows()), hasGb = !S.data.gbError;
     var rb = pctOf(R.b[0], R.b[1]), rsr = pctOf(R.s[0], R.s[1]), rg = pctOf(R.g[0], R.g[1]);
@@ -1165,6 +1169,8 @@
       S[s.getAttribute('data-rt')] = s.value; render();
     });
     v.addEventListener('click', function (e) {
+      var rf = e.target.closest('button[data-act="refresh"]');
+      if (rf) { load(true); return; }
       var b = e.target.closest('button[data-lob]'); if (!b) return;
       S.lob = b.getAttribute('data-lob'); S.canal = ''; render();
     });

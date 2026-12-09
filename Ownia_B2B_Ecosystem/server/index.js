@@ -115,7 +115,7 @@ function createApp(opts = {}) {
     },
   });
   // Solapa "Real Time" del Daily: horas de hoy vs el promedio de las 4 semanas anteriores, directo del Datalake (realtime-data.js).
-  const realtime = opts.realtime !== undefined ? opts.realtime : createRealtime(cfg, { fetchFn: opts.trinoFetchFn });
+  const realtime = opts.realtime !== undefined ? opts.realtime : createRealtime(cfg, { fetchFn: opts.trinoFetchFn, log });
   const realesUsers = (opts.realesUsers || EQUIPO_B2B).map((x) => x.toLowerCase());
   const mayRunReales = (identity) => !!reales && !!identity.email && realesUsers.includes(String(identity.email).toLowerCase());
   // Preguntas del buscador de la portada: las registra cualquiera; las lee solo el equipo B2B (misma lista que "Actualizar reales").
@@ -527,7 +527,7 @@ function createApp(opts = {}) {
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
       if (!realtime) return sendJson(res, 404, { error: 'No encontrado' });
       try {
-        return sendJson(res, 200, await realtime.get());
+        return sendJson(res, 200, await realtime.get({ force: url.searchParams.get('refresh') === '1' }));
       } catch (e) {
         const status = e.status || 502;
         log({ level: 'error', msg: 'realtime falló', error: e.message || String(e) });
