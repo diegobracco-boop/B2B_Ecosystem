@@ -4577,7 +4577,8 @@ function renderGlobales() {
     ? '<span class="kr-data-range">&#128197; Datos: <strong>' + _gb.from + '</strong> &rarr; <strong>' + _gb.cutoff + '</strong></span>'
     : '&#127760; ' + (meta.titulo || 'KR Global B2B API') +
     (meta.periodo ? ' — <strong>' + meta.periodo + '</strong>' : '') +
-    (meta.actualizado ? ' · act. ' + meta.actualizado : '');
+    (meta.actualizado ? ' · okr.json act. ' + meta.actualizado : '') +
+    ((rawData && rawData.meta && rawData.meta.last_actuals_date) ? ' · Daily al ' + rawData.meta.last_actuals_date : '');
   if (meta.placeholder) {
     document.getElementById('globalesMeta').innerHTML += '<div class="glob-placeholder-note">Objetivo' +
       (meta.objetivo ? ' «' + meta.objetivo + '»' : '') + (meta.owner ? ' · owner ' + meta.owner : '') +
