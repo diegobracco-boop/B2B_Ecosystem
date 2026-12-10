@@ -48,6 +48,7 @@ textarea:focus{border-color:#550fed;box-shadow:0 0 0 3px rgba(85,15,237,.12)}
 .fx-foot{font-size:11px;color:#8e8e93;line-height:1.5}
 .fx-count{font-size:11.5px;color:#6e6e73}
 @media (max-width:900px){.fx-side{display:none}}
+.fx-main.no-side .fx-side{display:none}   /* Flow Run Rate 99%: sin la barra de comentarios */
 .fx-top .fx-btn{padding:7px 14px;font-size:12.5px}
 </style>
 <script>
@@ -77,6 +78,7 @@ function loadPptx_() {
     <button class="fx-tab" id="tab-mensual" role="tab" data-s="mensual" title="Información contable (P&L): cierre de mes, Run Rate y Budget contable">Mensual <small>Contable</small></button>
     <button class="fx-tab" id="tab-fca" role="tab" data-s="fca" title="FCA mensual (Hecho · Causa · Acción) de los KRs de los OKR H2 fuera de meta: borrador del agente FCA Specialist, editable para la mesa">FCA <small>OKR</small></button>
     <button class="fx-tab" id="tab-builder" role="tab" data-s="builder" title="Armá tus propias slides con los datos del P&L contable: negocio, país, producto, período y contra qué comparar">Mis slides <small>Armador</small></button>
+    <button class="fx-tab" id="tab-rr" role="tab" data-s="rr" title="Deck Run Rate 99% (Google Slides &quot;RR - Dic Marzo&quot;): H2 Run Rate vs Budget / Forecast, B2B2C, HTML y API">Flow Run Rate 99%</button>
   </nav>
   <nav class="fx-sub" id="fx-sub" aria-label="Mensual">
     <button class="fx-pill on" data-s="mensual" title="Slides mensuales del Hub: resultados, OKRs, evolución, proyección">Slides mensuales</button>
@@ -93,6 +95,7 @@ function loadPptx_() {
     <iframe id="f-cierre" title="Slides cierre de mes (contable)"></iframe>
     <iframe id="f-builder" title="Mis slides (armador)"></iframe>
     <iframe id="f-fca" title="FCA de los KRs (OKR H2)"></iframe>
+    <iframe id="f-rr" title="Flow Run Rate 99%" allowfullscreen></iframe>
     <div class="fx-note" id="fx-denied"><div><b>No tenés acceso a la información contable.</b><br>Es información contable del P&amp;L y está restringida al equipo B2B.<br>Pedí acceso a diego.bracco@despegar.com.</div></div>
   </div>
   <aside class="fx-side" aria-label="Comentarios">
@@ -113,14 +116,18 @@ function loadPptx_() {
   var TO = ['diego.bracco@despegar.com', 'matias.m.sanchez@despegar.com'];
   var LS = 'flow_comments_v1';
   var NAMES = { semanal: 'Presentación semanal (gestional)', mensual: 'Presentación mensual (contable)', cierre: 'Presentación mensual · Cierre de mes (contable)',
-                builder: 'Mis slides (contable)', fca: 'FCA · KRs OKR H2 (contable)' };
+                builder: 'Mis slides (contable)', fca: 'FCA · KRs OKR H2 (contable)', rr: 'Flow Run Rate 99%' };
+  // Flow Run Rate 99% (2026-12-10, Tiago): el deck de Google Slides "RR - Dic Marzo" embebido tal cual (lo ve quien tenga acceso
+  // al archivo en Drive), sin la barra de comentarios; "Descargar PPTX" baja el export de Google. Para otro mes, cambiar RR_DECK.
+  var RR_DECK = '10wE_bUSCT5lAEcaPccg1yJ2MfVcO972guouGWSIMJyU';
   var base = location.pathname.replace(/\/flow\/?$/, '');
   var SRC = { semanal: base + '/daily?flowdeck=1', mensual: base + '/hub?slides=1&embedded=1', cierre: base + '/hub?cierre=1&embedded=1',
-              builder: base + '/hub?builder=1&embedded=1', fca: base + '/flow?fca=1' };   // fca: la propia página en modo FCA (vista al final del archivo)   // "Mis slides": armador de slides propias (public/hub-builder.js)
+              builder: base + '/hub?builder=1&embedded=1', fca: base + '/flow?fca=1',
+              rr: 'https://docs.google.com/presentation/d/' + RR_DECK + '/embed?start=false&loop=false&delayms=60000' };   // fca: la propia página en modo FCA (vista al final del archivo)   // "Mis slides": armador de slides propias (public/hub-builder.js)
   var home = document.getElementById('fx-home');
   home.href = base + '/';
   var sec = 'semanal';
-  var where = { semanal: null, mensual: null, cierre: null, builder: null, fca: null };
+  var where = { semanal: null, mensual: null, cierre: null, builder: null, fca: null, rr: null };
   var monthly = 'mensual';   // sub-sección activa de la pestaña Mensual   // último slide informado por cada iframe
   var denied = false;
   var els = { text: document.getElementById('fx-text'), where: document.getElementById('fx-where'), all: document.getElementById('fx-all'),
@@ -167,15 +174,17 @@ function loadPptx_() {
     flushText();
     sec = s;
     if (s === 'mensual' || s === 'cierre') monthly = s;
-    var isM = s === 'mensual' || s === 'cierre', isC = s !== 'semanal';   // isC: contable (Mensual y Mis slides leen los datos del Hub)
+    var isM = s === 'mensual' || s === 'cierre', isC = s !== 'semanal' && s !== 'rr';   // isC: contable (Mensual y Mis slides leen los datos del Hub)
     document.getElementById('tab-semanal').classList.toggle('on', s === 'semanal');
+    document.getElementById('tab-rr').classList.toggle('on', s === 'rr');
+    document.querySelector('.fx-main').classList.toggle('no-side', s === 'rr');
     document.getElementById('tab-mensual').classList.toggle('on', isM);
     document.getElementById('tab-builder').classList.toggle('on', s === 'builder');
     document.getElementById('tab-fca').classList.toggle('on', s === 'fca');
     document.getElementById('fx-sub').classList.toggle('on', isM);
     Array.prototype.forEach.call(document.querySelectorAll('.fx-pill'), function (b) { b.classList.toggle('on', b.dataset.s === monthly); });
-    ['semanal', 'mensual', 'cierre', 'builder', 'fca'].forEach(function (k) {
-      var f = document.getElementById('f-' + k), blocked = k !== 'semanal' && denied;
+    ['semanal', 'mensual', 'cierre', 'builder', 'fca', 'rr'].forEach(function (k) {
+      var f = document.getElementById('f-' + k), blocked = k !== 'semanal' && k !== 'rr' && denied;
       f.classList.toggle('on', k === s && !blocked);
       if (k === s && !f.getAttribute('src') && !blocked) f.setAttribute('src', SRC[k]);
     });
@@ -232,6 +241,7 @@ function loadPptx_() {
   // los comentarios guardados de cada slide van como notas del orador. Se abre en Google Slides subiéndolo a Drive.
   var pptxBtn = document.getElementById('fx-pptx');
   pptxBtn.onclick = function () {
+    if (sec === 'rr') { window.open('https://docs.google.com/presentation/d/' + RR_DECK + '/export/pptx', '_blank'); return; }   // el export de Google, con las slides editables
     var fr = document.getElementById('f-' + sec), win = fr && fr.contentWindow, label = pptxBtn.textContent;
     if (!win || typeof win.__flowExport !== 'function') { alert('La presentación todavía está cargando. Probá de nuevo en unos segundos.'); return; }
     flushText();
@@ -267,7 +277,7 @@ function loadPptx_() {
   }
   refreshCount();
   els.text.disabled = true;
-  var want = (/[?&]view=(semanal|mensual|cierre|builder|fca)\b/.exec(location.search) || [])[1] || 'semanal';   // acceso directo desde el menú
+  var want = (/[?&]view=(semanal|mensual|cierre|builder|fca|rr)\b/.exec(location.search) || [])[1] || 'semanal';   // acceso directo desde el menú
   checkAccess().then(function () { openTab(want); });
 })();
 </script>
