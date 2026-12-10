@@ -44,7 +44,7 @@ const MGR_LAYOUT = FILTER_BOX.concat(['pnl-managerial-filterbox.js', 'pnl-manage
 const ACC_LAYOUT = FILTER_BOX.concat(['pnl-accounting-layout.js']);
 
 // Layout del módulo `krs` (tarjeta propia de KRs): las imágenes de la portada y la vista (public/hub-krs.js, solo actúa en /krs).
-const KRS_LAYOUT = ['hub-krs-img.js', 'hub-krs.js'];
+const KRS_LAYOUT = ['hub-krs-img.js', 'hub-krs.js', 'hub-krs-info.js'];
 
 const MODULES = [
   {
