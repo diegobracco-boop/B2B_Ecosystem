@@ -1078,6 +1078,13 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
       <div class="prd-toggle" id="detalle-tbd-wrap">
         <button class="prd-btn" id="detalle-tbd-btn" type="button" onclick="toggleDetalleTBD()" title="Saca el partner TBD (proyección sin partner asignado) de la tabla y de los totales por país">Excl. TBD</button>
       </div>
+      <!-- Vista (solo API / HTML): Desplegable = todo el detalle país × producto; Por producto / Por país / Resumen = Pareto (~80% del GB visible, el resto en "Otros"). -->
+      <div class="prd-toggle" id="detalle-view-wrap" style="display:none">
+        <button class="prd-btn detalle-view-btn prd-active" type="button" onclick="switchDetalleView('desplegable',this)" title="Todo el detalle por país y producto">Desplegable</button>
+        <button class="prd-btn detalle-view-btn" type="button" onclick="switchDetalleView('producto',this)" title="Pareto de productos; dentro de cada uno, Pareto de países">Por producto</button>
+        <button class="prd-btn detalle-view-btn" type="button" onclick="switchDetalleView('pais',this)" title="Pareto de países; dentro de cada uno, Pareto de productos">Por país</button>
+        <button class="prd-btn detalle-view-btn" type="button" onclick="switchDetalleView('resumen',this)" title="Pareto de país · producto juntos">Resumen</button>
+      </div>
     </div>
     <div id="detalle-gw-notice"></div>
     <div id="detalle-title" class="detalle-title"></div>
@@ -2142,6 +2149,15 @@ function toggleDetalleTBD(){
   renderDetalle();
 }
 
+// Vista de Detalle para API / HTML: 'desplegable' | 'producto' | 'pais' | 'resumen' (los 3 últimos agrupan con Pareto)
+var _detalleView = 'desplegable';
+function switchDetalleView(v, btn){
+  _detalleView = v;
+  document.querySelectorAll('.detalle-view-btn').forEach(function(b){ b.classList.remove('prd-active'); });
+  if(btn) btn.classList.add('prd-active');
+  renderDetalle();
+}
+
 function setDetallePeriod(mode){
   _detallePeriod = mode;
   document.getElementById('det-period-m').classList.toggle('prd-active', mode==='month');
@@ -2266,6 +2282,9 @@ function renderDetalle() {
   var tbdWrap = document.getElementById('detalle-tbd-wrap');
   if(tbdWrap) tbdWrap.style.display = isB2B ? 'none' : '';
   var exclTBD = !isB2B && _detalleExclTBD;
+  var detView = (isB2B && _activeCanal !== 'all') ? _detalleView : 'desplegable';
+  var viewWrap = document.getElementById('detalle-view-wrap');
+  if(viewWrap) viewWrap.style.display = (isB2B && _activeCanal !== 'all') ? '' : 'none';
   var gwNoticeEl = document.getElementById('detalle-gw-notice');
   if(gwNoticeEl) gwNoticeEl.innerHTML = isB2B ? _gwNoticeHtml_(_dataD) : _tpNoticeHtml_(_dataD);
 
@@ -2384,6 +2403,7 @@ function renderDetalle() {
     var meta = [unitLbl, 'Δ vs '+goalTxt, 'YoY vs '+yearLyTag_()];
     if(_dataD.organic && !_dataD.organic.error) meta.push('Organic (TC '+_orgTargetLabel_()+')');
     if(exclTBD) meta.push('sin TBD (proyección sin partner asignado)');
+    if(detView !== 'desplegable') meta.push('Pareto 80% del GB (resto en "Otros")');
     titleEl.innerHTML =
       '<div><h3>'+(isB2B?('B2B'+(_b2bCanalTag_()?' '+_b2bCanalTag_():'')):'B2B2C')+' · '+metricName+' por país y '+(isB2B?'canal / producto':'partner')+' · '+(_detSel?_detSel.join(', '):YEAR_TAG)+'</h3>'
       +'<div class="dt-meta">'+meta.join(' · ')+'</div></div>'
@@ -2430,7 +2450,7 @@ function renderDetalle() {
   }
 
   var colspan = months.length + 3;
-  var hHtml = '<tr><th class="th-partner">'+(isB2B?'Canal / Producto':'Partner')+'</th><th class="th-ind" style="min-width:90px">'+unitLbl+'</th>';
+  var hHtml = '<tr><th class="th-partner">'+(!isB2B?'Partner':detView==='pais'?'País / Producto':detView==='producto'?'Producto / País':detView==='resumen'?'País · Producto':'Canal / Producto')+'</th><th class="th-ind" style="min-width:90px">'+unitLbl+'</th>';
   months.forEach(function(m,i){
     var tag = colKind[i]==='P' ? 'Proy.' : colKind[i]==='AP' ? 'Act + Proy.' : 'Actual';
     hHtml+='<th'+projCls(i)+'>'+m+'<span class="det-tag">'+tag+'</span></th>';
@@ -2498,6 +2518,7 @@ function renderDetalle() {
   }
 
   var html='';
+  var cells=[];
   countries.forEach(function(country){
     var cmap =lkup(pcm,country)||{};
     var cgmap=lkup(gcm,country)||{};
@@ -2522,6 +2543,16 @@ function renderDetalle() {
       pdata = pdata.filter(function(x){ return _selProdD.indexOf(normD(x.name.split(' · ').slice(1).join(' · '))) >= 0; });
     }
     if(!pdata.length) return;
+
+    // Vistas Pareto (API / HTML): se junta todo país × producto y se arma después del loop
+    if(detView !== 'desplegable'){
+      pdata.forEach(function(x){
+        var d=lkup(cmap,x.name)||{};
+        var gb=months.reduce(function(a,m){ return a+(d[m]?(d[m].gross_bookings||0):0); },0);
+        cells.push({country:country, prod:x.name.split(' · ').slice(1).join(' · ')||x.name, s:x.s, gb:gb});
+      });
+      return;
+    }
 
     // Banda de país
     html+='<tr class="detalle-country-band"><td colspan="'+colspan+'">'+country+'</td></tr>';
@@ -2576,6 +2607,70 @@ function renderDetalle() {
     // 4) Subtotal país (suma de todos los partners con datos)
     html+=entityRows('Total '+country, sumSeries(pdata.map(function(x){return x.s;})), {isSubtotal:true});
   });
+
+  if(cells.length){
+    // Pareto: se ordena por Gross Bookings de los períodos visibles (como el Top 4 de B2B2C: no cambia al pasar a NR / FVM)
+    // y se muestra hasta cubrir PARETO_THR del total; el resto va a "Otros (n)". Un único elemento sobrante no se agrupa.
+    var PARETO_THR=0.8;
+    var val=function(e){ return Math.abs(e.gb)||Math.abs(totOf(e.s)); };
+    var paretoSplit=function(list){
+      var arr=list.slice().sort(function(a,b){ return val(b)-val(a); });
+      var tot=arr.reduce(function(a,e){ return a+val(e); },0);
+      if(!tot) return {main:arr, rest:[]};
+      var main=[], cum=0, i=0;
+      for(; i<arr.length && cum/tot<PARETO_THR; i++){ main.push(arr[i]); cum+=val(arr[i]); }
+      var rest=arr.slice(i);
+      if(rest.length===1){ main.push(rest[0]); rest=[]; }
+      return {main:main, rest:rest};
+    };
+    var mergeBy=function(list, keyFn, lblFn){
+      var m={}, order=[];
+      list.forEach(function(c){
+        var k=keyFn(c);
+        if(!m[k]){ m[k]={label:lblFn(c), cells:[], gb:0}; order.push(k); }
+        m[k].cells.push(c); m[k].gb+=c.gb;
+      });
+      return order.map(function(k){ var e=m[k]; e.s=sumSeries(e.cells.map(function(c){return c.s;})); return e; });
+    };
+    var gid=0;
+    var rowsPareto=function(items){
+      var sp=paretoSplit(items), h='';
+      sp.main.forEach(function(e){ h+=entityRows(dispName(e.label), e.s, {}); });
+      if(sp.rest.length){
+        var cls='detg-v'+(gid++);
+        var lbl='<span class="caret-'+cls+'" style="display:inline-block;width:12px;color:var(--navy3);font-weight:800">▸</span> Otros ('+sp.rest.length+')';
+        h+=entityRows(lbl, sumSeries(sp.rest.map(function(e){return e.s;})), {trClass:'detalle-grp-row', attrs:' onclick="toggleDetGroup(\''+cls+'\')"'});
+        sp.rest.slice().sort(function(a,b){ return Math.abs(totOf(b.s))-Math.abs(totOf(a.s)); }).forEach(function(e){
+          h+=entityRows(dispName(e.label), e.s, {trClass:'detalle-grp-detail '+cls, hidden:true, nameStyle:'padding-left:26px;font-style:italic;color:var(--muted)'});
+        });
+      }
+      return h;
+    };
+    var allS=sumSeries(cells.map(function(c){return c.s;}));
+    if(detView==='resumen'){
+      var flat=cells.map(function(c){ return {label:c.country+' · '+c.prod, s:c.s, gb:c.gb}; });
+      html+=rowsPareto(flat);
+    } else {
+      var byCountry=(detView==='pais');
+      var bandKey=byCountry?function(c){return normD(c.country);}:function(c){return normD(c.prod);};
+      var bandLbl=byCountry?function(c){return c.country;}:function(c){return c.prod;};
+      var itemKey=byCountry?function(c){return normD(c.prod);}:function(c){return normD(c.country);};
+      var itemLbl=byCountry?function(c){return c.prod;}:function(c){return c.country;};
+      var bands=mergeBy(cells, bandKey, bandLbl);
+      var sp=paretoSplit(bands), list=sp.main.map(function(b){ return {band:b.label, name:b.label, cells:b.cells, s:b.s}; });
+      if(sp.rest.length){
+        var nm=byCountry?'Otros países':'Otros productos';
+        list.push({band:nm+' ('+sp.rest.length+')', name:nm, cells:[].concat.apply([], sp.rest.map(function(b){return b.cells;})),
+                   s:sumSeries(sp.rest.map(function(b){return b.s;}))});
+      }
+      list.forEach(function(b){
+        html+='<tr class="detalle-country-band"><td colspan="'+colspan+'">'+dispName(b.band)+'</td></tr>';
+        html+=rowsPareto(mergeBy(b.cells, itemKey, itemLbl));
+        html+=entityRows('Total '+dispName(b.name), b.s, {isSubtotal:true});
+      });
+    }
+    html+=entityRows('Total '+_b2bCanalTag_(), allS, {isSubtotal:true});
+  }
 
   bodyEl.innerHTML=html||'<tr><td colspan="'+colspan+'" style="text-align:center;padding:20px;color:var(--muted)">Sin datos disponibles</td></tr>';
 }
