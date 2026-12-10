@@ -17,6 +17,7 @@
   try { on = sessionStorage.getItem(KEY) === '1'; } catch (e) { /* sin storage: vale hasta recargar */ }
 
   var COMMON = 'Cumplimiento = actual / target (tope 130%; debajo de 70% suma 0 en el total). Si un mes no tiene actual, toma el target (cursiva), salvo los KRs que quedan en "—".';
+  var MB = 'https://metabase.despegar.com/question/';
   var CONT_T = 'Budget contable (budget.json, de los CSV «Budget FY27 – Legal Entity»).';
   var CONT_A = 'Contable de baseline_actuals + projections.json. Mes con cierre contable = Actual; mes sin cierre = Run Rate (Proyección). Se publica en OKR_H2_FY27.json.';
 
@@ -25,15 +26,18 @@
     'global|grow +44% api global clients portfolio': {
       t: 'Fijo en código: Oct 150 · Nov 160 · Dic 170 · Ene 180 · Feb 190 · Mar 200.',
       a: 'Partners (grupos de la cartera B2B) con al menos 1 reserva de Hoteles no cancelada, canal API, PoS Global (país «OT»; Paraguay y KUALITY fuera). Mes cerrado = valor congelado el primer día hábil del mes siguiente. Mes en curso = últimos 30 días (hoy-30 a ayer), no el mes calendario. Mes sin congelar = «—».',
-      f: 'partners_api_snapshots.json (Drive) ← partners_api_sync.py · analytics.bi_sales_fact_sales_recognition + raw.cartera_b2b_v1 (lógica de la card Metabase 148050).' },
+      f: 'partners_api_snapshots.json (Drive) ← partners_api_sync.py · analytics.bi_sales_fact_sales_recognition + raw.cartera_b2b_v1 (lógica de la card Metabase 148050).',
+      l: [['Metabase · card 148050', MB + '148050']] },
     'global|+6k new direct properties': {
       t: 'Fijo en código: Oct 1.650 · Nov 2.650 · Dic 3.400 · Ene 4.400 · Feb 5.400 · Mar 7.400 (incluye altas viejas).',
       a: 'Altas nuevas + altas viejas vigentes por semana, cadenas NO Latam. Mes cerrado = última semana completa dentro del mes. Mes en curso = última semana que termina en el mes (RR): sin dato hasta que cierra la primera semana. La semana va de process_date-7 a process_date-1.',
-      f: 'altas_directas_okr.json ← altas_directas_sync.py · Metabase 180230 «Tabla Altas No Latam» (lake.bi_sourcing_reporte_altas_resultados_cumplimientos_kr_oct26mar27; segmento = NO Latam, tipo_hotel = cadena).' },
+      f: 'altas_directas_okr.json ← altas_directas_sync.py · Metabase 180230 «Tabla Altas No Latam» (lake.bi_sourcing_reporte_altas_resultados_cumplimientos_kr_oct26mar27; segmento = NO Latam, tipo_hotel = cadena).',
+      l: [['Metabase · 180230 Tabla Altas No Latam', MB + '180230']] },
     'global|price competitiveness destino globales': {
       t: 'Fijo en código (% de adversidad, menos es mejor): Oct 52,2 · Nov 50,1 · Dic 46,7 · Ene 42,8 · Feb 40,2 · Mar 39,2.',
       a: 'SUM(peso adverso) / SUM(peso total) del mes (requestdate), hoteles directos Farm destino GL, ponderado por POS. Mes cerrado = cierre; mes en curso = RR. El cumplimiento NO es lineal: 100% = target, 70% = target + ventana, 130% = target − ventana (ventana en pp: Oct 5,6 · Nov 5,4 · Dic 5,0 · Ene 4,6 · Feb 4,3 · Mar 4,2).',
-      f: 'price_comp_globales_okr.json ← price_comp_mensual_sync.py · Metabase 180311 «Query evolutivo Adversidad B2B No Latam» sobre la card 178823 (SQL en adversidad_b2b_no_latam_mensual.sql; flag_top_21_destino_gb = 1, is_hotel = 1).' },
+      f: 'price_comp_globales_okr.json ← price_comp_mensual_sync.py · Metabase 180311 «Query evolutivo Adversidad B2B No Latam» sobre la card 178823 (SQL en adversidad_b2b_no_latam_mensual.sql; flag_top_21_destino_gb = 1, is_hotel = 1).',
+      l: [['Metabase · 180311 Query evolutivo Adversidad', MB + '180311'], ['Metabase · card 178823', MB + '178823']] },
     'global|sales density on top 100 hotels': {
       t: 'Fijo en código: Oct 16 · Nov 17 · Dic 18 · Ene 18,5 · Feb 19,5 · Mar 20 (%).',
       a: 'Duplas vendidas (top 50 clientes PoS Global × top 100 hoteles) sobre 5.000 posibles. Mes cerrado = valor de cierre de la tabla. Mes en curso = duplas MTD × días del mes / días con dato (hasta ayer), tope 5.000. Sin dato hasta que la tabla tenga la fila mensual del mes.',
@@ -58,7 +62,8 @@
     'b2b|accelerate recurrence': {
       t: 'Budget cargado a mano en el Sheet «Input dashboard B2B+WLs», pestaña Input_OKR.',
       a: 'Clientes HTML con alta frecuencia vivos. Mes con foto de cierre = frecuentes vivos MTD de la foto de cierre (Real). Mes sin cierre = Rolling L4W de la última semana cerrada. Meses futuros sin dato toman el target. En la vista HTML usa el criterio del Tracker (lob B2B HTML); en API no hay Recurrence.',
-      f: 'recurrencia_b2b.json ← recurrencia_sync.py · Metabase 171400 «Alta_frecuencia_Semanal» (copia en recurrencia_alta_frecuencia.sql).' },
+      f: 'recurrencia_b2b.json ← recurrencia_sync.py · Metabase 171400 «Alta_frecuencia_Semanal» (copia en recurrencia_alta_frecuencia.sql).',
+      l: [['Metabase · 171400 Alta_frecuencia_Semanal', MB + '171400']] },
 
     'b2b2c|deploy new partnership': {
       t: 'Manual: Input_OKR (Sheet «Input dashboard B2B+WLs»).',
@@ -105,6 +110,7 @@
     '#ohkPop{position:fixed;z-index:2147483000;max-width:420px;background:#fff;color:#1f2937;border:1px solid #ddd6fe;border-radius:10px;box-shadow:0 8px 28px rgba(40,10,120,.25);padding:12px 14px;font:12px/1.4 Poppins,-apple-system,"Segoe UI",sans-serif;text-align:left;font-style:normal;text-transform:none;letter-spacing:0}',
     '#ohkPop b.t{display:block;font-size:13px;color:#3d00d1;margin-bottom:6px}',
     '#ohkPop .s{display:block;margin-top:6px}#ohkPop .s i{display:block;font-style:normal;font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#6b6b85}',
+    '#ohkPop a.mb{display:block;margin-top:5px;color:#550fed;font-weight:600;text-decoration:underline;word-break:break-all}',
     '#ohkPop .c{margin-top:8px;padding-top:6px;border-top:1px solid #eee;color:#6b7280;font-size:11px}',
     '.ohk-lock{opacity:0;margin-left:8px;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff;border-radius:99px;font:600 .8cqw Poppins,sans-serif;padding:.1cqw .6cqw;cursor:pointer;transition:opacity .15s}',
     '.ohk-map-select>b:hover .ohk-lock,.ohk-lock:focus,.ohk-lock.on{opacity:1}',
@@ -126,7 +132,7 @@
     var p = document.createElement('div');
     p.id = 'ohkPop';
     p.innerHTML = '<b class="t">' + esc(label) + '</b>' + (d
-      ? '<span class="s"><i>Target</i>' + esc(d.t) + '</span><span class="s"><i>Cómo se calcula el actual</i>' + esc(d.a) + '</span><span class="s"><i>Fuente / query</i>' + esc(d.f) + '</span>'
+      ? '<span class="s"><i>Target</i>' + esc(d.t) + '</span><span class="s"><i>Cómo se calcula el actual</i>' + esc(d.a) + '</span><span class="s"><i>Fuente / query</i>' + esc(d.f) + '</span>' + (d.l || []).map(function (k) { return '<a class="mb" href="' + esc(k[1]) + '" target="_blank" rel="noopener">🔗 ' + esc(k[0]) + '</a>'; }).join('')
       : '<span class="s">Todavía no hay detalle cargado para este KR.</span>') + '<div class="c">' + esc(COMMON) + '</div>';
     document.body.appendChild(p);
     var r = btn.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
