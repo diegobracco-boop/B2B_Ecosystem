@@ -2633,12 +2633,12 @@ function renderDetalle() {
       return order.map(function(k){ var e=m[k]; e.s=sumSeries(e.cells.map(function(c){return c.s;})); return e; });
     };
     var gid=0;
-    var rowsPareto=function(items){
+    var rowsPareto=function(items, otherLbl){
       var sp=paretoSplit(items), h='';
       sp.main.forEach(function(e){ h+=entityRows(dispName(e.label), e.s, {}); });
       if(sp.rest.length){
         var cls='detg-v'+(gid++);
-        var lbl='<span class="caret-'+cls+'" style="display:inline-block;width:12px;color:var(--navy3);font-weight:800">▸</span> Otros ('+sp.rest.length+')';
+        var lbl='<span class="caret-'+cls+'" style="display:inline-block;width:12px;color:var(--navy3);font-weight:800">▸</span> '+(otherLbl||'Otros')+' ('+sp.rest.length+')';
         h+=entityRows(lbl, sumSeries(sp.rest.map(function(e){return e.s;})), {trClass:'detalle-grp-row', attrs:' onclick="toggleDetGroup(\''+cls+'\')"'});
         sp.rest.slice().sort(function(a,b){ return Math.abs(totOf(b.s))-Math.abs(totOf(a.s)); }).forEach(function(e){
           h+=entityRows(dispName(e.label), e.s, {trClass:'detalle-grp-detail '+cls, hidden:true, nameStyle:'padding-left:26px;font-style:italic;color:var(--muted)'});
@@ -2647,7 +2647,27 @@ function renderDetalle() {
       return h;
     };
     var allS=sumSeries(cells.map(function(c){return c.s;}));
-    if(detView==='resumen'){
+    if(detView==='resumen' && _activeCanal==='may'){
+      // API: Vuelos y Actividades (Flights + Dest. Serv.) son iniciativas que se siguen aparte → una línea propia, fuera del Pareto.
+      // El Pareto corre sobre Hotels (país · Hotels, resto en "Otros hoteles"); lo que no es Hotels va en la línea de Vuelos y Actividades ("Vuelos, Actividades y otros" si hay otros productos).
+      var isVA=function(c){ var n=normD(c.prod); return n==='flights' || n==='dest. serv.'; };
+      var isHot=function(c){ return normD(c.prod)==='hotels'; };
+      var mk=function(c){ return {label:c.country+' · '+c.prod, s:c.s, gb:c.gb}; };
+      var groupRow=function(label, list){
+        if(!list.length) return '';
+        var cls='detg-v'+(gid++), h='';
+        var lbl='<span class="caret-'+cls+'" style="display:inline-block;width:12px;color:var(--navy3);font-weight:800">▸</span> '+label+' ('+list.length+')';
+        h+=entityRows(lbl, sumSeries(list.map(function(e){return e.s;})), {trClass:'detalle-grp-row', attrs:' onclick="toggleDetGroup(\''+cls+'\')"'});
+        list.slice().sort(function(a,b){ return Math.abs(totOf(b.s))-Math.abs(totOf(a.s)); }).forEach(function(e){
+          h+=entityRows(dispName(e.label), e.s, {trClass:'detalle-grp-detail '+cls, hidden:true, nameStyle:'padding-left:26px;font-style:italic;color:var(--muted)'});
+        });
+        return h;
+      };
+      html+=rowsPareto(cells.filter(isHot).map(mk), 'Otros hoteles');
+      // Lo que no es Hotels va todo a una línea: "Vuelos y Actividades", o "Vuelos, Actividades y otros" si además hay otros productos
+      var noHot=cells.filter(function(c){ return !isHot(c); });
+      html+=groupRow(noHot.some(function(c){ return !isVA(c); }) ? 'Vuelos, Actividades y otros' : 'Vuelos y Actividades', noHot.map(mk));
+    } else if(detView==='resumen'){
       var flat=cells.map(function(c){ return {label:c.country+' · '+c.prod, s:c.s, gb:c.gb}; });
       html+=rowsPareto(flat);
     } else {
