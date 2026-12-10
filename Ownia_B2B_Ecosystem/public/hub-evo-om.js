@@ -6,7 +6,9 @@
  * No calcula datos propios: lee la misma evolución del Hub (_state.evo, la que dibuja Chart.js) y se redibuja cada vez que el Hub llama a renderEvo
  * (cambio de métrica, período, filtros, Organic). Las pestañas GB / NR / OC y el badge del título siguen siendo las del Hub.
  * El canvas original queda en el DOM, fuera de pantalla: lo siguen usando el export de las slides de cierre y el resto del Hub.
- * Se saca de la vista (no del código): selector M/Q/H/Y (el panel es siempre mensual del año fiscal), "Incluir Last Year" (el LY va siempre) y la
+ * Agrupación (2026-12-10): selector propio Mes / Quarter / Half arriba del panel (Q1 = Abr–Jun del FY, H1 = Abr–Sep). Suma act / budget / LY de los meses del grupo;
+ * un quarter o half con meses de Run Rate va rayado. El cierre del FY de la derecha sigue siendo el del año completo.
+ * Se saca de la vista (no del código): el selector M/Q/H/Y del Hub (usa el propio de arriba), "Incluir Last Year" (el LY va siempre) y la
  * tabla "YoY por País" (el YoY total va en la fila de abajo; el detalle por país sigue en el Hub de Apps Script).
  * Mantener en sintonía con omPanel de hub-slides.js: es una copia adaptada (lee _state.evo en vez de las series de las slides).
  */
@@ -33,14 +35,17 @@
     '#ohn-om .hs-omfl{font-size:18px;font-weight:600;text-anchor:middle;fill:#a1a1a8}#ohn-om .hs-omfu{fill:#1a9e5a;font-weight:700}#ohn-om .hs-omfd{fill:#d4373a;font-weight:700}',
     '#ohn-om .hs-omfh{font-size:16px;font-weight:700;text-anchor:middle;fill:#4300d2}#ohn-om .hs-omfv{font-size:30px;font-weight:700;text-anchor:middle;fill:#4300d2}',
     '#ohn-om .hs-omfb{font-size:22px;font-weight:600;text-anchor:middle;fill:#8e8e93}#ohn-om .hs-omfs{font-size:10.5px;text-anchor:middle;fill:#8e8e93}',
-    '#ohn-om .hs-omn{font-size:11px;color:#8e8e93;margin-top:4px}'
+    '#ohn-om .hs-omn{font-size:11px;color:#8e8e93;margin-top:4px}',
+    '#ohn-om .ohn-gran{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:#f1eefc;margin:0 0 6px}',
+    '#ohn-om .ohn-gran button{border:0;background:transparent;font:600 11.5px Poppins,sans-serif;color:#55555c;padding:4px 12px;border-radius:6px;cursor:pointer}',
+    '#ohn-om .ohn-gran button.on{background:#5626e9;color:#fff}'
   ].join('');
   document.head.appendChild(css);
 
   function pc(v, d) { return isFinite(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d == null ? 0 : d) + '%' : 'n/d'; }
   function cls(v) { return !isFinite(v) ? '' : v >= 0 ? 'hs-up' : 'hs-dn'; }
   function monthLabel(ym) { var p = ym.split('-'); return MES[+p[1] - 1] + " '" + p[0].slice(2); }
-  function yoyOf(x) { return x && x.ly > 0 && x.yoyN != null && isFinite(x.yoyN) ? (x.yoyN / x.ly - 1) * 100 : NaN; }
+  function yoyOf(x) { return x && x.yoyOk !== false && x.ly > 0 && x.yoyN != null && isFinite(x.yoyN) ? (x.yoyN / x.ly - 1) * 100 : NaN; }
   function range(a, b) { var o = []; for (var i = a; i <= b; i++) o.push(i); return o; }
   function agg(arr, idx) {
     var o = { act: 0, bud: 0, ly: 0, yoyN: 0, yoyOk: true };
@@ -52,6 +57,22 @@
     o.yoy = o.ly > 0 && o.yoyOk ? (o.yoyN / o.ly - 1) * 100 : NaN;
     o.vsPct = o.bud ? (o.act / o.bud - 1) * 100 : NaN;
     return o;
+  }
+
+  // Agrupación: 'month' (12 columnas), 'quarter' (4) o 'half' (2). Los grupos son del FY (abril a marzo).
+  var GRAN = { month: 1, quarter: 3, half: 6 };
+  var GRAN_LBL = { month: 'mensual', quarter: 'por quarter', half: 'por half' };
+  function groupSeries(arr, P, gran, ci) {
+    var n = GRAN[gran] || 1, out = [], labels = [];
+    for (var s0 = 0; s0 < 12; s0 += n) {
+      var idx = range(s0, s0 + n - 1), g = agg(arr, idx);
+      var nReal = idx.filter(function (i) { return i <= ci; }).length;
+      g.proj = nReal === n ? 'A' : nReal === 0 ? 'P' : 'AP';
+      out.push(g);
+      labels.push(n === 1 ? monthLabel(P[s0]) :
+        (n === 3 ? 'Q' + (s0 / 3 + 1) : 'H' + (s0 / 6 + 1)) + ' · ' + MES[+P[s0].split('-')[1] - 1] + '–' + MES[+P[s0 + n - 1].split('-')[1] - 1]);
+    }
+    return { arr: out, labels: labels };
   }
 
   // _state.evo → [{act, bud, ly, yoyN}] x 12 meses del FY. act = real, o Run Rate en los meses sin real (Baseline).
@@ -68,8 +89,8 @@
     });
   }
 
-  function omPanel(k, arr, lbl, ci, P) {
-    var Wc = 1208, x0 = 112, fyW = 116, slot = (Wc - x0 - fyW) / 12, top = 30, bot = 164, Hs = bot + 52, bw = Math.min(22, slot * 0.27);
+  function omPanel(k, arr, lbl, labels, fyArr, fyTag) {
+    var Wc = 1208, x0 = 112, fyW = 116, slot = (Wc - x0 - fyW) / arr.length, top = 30, bot = 164, Hs = bot + 52, bw = Math.min(arr.length === 12 ? 22 : 46, slot * 0.27);
     var vals = [0]; arr.forEach(function (x) { vals.push(x.act, x.bud, x.ly); });
     var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), span = (mx - mn) || 1;
     var dec = Math.max(Math.abs(mx), Math.abs(mn)) < 2e6 ? 2 : 1;
@@ -86,7 +107,7 @@
       return '<rect x="' + x.toFixed(1) + '" y="' + Math.min(yv, y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(yv - y0)).toFixed(1) + '" rx="2" fill="' + fill + '"' + (extra || '') + '/>';
     }
     arr.forEach(function (x, i) {
-      var cx = x0 + slot * i + slot / 2, proj = i > ci, xb = cx - bw / 2;
+      var cx = x0 + slot * i + slot / 2, proj = x.proj !== 'A', xb = cx - bw / 2;
       svg += bar(xb - bw - 2, x.ly, OM_C.ly);
       svg += bar(xb, x.act, proj ? 'url(#' + hid + ')' : OM_C.base, proj ? ' stroke="' + OM_C.base + '" stroke-width="1"' : '');
       svg += bar(xb + bw + 2, x.bud, OM_C.bud);
@@ -95,12 +116,12 @@
         var yv = y(b[1]);
         svg += '<text x="' + (b[0] + bw / 2).toFixed(1) + '" y="' + (b[1] < 0 ? Math.max(yv, y0) + 12 : Math.min(yv, y0) - 4).toFixed(1) + '" class="' + b[2] + '">' + fm(b[1]) + '</text>';
       });
-      svg += '<text x="' + cx.toFixed(1) + '" y="' + (bot + 17) + '" class="hs-omm' + (proj ? ' hs-omrr' : '') + '">' + monthLabel(P[i]) + '</text>';
+      svg += '<text x="' + cx.toFixed(1) + '" y="' + (bot + 17) + '" class="hs-omm' + (x.proj === 'P' ? ' hs-omrr' : '') + '">' + labels[i] + '</text>';
       var v = yoyOf(x);
       svg += '<text x="' + cx.toFixed(1) + '" y="' + (bot + 44) + '" class="hs-omr ' + cls(v) + '">' + (isFinite(v) && Math.abs(v) < 1000 ? pc(v) : 'n/d') + '</text>';
     });
-    var fx = Wc - fyW / 2 + 3, fy = agg(arr, range(0, 11)), okY = isFinite(fy.yoy) && Math.abs(fy.yoy) < 1000, okB = fy.bud > 0 && isFinite(fy.vsPct);
-    svg += '<text x="' + fx + '" y="' + (top + 8) + '" class="hs-omfh">' + "FY'" + P[11].slice(2, 4) + '</text>';
+    var fx = Wc - fyW / 2 + 3, fy = agg(fyArr, range(0, 11)), okY = isFinite(fy.yoy) && Math.abs(fy.yoy) < 1000, okB = fy.bud > 0 && isFinite(fy.vsPct);
+    svg += '<text x="' + fx + '" y="' + (top + 8) + '" class="hs-omfh">' + "FY'" + fyTag + '</text>';
     svg += '<text x="' + fx + '" y="' + (top + 40) + '" class="hs-omfv">' + fm(fy.act) + '</text><text x="' + fx + '" y="' + (top + 54) + '" class="hs-omfs">Baseline</text>';
     svg += '<text x="' + fx + '" y="' + (top + 80) + '" class="hs-omfb">' + fm(fy.bud) + '</text><text x="' + fx + '" y="' + (top + 93) + '" class="hs-omfs">Budget' +
       (okB ? ' · <tspan class="' + (fy.vsPct >= 0 ? 'hs-omfu' : 'hs-omfd') + '">' + pc(fy.vsPct) + '</tspan>' : '') + '</text>';
@@ -121,6 +142,10 @@
     if (!host) {
       host = document.createElement('div');
       host.id = 'ohn-om';
+      host.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('button[data-gran]');
+        if (b) { W.__ohnGran = b.getAttribute('data-gran'); draw(); }
+      });
       var wrap = card.querySelector('.evo-wrap');
       card.insertBefore(host, wrap);
     }
@@ -128,13 +153,21 @@
     var last = st.filters && st.filters.lastActuals, ci = last ? FY.indexOf(last) : -1;
     if (last && ci < 0 && last >= FY[11]) ci = 11;
     var arr = series(d, m, FY);
+    arr.forEach(function (x, i) { x.proj = i > ci ? 'P' : 'A'; });
+    var gran = W.__ohnGran && GRAN[W.__ohnGran] ? W.__ohnGran : 'month';
+    var grp = groupSeries(arr, FY, gran, ci);
+    var sub = document.getElementById('evo-subtitle');
+    if (sub) sub.textContent = sub.textContent.replace(/^Evolución (mensual|por quarter|por half)/, 'Evolución ' + GRAN_LBL[gran]);
     var hatch = 'background:repeating-linear-gradient(45deg,' + OM_C.base + ' 0 2px,#efeafd 2px 4.5px);outline:1px solid ' + OM_C.base;
-    host.innerHTML = '<div class="hs-omleg"><span><i class="hs-omi" style="background:' + OM_C.ly + '"></i>LY</span>' +
+    host.innerHTML = '<div class="ohn-gran">' + [['month', 'Mes'], ['quarter', 'Quarter'], ['half', 'Half']].map(function (g) {
+        return '<button type="button" data-gran="' + g[0] + '"' + (g[0] === gran ? ' class="on"' : '') + '>' + g[1] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="hs-omleg"><span><i class="hs-omi" style="background:' + OM_C.ly + '"></i>LY</span>' +
       '<span><i class="hs-omi" style="background:' + OM_C.base + '"></i>Baseline · real</span><span><i class="hs-omi" style="' + hatch + '"></i>Baseline · Run Rate</span>' +
       '<span><i class="hs-omi" style="background:' + OM_C.bud + '"></i>Budget</span><span class="hs-omu">USD $M</span></div>' +
-      omPanel(st.evoMetric, arr, m.label || 'Evolución', ci, FY) +
+      omPanel(st.evoMetric, grp.arr, m.label || 'Evolución', grp.labels, arr, FY[11].slice(2, 4)) +
       '<div class="hs-omn">YoY = real vs mismo mes del año anterior' + (st.organic ? ' (Organic: el real a TC del año anterior)' : '') +
-      ' · FY = real + Run Rate; Budget % = Baseline / Budget − 1 · n/d: base negativa o cero</div>';
+      ' · FY = real + Run Rate; Budget % = Baseline / Budget − 1 · n/d: base negativa o cero' + (gran !== 'month' ? ' · rayado = incluye meses de Run Rate' : '') + '</div>';
   }
 
   W.__ohnEvoOm = draw;   // para probar desde la consola
