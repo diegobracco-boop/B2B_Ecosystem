@@ -35,7 +35,7 @@ const EQUIPO_B2B = [
 // Capa visual del Hub: la comparten `hub` y su respaldo con Drive (`hub-drive`).
 // oc-bridge.js: bridge de OC del P&L Accounting como lógica pura (sección B2B del Flow mensual, 2026-11-25); va antes de hub-slides.js.
 // hub-krs-rr.js (2026-11-27; contable desde 2026-11-30): botón "Ver detalle" del OKR Status → ventana slide "KRs HTML" (backend Dashboard_B2B_WLs/Codigo_krs_rr.js).
-const HUB_LAYOUT = ['filter-aliases.js', 'portal-ask.js', 'hub-layout.js', 'hub-h2h1.js', 'oc-bridge.js', 'hub-slides.js', 'hub-cierre.js', 'hub-builder.js', 'hub-mkt-story.js', 'hub-krs-rr.js'];
+const HUB_LAYOUT = ['filter-aliases.js', 'portal-ask.js', 'hub-layout.js', 'hub-h2h1.js', 'oc-bridge.js', 'hub-slides.js', 'hub-cierre.js', 'hub-builder.js', 'hub-mkt-story.js', 'hub-krs-rr.js', 'hub-evo-om.js'];
 
 // Caja "Filtrar…" (2026-12-07, Diego): el diccionario de filtros, el intérprete de la portada y la caja compartida (public/filter-box.js).
 // Cada tablero agrega su adaptador después (daily-filterbox.js, pnl-managerial-filterbox.js; el Accounting lo tiene en su capa).
