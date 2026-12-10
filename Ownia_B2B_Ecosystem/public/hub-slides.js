@@ -163,6 +163,8 @@
   function money(v) { var m = v / 1e6; return (m < 0 ? '−' : '+') + '$' + Math.abs(m).toFixed(1) + 'M'; }
   function pc(v, d) { return isFinite(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d == null ? 0 : d) + '%' : 'n/d'; }
   function cls(v) { return !isFinite(v) ? '' : v >= 0 ? 'hs-up' : 'hs-dn'; }
+  // Desvío vs objetivo con el código del deck de RR (2026-12): verde a favor, ámbar en contra hasta −5%, rojo de ahí para abajo.
+  function clsVs(d, p) { return !isFinite(d) ? '' : d >= 0 ? 'hs-up' : isFinite(p) && Math.abs(p) < 5 ? 'hs-warn' : 'hs-dn'; }
   function monthLabel(ym) { var p = ym.split('-'); return MES[+p[1] - 1] + " '" + p[0].slice(2); }
   function fyTag() { var p = fyPeriods(); return "FY'" + p[11].slice(2, 4); }
   function closedIdx() { return fyPeriods().indexOf(state.month); }
@@ -178,26 +180,39 @@
     var ci = closedIdx(), y = agg(arr, range(0, ci)), m = agg(arr, [ci]);
     return '<div class="hs-k"><div class="hs-kv">' + m1(y.act) + '</div>' +
       '<div class="hs-ky ' + cls(y.yoy) + '">' + pc(y.yoy) + ' YoY</div>' +
-      '<div class="hs-kb ' + cls(y.vsAbs) + '">' + money(y.vsAbs) + ' (' + pc(y.vsPct) + ') vs Budget</div>' +
+      '<div class="hs-kb ' + clsVs(y.vsAbs, y.vsPct) + '">' + money(y.vsAbs) + ' (' + pc(y.vsPct) + ') vs Budget</div>' +
       '<div class="hs-km">' + MES[+state.month.slice(5) - 1] + ': ' + m1(m.act) + ' · <span class="' + cls(m.yoy) + '">' + pc(m.yoy) + ' YoY</span> · ' +
         '<span class="' + cls(m.vsAbs) + '">' + money(m.vsAbs) + '</span> vs Bud</div></div>';
   }
   var ROWS = [['gb', 'Gross Bookings', 'USD $M'], ['nr', 'Net Revenues', 'USD $M'], ['oc', 'Operating Contribution', 'USD $M']];
-  function grid(cols) {
-    var head = '<div class="hs-g" style="grid-template-columns:170px repeat(' + cols.length + ',1fr)"><div></div>' +
+  // band: barra gris con el período sobre las columnas y la etiqueta Organic en la esquina (formato del deck de RR)
+  function orgTag() { return organicOn() ? '<span class="hs-org">Organic</span>' : '<span class="hs-org hs-nom">USD nominal</span>'; }
+  function gridTop(cols, band) {
+    return '<div class="hs-g" style="grid-template-columns:170px repeat(' + cols.length + ',1fr)">' +
+      (band ? '<div class="hs-gc">' + orgTag() + '</div><div class="hs-gband" style="grid-column:span ' + cols.length + '">' + band + '</div><div></div>' : '<div></div>') +
       cols.map(function (c) { return '<div class="hs-gh">' + esc(c.name) + '</div>'; }).join('');
+  }
+  function grid(cols, band) {
+    var head = gridTop(cols, band);
     var body = ROWS.map(function (r) {
       return '<div class="hs-gl"><b>' + r[1] + '</b><span>' + r[2] + '</span></div>' +
         cols.map(function (c) { return kcell(c.s[r[0]]); }).join('');
     }).join('');
     return head + body + '</div>';
   }
-  function head(title, sub) {
-    return '<div class="hs-head"><div class="hs-title">' + title + '</div><div class="hs-logo">despegar</div></div>' +
-      '<div class="hs-tags">' + (organicOn() ? '<span class="hs-org">Organic</span>' : '<span class="hs-org hs-nom">USD nominal</span>') +
-      (sub ? '<span class="hs-per">' + sub + '</span>' : '') + '</div>';
+  // Formato del deck de Run Rate (2026-12, "RR - Dic Marzo"): título Rubik violeta, línea fina a todo el ancho, logo de franjas
+  // arriba a la derecha, nota al pie abajo a la izquierda y número de slide abajo a la derecha (lo pone framesHtml).
+  var STRIPES = (function () {
+    var w = [44, 52, 58, 62, 66, 68, 70, 70, 68, 64, 58, 50], s = '<svg class="hs-logo" viewBox="0 0 72 70" aria-label="despegar">' +
+      '<defs><linearGradient id="hs-stg" x1="0" x2="1"><stop offset="0" stop-color="#4300d2"/><stop offset=".55" stop-color="#6a3cf0"/><stop offset="1" stop-color="#c9c9d1"/></linearGradient></defs>';
+    w.forEach(function (x, i) { s += '<rect x="' + (72 - x) + '" y="' + (i * 5.8) + '" width="' + x + '" height="3.4" rx="1.2" fill="url(#hs-stg)"/>'; });
+    return s + '</svg>';
+  })();
+  function head(title, sub, noTag) {
+    return '<div class="hs-head"><div class="hs-title">' + title + '</div>' + STRIPES + '</div>' +
+      '<div class="hs-tags">' + (noTag ? '' : orgTag()) + (sub ? '<span class="hs-per">' + sub + '</span>' : '') + '</div>';
   }
-  function foot() { return '<div class="hs-foot">' + fyTag() + ' | Despegar · cierre ' + monthLabel(state.month) + '</div>'; }
+  function foot() { return '<div class="hs-foot">Valores en USD ' + (organicOn() ? 'orgánicos (TC Budget)' : 'nominales') + ' · ' + fyTag() + ' · cierre ' + monthLabel(state.month) + '</div>'; }
 
   // ── Notas (borrador automático + editable y guardado) ───────────────────────────────────────
   function noteBox(field, title, draft) {
@@ -250,8 +265,7 @@
   // ── Slides ─────────────────────────────────────────────────────────────────────────────────
   function sCover() {
     var p = state.month.split('-');
-    return '<div class="hs-cover"><div class="hs-cv1">Business Performance</div><div class="hs-cv2">B2B / B2B2C vs Budget</div>' +
-      '<div class="hs-cv3">' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · ' + ytdLabel() + '</div><div class="hs-cvlogo">despegar</div></div>';
+    return coverHtml('Business Performance', 'B2B / B2B2C vs Budget', MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · ' + ytdLabel());
   }
 
   // Gráfico mensual: real (cerrado oscuro / Run Rate claro) vs Budget, % GB arriba, YoY y Δ pp abajo
@@ -422,7 +436,10 @@
       ' · FVM ' + (state.coibr === 'excl' ? 'sin' : 'con') + ' COI Brasil · YoY = real vs mismo mes del año anterior' + (organicOn() ? ' (Organic: el real a TC del año anterior)' : '') +
       ' · FY = real + Run Rate · n/d: base negativa o cero</div>' + foot();
   }
-  function sResults(title, cols) { return head(title, ytdLabel() + ' · y el mes de ' + monthLabel(state.month)) + '<div class="hs-res">' + grid(cols) + '</div>' + foot(); }
+  function sResults(title, cols) {
+    var n = closedIdx() + 1;
+    return head(title, 'y el mes de ' + monthLabel(state.month), true) + '<div class="hs-res">' + grid(cols, ytdLabel() + ' (' + n + (n === 1 ? ' mes' : ' meses') + ')') + '</div>' + foot();
+  }
   function col(k) { return { name: SEG[k].name, s: state.data[k].s }; }
   function sB2B2C() {
     var o = agg(state.data.b2b2c.s.oc, range(0, closedIdx()));
@@ -600,7 +617,7 @@
       return '<span>' + esc(x.name) + ' <b class="' + cls(q.d) + '">' + (q.ok ? money(q.d) + (isFinite(q.p) && Math.abs(q.p) < 200 ? ' (' + pc(q.p) + ')' : '') : 'n/d') + '</b></span>';
     }).join('');
     return '<div class="hs-k"><div class="hs-kv">' + m1(o.act) + '</div>' +
-      '<div class="hs-kb ' + cls(m.d) + '">' + (m.ok ? money(m.d) + (isFinite(m.p) && Math.abs(m.p) < 200 ? ' (' + pc(m.p) + ')' : '') + ' vs ' + gShort : 'sin ' + gShort) + '</div>' +
+      '<div class="hs-kb ' + clsVs(m.d, m.p) + '">' + (m.ok ? money(m.d) + (isFinite(m.p) && Math.abs(m.p) < 200 ? ' (' + pc(m.p) + ')' : '') + ' vs ' + gShort : 'sin ' + gShort) + '</div>' +
       (subs ? '<div class="hs-kq">' + subs + '</div>' : '') + '</div>';
   }
   function sOutlook(goal) {
@@ -608,8 +625,7 @@
     if (!per.length) return head('Proyección vs ' + gName) + '<p class="hs-err">Con el año cerrado no hay proyección.</p>' + foot();
     var main = per.filter(function (x) { return x.half; }).slice(-1)[0] || per[per.length - 1];
     var cols = OUT_COLS.map(function (c) { return { name: c[1], s: state.data[c[0]].s }; });
-    var g = '<div class="hs-g" style="grid-template-columns:170px repeat(' + cols.length + ',1fr)"><div></div>' +
-      cols.map(function (c) { return '<div class="hs-gh">' + esc(c.name) + '</div>'; }).join('') +
+    var g = gridTop(cols, esc(main.name) + ' · ' + esc(main.sub) + ' (' + main.idx.length + (main.idx.length === 1 ? ' mes' : ' meses') + ')') +
       ROWS.map(function (r) {
         return '<div class="hs-gl"><b>' + r[1] + '</b><span>' + esc(main.name) + ' proyectado · USD $M</span></div>' +
           cols.map(function (c) { return ocell(c.s[r[0]], per, gk, gShort); }).join('');
@@ -618,7 +634,7 @@
     var note = 'Proyección = real cerrado hasta ' + monthLabel(state.month) + ' + Run Rate · Δ = proyección − ' + gName + ' · ' + main.name + ' = ' + main.sub +
       (state.outDetail ? ' · abajo, ' + rest.map(function (x) { return x.name + ' (' + x.sub + ')'; }).join(', ') : '') +
       (goal === 'btb' ? ' · Forecast: Bridge to budget (hasta OC)' : '') + (organicOn() ? ' · Organic: todo a TC Budget' : '');
-    return head(main.name + ' proyectado vs ' + gName + (state.outDetail ? ' · ' + rest.map(function (x) { return x.name; }).join(' · ') : ''), 'cierre ' + monthLabel(state.month)) +
+    return head(main.name + ' proyectado vs ' + gName + (state.outDetail ? ' · ' + rest.map(function (x) { return x.name; }).join(' · ') : ''), 'cierre ' + monthLabel(state.month), true) +
       '<div class="hs-res">' + g + '</div><div class="hs-otn">' + esc(note) + '</div>' + foot();
   }
 
@@ -867,14 +883,19 @@
   }
   function sB2BCover() {
     var p = state.month.split('-');
-    return '<div class="hs-cover"><div class="hs-cv1">B2B Business Performance</div><div class="hs-cv2">B2B · API · HTML</div>' +
-      '<div class="hs-cv3">' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Budget</div><div class="hs-cvlogo">despegar</div></div>';
+    return coverHtml('B2B Business Performance', 'B2B · API · HTML', MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Budget');
+  }
+  // Carátulas con el separador del deck de RR: fondo gris claro, franjas grises a la izquierda y el título violeta al centro.
+  function coverHtml(t1, t2, t3) {
+    var bars = '';
+    for (var i = 0; i < 6; i++) bars += '<i style="top:' + (30 + i * 115) + 'px"></i>';
+    return '<div class="hs-cover"><div class="hs-cvbars">' + bars + '</div><div class="hs-cvc"><div class="hs-cv1">' + t1 + '</div>' +
+      (t2 ? '<div class="hs-cv2">' + t2 + '</div>' : '') + (t3 ? '<div class="hs-cv3">' + t3 + '</div>' : '') + '</div></div>';
   }
   // Carátula de sección (2026-12-07): el deck va por secciones White Labels · B2B (API + HTML) · B2B API · B2B HTML
   function sSecCover(t1, t2) {
     var p = state.month.split('-');
-    return '<div class="hs-cover"><div class="hs-cv1">' + t1 + '</div><div class="hs-cv2">' + t2 + '</div>' +
-      '<div class="hs-cv3">' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Budget</div><div class="hs-cvlogo">despegar</div></div>';
+    return coverHtml(t1, t2, MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Budget');
   }
   // Secciones B2B (2026-12-07, Diego: los equipos se separaron por director / VP en API y HTML). B2B (API + HTML) queda como el
   // total (híbrido hasta que termine el traspaso, y para contar cómo se compensan los dos canales); después API y HTML, cada uno
@@ -934,7 +955,7 @@
   // list: [título, html, raw (sin padding), data-out (slides de Proyección), portada]
   function framesHtml(list) {
     return list.map(function (x, i) {
-      return '<div class="hs-frame" data-i="' + i + '"' + (x[3] ? ' data-out="' + x[3] + '"' : '') + '><div class="hs-slide' + (i === 0 || x[4] ? ' hs-s-cover' : '') + (x[2] ? ' hs-s-raw' : '') + '">' + x[1] + '</div>' +
+      return '<div class="hs-frame" data-i="' + i + '"' + (x[3] ? ' data-out="' + x[3] + '"' : '') + '><div class="hs-slide' + (i === 0 || x[4] ? ' hs-s-cover' : '') + (x[2] ? ' hs-s-raw' : '') + '">' + x[1] + (x[2] ? '' : '<div class="hs-pn">' + (i + 1) + '</div>') + '</div>' +
         '<div class="hs-cap">' + (i + 1) + ' · ' + esc(x[0]) + '</div></div>';
     }).join('');
   }
@@ -1072,31 +1093,37 @@
       '#hs.hs-present .hs-on .hs-slide{position:relative;transform-origin:center center;flex:none}',
       '#hs .hs-load,#hs .hs-err{color:#6e6e73;font-size:14px;padding:20px 0}',
       // contenido
-      '#hs .hs-head{display:flex;align-items:center;border-bottom:3px solid #550fed;padding-bottom:8px}',
-      '#hs .hs-title{font-size:30px;font-weight:700;color:#4300d2;flex:1}',
-      '#hs .hs-logo{font-size:22px;font-weight:700;color:#550fed;letter-spacing:-.5px}',
-      '#hs .hs-tags{display:flex;gap:10px;align-items:center;margin:10px 0 12px}',
-      '#hs .hs-org{background:#550fed;color:#fff;font-size:13px;font-weight:600;border-radius:5px;padding:3px 12px}#hs .hs-nom{background:#8e8e93}',
+      // Formato del deck de Run Rate (2026-12): Rubik en títulos y textos, línea fina a todo el ancho, logo de franjas,
+      // grilla sobre fondo gris con columnas en pill de borde violeta, cards blancas y comentario en caja blanca con sombra.
+      '#hs .hs-slide{font-family:Poppins,-apple-system,"Segoe UI",sans-serif}',
+      '#hs .hs-head{display:flex;align-items:center;gap:16px;margin:-26px -36px 0;padding:14px 36px 12px;border-bottom:1.5px solid #4301d0;min-height:64px;box-sizing:border-box}',
+      '#hs .hs-title{font-family:Rubik,Poppins,sans-serif;font-size:31px;font-weight:700;color:#4301d0;flex:1;line-height:1.2;letter-spacing:-.2px}',
+      '#hs .hs-logo{width:66px;height:64px;flex:none}',
+      '#hs .hs-tags{display:flex;gap:10px;align-items:center;margin:10px 0 10px;min-height:4px}',
+      '#hs .hs-org{display:inline-block;background:#11823b;color:#fff;font-size:13px;font-weight:700;border-radius:6px;padding:4px 12px}#hs .hs-nom{background:#8e8e93}',
       '#hs .hs-per{font-size:14px;color:#6e6e73}',
-      '#hs .hs-foot{position:absolute;right:36px;bottom:10px;font-size:11px;color:#9b9b9b}',
-      '#hs .hs-up{color:#1a9e5a}#hs .hs-dn{color:#d4373a}',
-      '#hs .hs-g{display:grid;gap:10px 14px;align-items:stretch}',
-      '#hs .hs-gh{background:#550fed;color:#fff;font-weight:700;font-size:17px;text-align:center;border-radius:8px;padding:9px}',
-      '#hs .hs-gl{display:flex;flex-direction:column;justify-content:center;font-size:17px}#hs .hs-gl span{font-size:13px;color:#6e6e73}',
-      '#hs .hs-k{border:1px solid #e1dcf7;border-radius:10px;padding:10px 10px 8px;text-align:center;background:#fbfaff}',
-      '#hs .hs-kv{font-size:30px;font-weight:700;color:#4300d2;line-height:1.15}',
-      '#hs .hs-ky,#hs .hs-kb{font-size:14.5px;font-weight:600}',
-      '#hs .hs-km{font-size:11.5px;color:#6e6e73;margin-top:5px;border-top:1px dashed #e1dcf7;padding-top:4px}',
+      '#hs .hs-foot{position:absolute;left:36px;bottom:10px;font-size:10.5px;color:#8e8e93}',
+      '#hs .hs-pn{position:absolute;right:30px;bottom:10px;font-size:12px;color:#9b9b9b}',
+      '#hs .hs-up{color:#1a9e5a}#hs .hs-dn{color:#d4373a}#hs .hs-warn{color:#a8790f}',
+      '#hs .hs-g{display:grid;gap:10px 12px;align-items:stretch;background:#f4f4f6;padding:10px 10px 10px 14px;border-radius:4px}',
+      '#hs .hs-gc{display:flex;align-items:flex-start}',
+      '#hs .hs-gband{background:#8e8e93;color:#fff;font-weight:700;font-size:16px;text-align:center;border-radius:20px;padding:6px 12px}',
+      '#hs .hs-gh{background:#fff;color:#4301d0;border:2px solid #550fed;font-weight:700;font-size:17px;text-align:center;border-radius:18px;padding:6px}',
+      '#hs .hs-gl{display:flex;flex-direction:column;justify-content:center;font-size:17px;color:#3a3a3c}#hs .hs-gl b{font-weight:600}#hs .hs-gl span{font-size:13px;color:#6e6e73}',
+      '#hs .hs-k{border:1px solid #ececf0;border-radius:10px;padding:10px 10px 8px;text-align:center;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.06)}',
+      '#hs .hs-kv{font-size:30px;font-weight:700;color:#1d1d1f;line-height:1.15}',
+      '#hs .hs-ky,#hs .hs-kb{font-size:14px;font-weight:500}',
+      '#hs .hs-km{font-size:11.5px;color:#6e6e73;margin-top:5px;border-top:1px dashed #e5e5ea;padding-top:4px}',
       '#hs .hs-res{margin-top:6px}',
       '#hs .hs-split{display:grid;grid-template-columns:400px 1fr;gap:26px;margin-top:6px}',
       '#hs .hs-res1 .hs-g{grid-template-columns:150px 1fr !important}',
       '#hs .hs-side{display:flex;flex-direction:column;gap:8px}',
       '#hs .hs-sideh{font-size:17px;font-weight:600;border-bottom:2px solid #ece7fd;padding-bottom:4px}',
       '#hs .hs-note{display:flex;flex-direction:column;flex:1;min-height:0}',
-      '#hs .hs-nt{font-size:15px;font-weight:700;color:#4300d2;margin-bottom:4px}',
-      '#hs .hs-nx{flex:1;background:#f6f4fe;border-radius:8px;padding:10px 12px;font-size:14.5px;line-height:1.5;outline:none;overflow:hidden;white-space:normal}',
-      '#hs .hs-nx:focus{background:#fff;box-shadow:0 0 0 2px #550fed}',
-      '#hs .hs-draft{color:#55555c;font-style:italic}',
+      '#hs .hs-nt{font-family:Rubik,Poppins,sans-serif;font-size:15px;font-weight:700;color:#4301d0;margin-bottom:4px}',
+      '#hs .hs-nx{flex:1;background:#fff;border:1px solid #ececf0;border-radius:14px;box-shadow:0 2px 6px rgba(0,0,0,.18);padding:10px 14px;font-family:Rubik,Poppins,sans-serif;font-size:14.5px;line-height:1.55;color:#4301d0;outline:none;overflow:hidden;white-space:normal}',
+      '#hs .hs-nx:focus{box-shadow:0 0 0 2px #550fed}',
+      '#hs .hs-draft{color:#6b5bb8;font-style:italic}',
       '#hs .hs-nm{font-size:10.5px;color:#8e8e93;margin-top:3px}',
       '#hs .hs-evo{display:grid;grid-template-columns:230px 1fr 230px;gap:16px;height:548px}',
       '#hs .hs-evleft{display:flex;flex-direction:column;gap:14px}',
@@ -1183,9 +1210,12 @@
       '#hs .hs-mt td{padding:5px 6px;text-align:right;border-bottom:1px solid #eeecf6;white-space:nowrap}',
       '#hs .hs-mt .hs-mtl{text-align:left;font-weight:600}#hs .hs-mt td.hs-mtv{font-weight:600;color:#1d1d1f}',
       '#hs .hs-mt .hs-mtt td{font-weight:700;border-top:2px solid #550fed;background:#f6f4fe}',
-      '#hs .hs-cover{position:absolute;inset:0;background:linear-gradient(120deg,#4300d2,#550fed 60%,#7b3ff5);color:#fff;padding:180px 90px}',
-      '#hs .hs-cv1{font-size:56px;font-weight:700}#hs .hs-cv2{font-size:40px;font-weight:500;opacity:.92}',
-      '#hs .hs-cv3{font-size:20px;margin-top:30px;opacity:.85}#hs .hs-cvlogo{position:absolute;right:60px;bottom:40px;font-size:32px;font-weight:700}',
+      '#hs .hs-cover{position:absolute;inset:0;background:#eeeeee;color:#4301d0;display:flex;align-items:center;justify-content:center;text-align:center}',
+      '#hs .hs-cvbars i{position:absolute;left:0;width:200px;height:90px;background:linear-gradient(90deg,#b5b5b5,#eeeeee)}',
+      '#hs .hs-cvc{position:relative;padding:0 220px}',
+      '#hs .hs-cv1{font-family:Montserrat,Rubik,Poppins,sans-serif;font-size:58px;font-weight:700;letter-spacing:-.5px}',
+      '#hs .hs-cv2{font-family:Rubik,Poppins,sans-serif;font-size:28px;font-weight:500;color:#5a3fd6;margin-top:6px}',
+      '#hs .hs-cv3{font-family:Rubik,Poppins,sans-serif;font-size:17px;color:#8e8e93;margin-top:22px}',
       // PDF: una slide por página, sin el resto del Hub
       '@media print{@page{size:' + W + 'px ' + H + 'px;margin:0}body > *:not(#hs){display:none !important}' +
         '#hs{position:static;background:#fff;overflow:visible}#hs .hs-tool,#hs .hs-cap,#hs .hs-nm{display:none}#hs .hs-deck{max-width:none;margin:0;padding:0}' +
@@ -1194,6 +1224,12 @@
         '*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}',
     ].join('\n');
     document.head.appendChild(css);
+    if (!document.getElementById('hs-fonts')) {
+      var fl = document.createElement('link');
+      fl.id = 'hs-fonts'; fl.rel = 'stylesheet';
+      fl.href = 'https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Montserrat:wght@700&family=Poppins:wght@400;500;600;700&display=swap';
+      document.head.appendChild(fl);
+    }
     panel = document.createElement('div');
     panel.id = 'hs';
     panel.style.display = 'none';
