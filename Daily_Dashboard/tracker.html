@@ -1548,8 +1548,8 @@
     <!-- KR Accelerate Hunting # Partners API: partners por país (con contraseña, se valida en el servidor) -->
     <div class="kr-detail-box partners-api-box" id="partnersApiBox">
       <div class="partners-api-head">
-        <span class="kr-num-badge">Accelerate Hunting # Partners API · Partners por país</span>
-        <button type="button" class="api-all-sw" id="partnersApiBtn" title="Muestra qué partners cuentan en el KR, abiertos por país (pide contraseña)">🔒 Ver partners por país</button>
+        <span class="kr-num-badge" id="partnersApiTitle">Accelerate Hunting # Partners API · Partners por país</span>
+        <button type="button" class="api-all-sw" id="partnersApiBtn" title="Muestra qué partners / clientes cuentan en el KR (pide contraseña)">🔒 Ver partners por país</button>
         <span id="partnersApiPwdBox" class="api-all-pwd" style="display:none">
           <input type="password" id="partnersApiPwdInput" placeholder="Contraseña" autocomplete="off">
           <button type="button" id="partnersApiPwdOk">OK</button>
@@ -4366,7 +4366,8 @@ function applyGlobSet_() {
   g.style.display = 'none';   // sin switch: el set nuevo es el oficial
   g.querySelectorAll('.kr-ch-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-set') === (globIsNuevos_() ? 'nuevos' : 'vigentes')); });
   var pa = document.getElementById('partnersApiBox');   // partners por país: es del KR vigente Accelerate Hunting # Partners API
-  if (pa) pa.style.display = globIsNuevos_() ? 'none' : '';
+  if (pa) pa.style.display = '';   // 2026-12-11: en el set nuevo la caja muestra los clientes del KR Grow +44% API Global Clients Portfolio
+  paModeUpdate_();
 }
 
 // Datos extra de los KRs del set nuevo (cálculo, owner, rótulo de la slide, End Game, de dónde sale el actual). Vacío en los vigentes.
@@ -5161,11 +5162,49 @@ function _paHidePwd() {
   document.getElementById('partnersApiPwdInput').value = '';
   document.getElementById('partnersApiErr').textContent = '';
 }
+// Modo de la caja: set nuevo = clientes de "Grow +44% API Global Clients Portfolio" (detalle_hg); vigente = partners por país.
+function _paHG() { return typeof globIsNuevos_ === 'function' && globIsNuevos_(); }
+function paModeUpdate_() {
+  var t = document.getElementById('partnersApiTitle'), b = document.getElementById('partnersApiBtn');
+  if (t) t.textContent = _paHG() ? 'Grow +44% API Global Clients Portfolio · Clientes que cuentan' : 'Accelerate Hunting # Partners API · Partners por país';
+  if (b) b.textContent = (_paData ? '🔓 Ocultar ' : '🔒 Ver ') + (_paHG() ? 'clientes del KR' : 'partners por país');
+  if (_paData) _paRender();
+}
+function _paRenderHG(body, p) {
+  var rango = p.desde ? (p.desde + ' → ' + p.hasta) : (p.congelado_el ? 'congelado el ' + p.congelado_el : '');
+  var note = '<div class="partners-api-note"><b>' + _paEsc(p.label) + '</b>' + (rango ? ' · ' + _paEsc(rango) : '') +
+    ' · <b>' + _paFmt(p.hoteles_global) + ' clientes</b>. Cuenta cada cliente (grupo de la cartera B2B) con al menos 1 reserva de Hoteles no cancelada ' +
+    'vendida con PoS Global (por fecha de reserva). Reservas = reservas de Hoteles con PoS Global del cliente en el período.</div>';
+  if (!p.detalle_hg) {
+    body.innerHTML = note + '<div class="partners-api-note">' + (p.desde
+      ? 'Todavía no hay detalle por cliente: se arma en la próxima corrida de "Actualizar reales".'
+      : 'Este período todavía no tiene el detalle por cliente: se agrega en la próxima corrida de "Actualizar reales".') + '</div>';
+    return;
+  }
+  var c = p.detalle_hg_cols || ['cliente', 'reservas', 'codigos'];
+  var iN = c.indexOf('cliente'), iR = c.indexOf('reservas'), iC = c.indexOf('codigos');
+  var list = p.detalle_hg.slice().sort(function(a, b) { return b[iR] - a[iR]; });
+  var tot = list.reduce(function(s, r) { return s + (r[iR] || 0); }, 0);
+  var rows = list.map(function(r, i) {
+    return '<tr><td class="pa-name">' + (i + 1) + '. ' + _paEsc(r[iN]) + '</td><td class="pa-cod">' + _paEsc(r[iC]) + '</td><td>' + _paFmt(r[iR]) + '</td></tr>';
+  }).join('');
+  var aviso = '';
+  if (p.detalle_hg_calculado_el) {
+    aviso = '<div class="partners-api-note">Detalle recalculado el ' + _paEsc(p.detalle_hg_calculado_el) + ' (el mes ya estaba congelado)' +
+      ((p.detalle_hg_n != null && p.hoteles_global != null && p.detalle_hg_n !== p.hoteles_global)
+        ? ': da ' + _paFmt(p.detalle_hg_n) + ' clientes contra ' + _paFmt(p.hoteles_global) + ' congelados (las órdenes cambian de estado después).' : '.') + '</div>';
+  }
+  body.innerHTML = note + aviso +
+    '<table class="partners-api-table"><thead><tr><th>Cliente</th><th style="text-align:left">Códigos</th><th>Reservas</th></tr></thead><tbody>' +
+    rows + '<tr class="pa-total"><td>TOTAL (' + _paFmt(list.length) + ' clientes)</td><td></td><td>' + _paFmt(tot) + '</td></tr></tbody></table>' +
+    '<div class="partners-api-note">Clientes agrupados por grupo de la cartera B2B (Metabase 148050); un código fuera de la cartera cuenta como cliente propio (se muestra el código).</div>';
+}
 function _paRender() {
   var body = document.getElementById('partnersApiBody');
   var sel = document.getElementById('partnersApiPeriod');
   var p = _paData && _paData.periodos && _paData.periodos[Number(sel.value) || 0];
   if (!p) { body.innerHTML = '<div class="partners-api-note">Sin datos de partners API.</div>'; return; }
+  if (_paHG()) { _paRenderHG(body, p); return; }
   var rango = p.desde ? (p.desde + ' → ' + p.hasta) : (p.congelado_el ? 'congelado el ' + p.congelado_el : '');
   var note = '<div class="partners-api-note"><b>' + _paEsc(p.label) + '</b>' + (rango ? ' · ' + _paEsc(rango) : '') +
     ' · <b>' + _paFmt(p.total) + ' partners</b>. Un partner cuenta una vez: si opera en varios países, se reparte entre ellos según sus reservas ' +
@@ -5224,7 +5263,7 @@ function _paSubmit() {
       if (!res || !res.ok) { err.textContent = (res && res.error) || 'No se pudo validar'; inp.select(); return; }
       _paData = res;
       _paHidePwd();
-      document.getElementById('partnersApiBtn').textContent = '🔓 Ocultar partners por país';
+      document.getElementById('partnersApiBtn').textContent = '🔓 Ocultar ' + (_paHG() ? 'clientes del KR' : 'partners por país');
       var sel = document.getElementById('partnersApiPeriod');
       sel.innerHTML = (res.periodos || []).map(function(p, i) {
         var lbl = /^\d{4}-\d{2}$/.test(p.label) ? formatYM(p.label) : p.label;
@@ -5241,7 +5280,7 @@ document.getElementById('partnersApiBtn').addEventListener('click', function() {
     _paData = null; _paOpen = {};
     document.getElementById('partnersApiBody').innerHTML = '';
     document.getElementById('partnersApiPeriodBox').style.display = 'none';
-    this.textContent = '🔒 Ver partners por país';
+    this.textContent = '🔒 Ver ' + (_paHG() ? 'clientes del KR' : 'partners por país');
     return;
   }
   var box = document.getElementById('partnersApiPwdBox');

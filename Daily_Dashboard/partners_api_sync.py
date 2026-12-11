@@ -106,7 +106,8 @@ def contar(df):
     d["n"] = pd.to_numeric(d["n"], errors="coerce").fillna(0)
     d = d[d["product_status"].astype(str).str.strip().str.lower() != "cancelado"]
     if d.empty:
-        return {"total": 0.0, "por_pais": {}, "partners": 0, "codigos": 0, "sin_cartera": [], "hoteles_global": 0}
+        return {"total": 0.0, "por_pais": {}, "partners": 0, "codigos": 0, "sin_cartera": [], "hoteles_global": 0,
+                "detalle_hg_cols": HG_COLS, "detalle_hg": []}
     gc = d["agency_group_code"].where(d["agency_group_code"].notna(), None)
     fuera = gc.isna() | (gc.astype(str).str.strip() == "")
     d["grupo"] = gc.astype(str).str.strip().where(~fuera, d["agency_code"])
@@ -127,7 +128,8 @@ def contar(df):
     return {"total": float(g["grupo"].nunique()), "por_pais": por_pais, "partners": int(g["grupo"].nunique()),
             "codigos": int(d["agency_code"].nunique()), "sin_cartera": sin, "agrupacion": "cartera",
             "detalle_cols": ["partner", "pais", "reservas", "peso", "codigos"], "detalle": detalle,
-            "hoteles_global": contar_hoteles_global(d)}
+            "hoteles_global": contar_hoteles_global(d),
+            "detalle_hg_cols": HG_COLS, "detalle_hg": detalle_hoteles_global(d)}
 
 
 # KR "Grow +44% API Global Clients Portfolio" del set NUEVO del KR Global B2B API (propuesta, 2026-11-25, antonella.difranco):
@@ -142,6 +144,24 @@ def contar_hoteles_global(d):
         return None
     h = d[(d["buy_type"].astype(str).str.strip() == "Hoteles") & (d["pais"] == PAIS_NOMBRE["OT"])]
     return int(h["grupo"].nunique())
+
+
+HG_COLS = ["cliente", "reservas", "codigos"]
+
+
+def detalle_hoteles_global(d):
+    """Los clientes que suman en hoteles_global (2026-12-11, pedido de antonella.difranco: bajada con nombre del KR Grow +44% API Global
+    Clients Portfolio para poder revisarlo). Mismo filtro que contar_hoteles_global: una fila por grupo de la cartera (o codigo suelto si
+    no esta) con reservas de Hoteles no canceladas con PoS Global. [nombre, reservas, "COD1,COD2"], de mas a menos reservas."""
+    if "buy_type" not in d.columns:
+        return None
+    h = d[(d["buy_type"].astype(str).str.strip() == "Hoteles") & (d["pais"] == PAIS_NOMBRE["OT"])]
+    if h.empty:
+        return []
+    g = h.groupby("grupo").agg(nombre=("nombre_vis", "first"), reservas=("n", "sum"),
+                               codigos=("agency_code", lambda s: ",".join(sorted(set(s)))))
+    g = g.sort_values(["reservas", "nombre"], ascending=[False, True])
+    return [[r.nombre, int(r.reservas), r.codigos] for r in g.itertuples()]
 
 
 def _mes_rango(ym):
@@ -197,10 +217,23 @@ def build_payload(fetch, prev, hoy=None):
             y, m = y + 1, 1
     # Meses congelados antes de que existiera "hoteles_global" (KR nuevo, 2026-11-25): se calcula UNA vez y se agrega solo ese campo;
     # el resto del mes congelado (total, por_pais, detalle del KR vigente) no se toca. Queda marcado con la fecha en que se calculo.
+    # Idem con "detalle_hg" (los clientes con nombre detras de hoteles_global, 2026-12-11): se agrega UNA vez a los meses congelados que no
+    # lo traen, recalculado hoy (el estado de las ordenes muta: detalle_hg_n guarda cuantos clientes dio ese recalculo, para compararlo con
+    # el valor congelado). El valor congelado de hoteles_global no se toca.
     for ym_c in sorted(meses):
-        if ym_c >= DESDE and meses[ym_c].get("hoteles_global") is None:
+        if ym_c < DESDE:
+            continue
+        falta_n = meses[ym_c].get("hoteles_global") is None
+        falta_d = "detalle_hg" not in meses[ym_c]
+        if falta_n or falta_d:
             r = contar_mes(fetch, ym_c)
-            meses[ym_c] = dict(meses[ym_c], hoteles_global=r.get("hoteles_global"), hoteles_global_calculado_el=str(hoy))
+            upd = {}
+            if falta_n:
+                upd.update(hoteles_global=r.get("hoteles_global"), hoteles_global_calculado_el=str(hoy))
+            if falta_d:
+                upd.update(detalle_hg_cols=HG_COLS, detalle_hg=r.get("detalle_hg"), detalle_hg_n=r.get("hoteles_global"),
+                           detalle_hg_calculado_el=str(hoy))
+            meses[ym_c] = dict(meses[ym_c], **upd)
             print(f"  [Partners API] {ym_c} (congelado): agrego clientes hoteles PoS Global = {r.get('hoteles_global')} (calculado el {hoy})")
     roll = contar_rolling(fetch, hoy)
     sin = roll["sin_cartera"]

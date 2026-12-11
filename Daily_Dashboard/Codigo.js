@@ -1707,7 +1707,12 @@ function getPartnersApiDetail(pwd) {
     return { label: label, total: r.total, por_pais: r.por_pais || {}, detalle_cols: r.detalle_cols || null,
              detalle: r.detalle || null, desde: r.desde || null, hasta: r.hasta || null,
              congelado_el: r.congelado_el || null, sin_diccionario: r.sin_diccionario || [],
-             sin_cartera: r.sin_cartera || null, agrupacion: r.agrupacion || 'diccionario' };
+             sin_cartera: r.sin_cartera || null, agrupacion: r.agrupacion || 'diccionario',
+             // KR nuevo Grow +44% API Global Clients Portfolio (2026-12-11): clientes con nombre detrás de hoteles_global.
+             hoteles_global: (typeof r.hoteles_global === 'number') ? r.hoteles_global : null,
+             detalle_hg_cols: r.detalle_hg_cols || null, detalle_hg: r.detalle_hg || null,
+             detalle_hg_n: (typeof r.detalle_hg_n === 'number') ? r.detalle_hg_n : null,
+             detalle_hg_calculado_el: r.detalle_hg_calculado_el || null };
   }
   var meses = j.meses || {}, out = [];
   if (j.rolling30) out.push(pick(j.rolling30, 'Últimos 30 días'));
