@@ -285,8 +285,10 @@ function fmtNum(v) {
 function fmtNominal(actual, target, isTbd) {
   if (isTbd) return '<span style="color:var(--muted2)">TBD</span>';
   var a = fmtNum(actual);
-  if (a === null) return '<span style="color:var(--muted2)">—</span>';
   var t = fmtNum(target);
+  // Meses futuros (sin actual): se deja visible el target. En la tabla de % siguen en "—".
+  if (a === null) return t === null ? '<span style="color:var(--muted2)">—</span>'
+                                    : '<span style="font-size:13px;color:var(--muted2)">— / '+t+'</span>';
   return '<span style="font-size:13px">'+a+(t !== null ? ' <span style="color:var(--muted2)">/ '+t+'</span>' : '')+'</span>';
 }
 
