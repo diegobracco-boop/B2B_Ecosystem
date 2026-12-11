@@ -271,7 +271,11 @@
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'google.script.run' },
       body: JSON.stringify({ field: field, text: text }),
     }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j.note; }); })
-      .then(function (n) { state.notes[field] = n; el.classList.remove('hs-draft'); meta.textContent = 'Guardado · ' + String(n.by || '').replace(/@.*/, ''); })
+      .then(function (n) {
+        state.notes[field] = n;
+        var bw = el.closest && el.closest('[data-rbridge]');
+        if (bw) { bw.innerHTML = rrBridgeInner(bw.getAttribute('data-rbridge')); return; }
+        el.classList.remove('hs-draft'); meta.textContent = 'Guardado · ' + String(n.by || '').replace(/@.*/, ''); })
       .catch(function (e) { meta.textContent = 'No se pudo guardar: ' + (e.message || e); });
   }
 
@@ -823,10 +827,10 @@
         return { act: g(d.agg), bud: g(d.budget), fc: 0, ly: g(d.ly), yoyN: g(Y) };
       });
     }
-    return { s: { nr: ser('net_revenue'), fvm: ser('npv') }, ci: ci, cur: d.mes_en_curso || null };
+    return { s: { nr: ser('net_revenue'), fvm: ser('npv') }, ci: ci, cur: d.mes_en_curso || null, raw: d };
   }
-  function loadMgr() {
-    var cs = Object.keys(MG_LOB);
+  function loadMgr(only) {
+    var cs = only || Object.keys(MG_LOB);
     return Promise.all(cs.map(function (c) {
       var f = { lob_tipo: [MG_LOB[c][0]], date_type: MG_LOB[c][1], organic: organicOn() ? 'budget' : '', coibr: state.coibr };
       var key = 'mg' + JSON.stringify(f);
@@ -987,6 +991,126 @@
       omPanel('q' + c, 'nr', qSeries(s.nr), 'Net Revenue', qci, Q) + omPanel('q' + c, 'oc', qSeries(s.oc), 'Operating Contribution', qci, Q) +
       '<div class="hs-omhl">' + noteBox('rq_' + c, 'Notas', '') + '</div>' + foot();
   }
+  // MTD del mes en curso (Daily, gestional): gráfico diario de FVM y tablas GB / NR / FVM vs el objetivo (public/daily-embed.js, embed=mtd)
+  function sRrMtd(lob, cmp, dm, label) {
+    var P = fyPeriods(), nx = P[closedIdx() + 1] || state.month;
+    var t = label + ' · ' + MES_EN[+nx.slice(5) - 1] + ' MTD vs ' + { runrate: 'Run Rate', lastrunrate: 'Last Run Rate', budget: 'Budget' }[cmp];
+    var src = basePath() + '/daily?embed=mtd&lob=' + lob + '&cmp=' + cmp + '&dm=' + dm + '&metric=fvm&organic=' + (organicOn() ? 'yes' : 'no') +
+      '&coibr=' + state.coibr + '&t=' + encodeURIComponent(t);
+    return '<iframe class="hs-ifr hs-ifr-mtd" src="' + esc(src) + '" title="' + esc(t) + '"></iframe>';
+  }
+  // Main Partners Trend (P&L Managerial, B2B2C): Top 5 partner × país por Net Revenue del FY (real + proyección), el resto agrupado.
+  // La slide de FVM usa los mismos 5. TBD y "(Sin partner)" no entran al ranking (quedan en Resto, que sale por diferencia con el total).
+  var PAIS_ISO = { brasil: 'BR', brazil: 'BR', argentina: 'AR', mexico: 'MX', chile: 'CL', colombia: 'CO', peru: 'PE', uruguay: 'UY', ecuador: 'EC',
+    paraguay: 'PY', bolivia: 'BO', 'estados unidos': 'US', usa: 'US', 'united states': 'US', 'costa rica': 'CR', panama: 'PA', espana: 'ES', spain: 'ES' };
+  function paisIso(p) {
+    var n = String(p || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    return PAIS_ISO[n] || (n.indexOf('other') >= 0 ? 'Otros' : String(p || '').slice(0, 3).toUpperCase());
+  }
+  function rrPartners() {
+    var m = state.mg && state.mg.b2b2c;
+    if (!m || m.error || !m.raw) return null;
+    if (m.top) return m;
+    var d = m.raw, P = fyPeriods(), L = P.map(function (ym) { return MES[+ym.slice(5) - 1] + '-' + ym.slice(2, 4); });
+    var A = d.partnerCountryMonthly || {}, B = d.budgetPartnerCM || {}, LY = d.lyPartnerCM || {}, Y = (d.yoy && d.yoy.partnerCountryMonthly) || null;
+    function v(src, e, l, k) { var x = src[e.pais] && src[e.pais][e.p] && src[e.pais][e.p][l]; return (x && x[k]) || 0; }
+    var ents = {};
+    [A, B, LY].forEach(function (src) { Object.keys(src).forEach(function (pa) { Object.keys(src[pa] || {}).forEach(function (p) { ents[pa + '§' + p] = { pais: pa, p: p }; }); }); });
+    var list = Object.keys(ents).map(function (k) {
+      var e = ents[k];
+      ['nr', 'fvm'].forEach(function (mk) {
+        var key = mk === 'nr' ? 'net_revenue' : 'npv';
+        e[mk] = L.map(function (l) { return { act: v(A, e, l, key), bud: v(B, e, l, key), ly: v(LY, e, l, key), yoyN: v(Y || A, e, l, key) }; });
+      });
+      e.rank = agg(e.nr, range(0, 11)).act;
+      e.name = e.p + ' ' + paisIso(e.pais);
+      return e;
+    }).filter(function (e) { var n = String(e.p).trim().toUpperCase(); return n !== 'TBD' && n !== '(SIN PARTNER)'; })
+      .sort(function (a, b) { return b.rank - a.rank; });
+    var top = list.slice(0, 5);
+    function resto(mk) {
+      return m.s[mk].map(function (t, i) {
+        var o = { act: t.act, bud: t.bud, ly: t.ly, yoyN: t.yoyN };
+        top.forEach(function (e) { var x = e[mk][i]; o.act -= x.act; o.bud -= x.bud; o.ly -= x.ly; o.yoyN -= x.yoyN; });
+        return o;
+      });
+    }
+    m.top = top; m.resto = { nr: resto('nr'), fvm: resto('fvm') };
+    return m;
+  }
+  function m2s(v) { var x = v / 1e6; return (x < 0 ? '−' : '') + Math.abs(x).toFixed(2); }
+  function sRrPartners(mk) {
+    var lbl = mk === 'nr' ? 'Net Revenue' : 'FVM', m = rrPartners();
+    var t = 'B2B2C ' + fyTag() + ' | Main Partners Trend · ' + lbl;
+    if (!m) return head(t, 'P&L Managerial') + '<div class="hs-err">No se pudo leer el P&amp;L Managerial' + (state.mg && state.mg.b2b2c && state.mg.b2b2c.error ? ': ' + esc(state.mg.b2b2c.error) : '') + '.</div>' + foot();
+    var ci = m.ci, Q = [0, 1, 2, 3];
+    var qs = Q.map(function (q) { return q * 3 + 2 <= ci ? 'Actual' : q * 3 > ci ? 'Proy.' : 'Act + Proy.'; });
+    function rows(name, arr, cls) {
+      var cols = Q.map(function (q) { return agg(arr, range(q * 3, q * 3 + 2)); }).concat([agg(arr, range(0, 11))]);
+      var yo = function (o) { return o.ly > 0 && o.yoyOk ? (o.yoyN / o.ly - 1) * 100 : NaN; };
+      var td = function (i, h) { return '<td class="' + (i === 4 ? 'hs-ptf' : qs[i] === 'Proy.' ? 'hs-ptp' : '') + '">' + h + '</td>'; };
+      return '<tr class="hs-pt1' + (cls ? ' ' + cls : '') + '"><td rowspan="3" class="hs-ptn">' + esc(name) + '</td><td class="hs-ptl">Actuals + Proy.</td>' +
+          cols.map(function (o, i) { return td(i, '<b>' + m2s(o.act) + '</b>'); }).join('') + '</tr>' +
+        '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="hs-ptl">Δ Budget</td>' + cols.map(function (o, i) {
+          var dd = o.act - o.bud; return td(i, o.bud || o.act ? '<span class="' + cls2(dd) + '">' + (dd > 0 ? '+' : '') + m2s(dd) + '</span>' : '—'); }).join('') + '</tr>' +
+        '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="hs-ptl">YoY %</td>' + cols.map(function (o, i) {
+          var y = yo(o); return td(i, isFinite(y) && Math.abs(y) < 1000 ? '<span class="' + cls2(y) + '">' + pc(y, 1) + '</span>' : (isFinite(y) ? '<span class="hs-up">&gt;+999%</span>' : '—')); }).join('') + '</tr>';
+    }
+    function cls2(x) { return !isFinite(x) || Math.abs(x) < 1e-9 ? '' : x > 0 ? 'hs-up' : 'hs-dn'; }
+    var body = m.top.map(function (e) { return rows(e.name, e[mk]); }).join('') + rows('Resto', m.resto[mk], 'hs-ptr') + rows('Total B2B2C', m.s[mk], 'hs-ptt');
+    return head(t, 'USD M · Δ vs Budget · YoY vs ' + "FY'" + (+fyTag().slice(3) - 1) + (organicOn() ? ' · Organic (TC Budget)' : '') +
+        ' · Top 5 partner × país por Net Revenue del FY (real hasta ' + (ci >= 0 ? monthLabel(fyPeriods()[ci]) : '—') + ' + proyección)', true) +
+      '<table class="hs-pt"><thead><tr><th class="hs-ptn">Partner · país</th><th class="hs-ptl">USD M</th>' +
+        Q.map(function (q, i) { return '<th' + (qs[i] === 'Proy.' ? ' class="hs-ptp"' : '') + '>Q' + (q + 1) + '<small>' + qs[i] + '</small></th>'; }).join('') +
+        '<th class="hs-ptf">Total ' + fyTag() + '</th></tr></thead><tbody>' + body + '</tbody></table>' +
+      '<div class="hs-otn">P&amp;L Managerial (gestional) · B2B2C por fecha de venta · FVM ' + (state.coibr === 'excl' ? 'sin' : 'con') + ' COI Brasil · Resto = total − Top 5 (incluye TBD)</div>' + foot();
+  }
+  // Bridge Run Rate vs Last Run Rate (OC del semestre) por canal: tres iniciativas editables (nombre y USD M) y el Resto por diferencia.
+  // Textos en las notas del deck (rb_<canal>_n1..3 / _v1..3); al guardar se rehace la slide.
+  function rbNum(f) {
+    var n = state.notes[f]; if (!n || !n.text) return 0;
+    var x = parseFloat(String(n.text).replace(/[^\d,.\-−]/g, '').replace('−', '-').replace(',', '.'));
+    return isFinite(x) ? x * 1e6 : 0;
+  }
+  function rbBox(f, def, cls) {
+    var n = state.notes[f], txt = n && n.text ? n.text : def;
+    return '<div class="hs-rbe"><div class="hs-nx hs-rbx ' + cls + (n && n.text ? '' : ' hs-draft') + '"' + (state.canEdit ? ' contenteditable="true"' : '') +
+      ' spellcheck="false" data-field="' + f + '">' + esc(txt) + '</div><div class="hs-nm"></div></div>';
+  }
+  function rrBridgeInner(c) {
+    var o = agg(state.data[c].s.oc, rrHalf()), lrr = o.lrr, rr = o.act, diff = rr - lrr;
+    var it = [1, 2, 3].map(function (i) { return { i: i, v: rbNum('rb_' + c + '_v' + i) }; });
+    var resto = diff - it.reduce(function (a, x) { return a + x.v; }, 0);
+    var steps = [{ v: lrr, tot: 1 }].concat(it.map(function (x) { return { v: x.v }; }), [{ v: resto, rest: 1 }, { v: rr, tot: 2 }]);
+    var Wc = 1208, n = steps.length, slot = Wc / n, bw = slot * 0.62, top = 46, bot = 330, run = 0, lo = 0, hi = 0;
+    steps.forEach(function (s) { if (s.tot) { run = s.v; lo = Math.min(lo, run); hi = Math.max(hi, run); } else { s.a = run; run += s.v; s.b = run; lo = Math.min(lo, s.a, s.b); hi = Math.max(hi, s.a, s.b); } });
+    // Eje cortado (como el deck): si todo es positivo, la base queda un poco debajo del menor valor para que se vean las iniciativas
+    var cut = lo >= 0 && hi > 0;
+    if (cut) { lo = Math.max(0, Math.min.apply(null, steps.map(function (s) { return s.tot ? s.v : Math.min(s.a, s.b); })) - Math.max(hi * 0.04, (hi - Math.min.apply(null, steps.map(function (s) { return s.tot ? s.v : Math.min(s.a, s.b); }))) * 1.5)); }
+    var y = function (val) { return bot - (Math.max(val, lo) - lo) / ((hi - lo) || 1) * (bot - top); };
+    var fm = function (val, sg) { var x = val / 1e6; return (sg ? (x < 0 ? '−' : '+') : (x < 0 ? '−' : '')) + '$' + Math.abs(x).toFixed(2) + 'M'; };
+    var svg = '<svg viewBox="0 0 ' + Wc + ' ' + (bot + 8) + '" class="hs-rbs">';
+    steps.forEach(function (s, i) {
+      var x = slot * i + (slot - bw) / 2, y1, y2, fill, lab;
+      if (s.tot) { y1 = y(Math.max(s.v, 0)); y2 = y(Math.min(s.v, 0)) + (cut ? 6 : 0); fill = s.tot === 1 ? '#5626e9' : '#c4b8f7'; lab = fm(s.v); }
+      else { y1 = y(Math.max(s.a, s.b)); y2 = y(Math.min(s.a, s.b)); fill = s.rest ? '#a1a1aa' : s.v >= 0 ? '#1a9e5a' : '#d4373a'; lab = fm(s.v, true); }
+      svg += '<rect x="' + x.toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(2, y2 - y1).toFixed(1) + '" rx="3" fill="' + fill + '"/>';
+      svg += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (y1 - 8).toFixed(1) + '" class="hs-rbv' + (s.tot ? ' hs-rbvt' : '') + '">' + lab + '</text>';
+      if (i < n - 1) { var yn = y(s.tot ? s.v : s.b); svg += '<line x1="' + (x + bw).toFixed(1) + '" x2="' + (x + slot).toFixed(1) + '" y1="' + yn.toFixed(1) + '" y2="' + yn.toFixed(1) + '" stroke="#b9b9c3" stroke-dasharray="3 3"/>'; }
+    });
+    svg += '<line x1="0" x2="' + Wc + '" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '" stroke="#d0d0d8"/></svg>';
+    var lab = '<div class="hs-rbl"><div class="hs-rbc hs-rbct"><b>Last Run Rate</b><span>ronda anterior</span></div>' +
+      it.map(function (x) {
+        return '<div class="hs-rbc">' + rbBox('rb_' + c + '_n' + x.i, 'Iniciativa ' + x.i, 'hs-rbn') + rbBox('rb_' + c + '_v' + x.i, '', 'hs-rbvx') + '</div>';
+      }).join('') +
+      '<div class="hs-rbc"><b>Resto</b><span>por diferencia</span></div><div class="hs-rbc hs-rbct hs-rbcr"><b>Run Rate</b><span>vigente</span></div></div>';
+    var P = fyPeriods(), h = rrHalf();
+    return head(esc(RR_NAME[c]) + ' ' + rrHalfTag() + ' | Run Rate vs Last Run Rate: <span class="' + cls(diff) + '">' + fm(diff, true) + '</span> OC',
+        'Operating Contribution ' + monthLabel(P[h[0]]) + ' – ' + monthLabel(P[h[5]]) + ' · Last RR = real + la ronda anterior del Run Rate · Run Rate = real + el vigente', true) +
+      svg + lab + '<div class="hs-otn">Iniciativas: nombre y monto en USD M (ej. 0,25 o −0,10)' + (state.canEdit ? ', hacé clic para editar' : '') + ' · Resto = diferencia total − iniciativas' +
+      (organicOn() ? ' · Organic: todo a TC Budget' : '') + ' · eje cortado: las barras de Last RR y Run Rate no arrancan en cero</div>' + foot();
+  }
+  function sRrBridge(c) { return '<div class="hs-rbw" data-rbridge="' + c + '">' + rrBridgeInner(c) + '</div>'; }
   function rrCover(t1, t2) {
     var p = state.month.split('-');
     return coverHtml(t1, t2, 'Run Rate ' + rrRound() + ' · ' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close');
@@ -999,13 +1123,20 @@
       ['B2B2C · Carátula', rrCover('B2B2C', 'White Labels'), false, null, true],
       ['B2B2C FY por trimestre', sRrQuarter('b2b2c')],
       ['B2B2C back up mensual', sOcMonthly('b2b2c')],
+      ['B2B2C MTD vs Run Rate', sRrMtd('b2bc', 'runrate', 'gd', 'B2B2C'), true],
+      ['B2B2C Main Partners · Net Revenue', sRrPartners('nr')],
+      ['B2B2C Main Partners · FVM', sRrPartners('fvm')],
+      ['B2B2C bridge Run Rate vs Last RR', sRrBridge('b2b2c')],
       ['HTML · Carátula', rrCover('HTML', 'B2B MIN'), false, null, true],
       ['HTML FY por trimestre', sRrQuarter('min')],
       ['HTML back up mensual', sOcMonthly('min')],
+      ['HTML MTD vs Last Run Rate', sRrMtd('html', 'lastrunrate', 'gd', 'HTML'), true],
+      ['HTML bridge Run Rate vs Last RR', sRrBridge('min')],
       ['API · Carátula', rrCover('API', 'B2B MAY'), false, null, true],
-      ['API gestional por RI', sMgrMonthly('may')],
       ['API FY por trimestre', sRrQuarter('may')],
       ['API back up mensual', sOcMonthly('may')],
+      ['API MTD vs Last Run Rate (RI)', sRrMtd('api', 'lastrunrate', 'ri', 'API'), true],
+      ['API bridge Run Rate vs Last RR', sRrBridge('may')],
     ];
     return framesHtml(list);
   }
@@ -1113,7 +1244,7 @@
     // gestional de API / HTML)
     var b2bOnly = state.section === 'b2b', none = Promise.resolve(null);
     if (RR) {
-      Promise.all([loadAll(), loadNotes(), loadMgr()]).then(function (r) {
+      Promise.all([loadAll(), loadNotes(), loadMgr(['b2b2c'])]).then(function (r) {
         state.data = r[0];
         state.mg = r[2];
         deck.innerHTML = rrSlidesHtml();
@@ -1244,6 +1375,18 @@
         '#hs .hs-rrs .hs-k{padding:7px 6px 6px}#hs .hs-rrs .hs-kv{font-size:25px}#hs .hs-rrs .hs-ky,#hs .hs-rrs .hs-kb{font-size:12.5px;line-height:1.35}#hs .hs-rrs .hs-km{margin-top:3px;padding-top:3px}' +
         '#hs .hs-rrs .hs-gl{font-size:15px}#hs .hs-rrs .hs-gh{font-size:15px;padding:4px}#hs .hs-rrs .hs-gband{font-size:14px;padding:4px 10px}#hs .hs-rrs .hs-side{height:540px}',
       '#hs .hs-krr{font-size:12px;font-weight:600}#hs .hs-krr.hs-up{color:#1a9e5a}#hs .hs-krr.hs-dn{color:#d4373a}#hs .hs-krr.hs-warn{color:#a8790f}',
+      '#hs .hs-pt{width:100%;border-collapse:collapse;font-size:12px;margin-top:2px}#hs .hs-pt th{background:#f4f2fd;color:#1d1d1f;font-weight:700;padding:4px 6px;text-align:right;border-bottom:1.5px solid #d9d2fb}' +
+        '#hs .hs-pt th small{display:block;font-size:10px;font-weight:400;color:#6e6e73}#hs .hs-pt td{padding:1.5px 6px;text-align:right;white-space:nowrap}' +
+        '#hs .hs-pt .hs-ptn{text-align:left;font-weight:700;font-size:13px;width:210px;border-right:1px solid #eeecf6}#hs .hs-pt th.hs-ptn{font-size:12px}' +
+        '#hs .hs-pt .hs-ptl{text-align:left;color:#6e6e73;font-size:10.5px;font-weight:600;letter-spacing:.2px;text-transform:uppercase;width:118px}' +
+        '#hs .hs-pt .hs-pt1 td{border-top:1px solid #e6e3f2}#hs .hs-pt .hs-ptp{background:#f7f5fe}#hs .hs-pt .hs-ptf{background:#efecfb;font-weight:600}' +
+        '#hs .hs-pt .hs-ptr .hs-ptn{color:#55555c}#hs .hs-pt .hs-ptt td{background:#f4f2fd}#hs .hs-pt .hs-ptt.hs-pt1 td{border-top:2px solid #550fed}',
+      '#hs .hs-rbs{display:block;width:100%;height:auto;margin-top:6px}#hs .hs-rbv{font-size:15px;font-weight:700;text-anchor:middle;fill:#1d1d1f}#hs .hs-rbvt{font-size:17px;fill:#4301d0}' +
+        '#hs .hs-rbl{display:grid;grid-template-columns:repeat(6,1fr);gap:0;margin-top:4px}#hs .hs-rbc{margin:0 8px;border:1px solid #e6e3f2;border-radius:10px;padding:8px;text-align:center;min-height:92px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:4px}' +
+        '#hs .hs-rbc b{font-size:15px;color:#1d1d1f}#hs .hs-rbc span{font-size:11.5px;color:#6e6e73}#hs .hs-rbct{background:#f4f2fd;border-color:#c4b8f7}#hs .hs-rbcr{background:#2b0a7a}#hs .hs-rbcr b{color:#fff}#hs .hs-rbcr span{color:#d6ccff}' +
+        '#hs .hs-rbe{position:relative}#hs .hs-rbe .hs-nm{position:absolute;left:0;right:0;top:100%;font-size:9.5px}' +
+        '#hs .hs-rbx{border-radius:7px;box-shadow:none;border:1px dashed #c4b8f7;padding:3px 6px;font-size:13.5px;line-height:1.3;color:#1d1d1f;min-height:20px}' +
+        '#hs .hs-rbn{font-weight:600}#hs .hs-rbvx{font-weight:700;font-size:15px}#hs .hs-rbvx:empty:before{content:"USD M";color:#b0b0b8;font-weight:400;font-size:12px}#hs .hs-rbx.hs-draft{color:#8e8e93;font-style:normal}',
       '#hs .hs-orgw[hidden]{display:none}#hs .hs-gd{font-size:12.5px;color:#550fed;text-decoration:none;margin-right:4px}#hs .hs-gd:hover{text-decoration:underline}',
       '#hs .hs-split{display:grid;grid-template-columns:400px 1fr;gap:26px;margin-top:6px}',
       '#hs .hs-res1 .hs-g{grid-template-columns:150px 1fr !important}',
@@ -1380,6 +1523,7 @@
         if (b.dataset.c === state.coibr) return;
         state.coibr = b.dataset.c;
         syncToolbar();
+        if (RR) { render(); return; }
         // solo cambia la slide del Daily: se recarga su iframe
         var f = panel.querySelector('.hs-ifr:not(.hs-ifr-nrq)');
         if (f && state.data) f.parentNode.innerHTML = sB2B2CMonthly();

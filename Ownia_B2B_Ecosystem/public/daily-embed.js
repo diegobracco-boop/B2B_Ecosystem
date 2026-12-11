@@ -17,6 +17,77 @@
  * Avisa al padre con postMessage({ type: 'daily-embed', ready }) cuando la slide está lista.
  * Lo usa "Slides mensuales" del Hub (public/hub-slides.js).
  */
+/* MTD del mes en curso como slide (2026-12-11, Diego; Flow Run Rate 99%, public/hub-slides.js deck=rr):
+ *   <base>/daily?embed=mtd&lob=b2bc|api|html&cmp=runrate|lastrunrate|budget[&dm=gd|ri][&metric=fvm|nr|gb][&organic=yes|no][&coibr=excl|incl][&t=título]
+ *   → el gráfico Diario (MTD) de la métrica y las tres tablas GB / NR / FVM (MTD vs el objetivo) del Daily, tal cual, en 1280×720.
+ *   Los números son los del Daily (gestional). Avisa al padre con postMessage({ type: 'daily-embed', ready }).
+ */
+(function () {
+  'use strict';
+  if (!/[?&]embed=mtd\b/.test(location.search)) return;
+  function q(k, def, re) { var r = new RegExp('[?&]' + k + '=(' + (re || '[\\w-]+') + ')').exec(location.search); return r ? r[1] : def; }
+  var lob = q('lob', 'b2bc'), cmp = q('cmp', 'runrate'), dm = q('dm', 'gd'), metric = q('metric', 'fvm');
+  var org = q('organic', ''), coibr = q('coibr', ''), title = '';
+  try { title = decodeURIComponent(q('t', '', '[^&]*')); } catch (e) { title = ''; }
+  var isB = lob !== 'b2bc', sec = isB ? 'b2b' : 'b2bc', pre = isB ? 'b2b-' : '';
+  var CMP = { runrate: 'Run Rate', lastrunrate: 'Last Run Rate', budget: 'Budget', forecast: 'Forecast' };
+  var css = document.createElement('style');
+  css.textContent = [
+    'html.ow-mtd,html.ow-mtd body{overflow:hidden !important;background:#fff !important}',
+    'html.ow-mtd body *{visibility:hidden !important}',
+    'html.ow-mtd .ow-mtd-on,html.ow-mtd .ow-mtd-on *{visibility:visible !important}',
+    'html.ow-mtd .ow-mtd-on{position:fixed !important;left:20px !important;width:1240px !important;margin:0 !important;z-index:2147483000;box-sizing:border-box}',
+    'html.ow-mtd .ow-mtd-on .mc-gran,html.ow-mtd .ow-mtd-on .tab-toggle,html.ow-mtd .ow-mtd-on .bk-exp-btn{display:none !important}',
+    '#ow-mtd-h{position:fixed;left:0;top:0;width:1280px;height:58px;box-sizing:border-box;padding:12px 36px 0;border-bottom:1.5px solid #4301d0;background:#fff;' +
+      'font:700 27px Rubik,Poppins,sans-serif;color:#4301d0;z-index:2147483000}#ow-mtd-h small{font:400 13px Poppins,sans-serif;color:#6e6e73;margin-left:10px}',
+    '#ow-mtd-load{visibility:visible !important;position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:15px Poppins,sans-serif;color:#6b6b85;z-index:2147483001;background:#fff}',
+  ].join('\n');
+  document.documentElement.classList.add('ow-mtd');
+  (document.head || document.documentElement).appendChild(css);
+  function post(msg) { try { if (window.parent !== window) window.parent.postMessage(Object.assign({ type: 'daily-embed' }, msg), location.origin); } catch (e) { /* sin padre */ } }
+  function waitFor(cond, then, tries) {
+    var ok = false;
+    try { ok = cond(); } catch (e) { ok = false; }
+    if (ok) return then();
+    if ((tries || 0) > 600) { var l = document.getElementById('ow-mtd-load'); if (l) l.textContent = 'El Daily no terminó de cargar'; post({ ready: false }); return; }
+    setTimeout(function () { waitFor(cond, then, (tries || 0) + 1); }, 500);
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var load = document.createElement('div');
+    load.id = 'ow-mtd-load'; load.textContent = 'Cargando el MTD del Daily…';
+    document.body.appendChild(load);
+    waitFor(function () { return window._rawB2BC && window._rawB2BC.meta && typeof window.switchLob === 'function' && typeof window.switchComparison === 'function'; }, function () {
+      if (org && typeof window.setDailyOrganic === 'function') window.setDailyOrganic(org === 'yes');
+      if (coibr && typeof window.setExCoiBr === 'function' && (coibr === 'excl') !== !!window._exCoiBr) window.setExCoiBr(coibr === 'excl');
+      window.switchLob(lob);
+      if (isB && typeof window.switchDateModel === 'function') window.switchDateModel(dm === 'ri' ? 'ri' : 'gd');
+      window.switchComparison(sec, cmp);
+      waitFor(function () { return document.querySelector('#' + pre + 'tbl-fvm tr') && document.getElementById(pre + 'mc-chart-' + metric); }, function () {
+        setTimeout(function () {
+          // por si el cambio de objetivo terminó de cargar después: se vuelve a aplicar (no recarga si ya está)
+          window.switchComparison(sec, cmp);
+          var card = document.getElementById(pre + 'mc-chart-' + metric).closest('.mc-card');
+          var row = isB ? document.getElementById('b2b-tbl-fvm').closest('.tables-row') : document.getElementById('b2bc-tables-row');
+          var dd = document.getElementById(isB ? 'b2b-date-display' : 'date-display');
+          var h = document.createElement('div');
+          h.id = 'ow-mtd-h';
+          h.innerHTML = (title || 'MTD vs ' + (CMP[cmp] || cmp)).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }) +
+            '<small>Daily (gestional)' + (isB ? ' · fecha ' + (dm === 'ri' ? 'de reconocimiento (RI)' : 'de venta (GD)') : '') + (dd && dd.textContent ? ' · al ' + dd.textContent.trim() : '') + '</small>';
+          document.body.appendChild(h);
+          card.classList.add('ow-mtd-on'); card.style.top = '66px';
+          row.classList.add('ow-mtd-on');
+          window.dispatchEvent(new Event('resize'));
+          setTimeout(function () {
+            row.style.top = Math.round(card.getBoundingClientRect().bottom + 10) + 'px';
+            load.remove();
+            setTimeout(function () { post({ ready: true }); }, 800);
+          }, 700);
+        }, 1500);
+      });
+    });
+  });
+})();
+
 (function () {
   'use strict';
   var m = /[?&]embed=([\w-]+)/.exec(location.search);
