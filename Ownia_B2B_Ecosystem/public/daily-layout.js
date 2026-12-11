@@ -1082,37 +1082,16 @@
   }
   function dayFrac() { var m = String((S.data && S.data.cutAt) || '00:00').split(':'); return (+m[0] * 60 + +m[1]) / 1440; }
 
-  // Actuals (lo que se va generando por hora, barras angostas al frente) contra la comparación elegida, también en columnas (más anchas, atrás):
-  // el target (Budget / Run Rate / Last Run Rate / Forecast = monto del día / 24 por hora), la serie horaria de B2C L4W (eje derecho) o el baseline L4W.
-  function drawChart(id, act, cmp, kind, spec) {
-    var cv = el(id); if (!cv || !window.Chart) return;
-    if (charts[id]) charts[id].destroy();
-    var txt = cssVar('--text-3', '#888'), grid = cssVar('--border', 'rgba(128,128,128,.2)'), cur = nowHr();
-    var lbl = []; for (var i = 0; i < 24; i++) lbl.push(('0' + i).slice(-2) + ':00');
-    var fmt = function (v) { return kind === 'pct' ? (v * 100).toFixed(2) + '%' : kind === 'usd' ? usd(v) : nf(v); };
-    var r2 = spec.axis === 'y2';
-    charts[id] = new window.Chart(cv.getContext('2d'), {
-      type: 'bar',
-      data: {
-        labels: lbl,
-        datasets: [
-          { label: spec.label, data: cmp, yAxisID: spec.axis, backgroundColor: spec.color, borderWidth: 0, borderRadius: 2, grouped: false, barPercentage: 0.95, categoryPercentage: 0.9, order: 2 },
-          { label: 'Actuals', data: act, yAxisID: 'y', backgroundColor: act.map(function (v, i) { return i === cur ? 'rgba(86,38,233,.5)' : '#5626e9'; }), borderWidth: 0, borderRadius: 2, grouped: false, barPercentage: 0.5, categoryPercentage: 0.9, order: 1 },
-        ],
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false, animation: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + fmt(c.parsed.y) + (c.datasetIndex === 1 && c.dataIndex === cur ? ' (hora en curso, parcial)' : ''); } } },
-        },
-        scales: {
-          x: { ticks: { color: txt, font: { size: 10 }, maxRotation: 0 }, grid: { display: false } },
-          y: { beginAtZero: true, ticks: { color: txt, font: { size: 10 }, callback: function (v) { return fmt(v); } }, grid: { color: grid } },
-          y2: { display: r2, position: 'right', beginAtZero: true, ticks: { color: '#14b8a6', font: { size: 10 }, callback: function (v) { return fmt(v); } }, grid: { drawOnChartArea: false } },
-        },
-      },
-    });
+  // Los gráficos usan el renderChart del propio Daily B2B2C (mismas barras Actual / Budget una al lado de la otra, línea de comparación,
+  // línea punteada de B2C en eje derecho, etiquetas sobre las barras, mismos colores): una "fecha" por hora. act / base / bud: arrays de 24.
+  function hKey(h) { return 'hora-' + ('0' + h).slice(-2) + ':00'; }   // renderChart rotula con date.substring(5) => "HH:00"
+  function drawChart(id, act, base, bud, b2c, pct, color) {
+    if (typeof window.renderChart !== 'function') return;
+    var k = pct ? 100 : 1, cur = nowHr();
+    var daily = [];
+    for (var h = 0; h < 24; h++) daily.push({ date: hKey(h), v: act[h] == null ? null : act[h] * k, ly: base[h] == null ? null : base[h] * k, bud: bud ? bud[h] * k : 0 });
+    var b2cArr = b2c ? b2c.map(function (v, h) { return { date: hKey(h), v: v == null ? null : v * k }; }) : null;
+    window.renderChart(id, id, daily, hKey(cur < 24 ? cur : 23), color, 'daily', charts, { pctMode: !!pct, b2c: b2cArr });
   }
 
   // ── Componentes del Daily ──
@@ -1125,15 +1104,15 @@
     var gap = d != null && dRef != null ? d - dRef : null;
     return '<div class="kpi-ly" style="margin-top:5px">' + (pre || '') + 'B2C <span style="color:' + col(dRef) + '">' + pctTxt(dRef) + '</span> · brecha <span style="color:' + col(gap) + '">' + (gap == null ? '—' : (gap > 0 ? '+' : gap < 0 ? '−' : '') + Math.abs(gap).toFixed(1) + ' pp') + '</span></div>';
   }
-  function mcCard(id, title, today, delta, baseTxt, dRef, tg, leg) {
+  function mcCard(id, title, today, delta, baseTxt, dRef, tg, leg) {   // leg: [[color, texto], ...]
     return '<div class="mc-card"><div class="mc-hdr"><span class="mc-title" style="color:var(--secondary)">' + title + '</span><div class="mc-kpis">' +
       '<div class="mc-kpi"><span class="mc-kpi-lbl">Actuals</span><span class="mc-kpi-val">' + today + '</span></div>' +
       '<div class="mc-kpi"><span class="mc-kpi-lbl">Baseline</span><span class="mc-kpi-val">' + baseTxt + '</span></div>' +
       '<div class="mc-kpi"><span class="mc-kpi-lbl">Var.</span><span class="mc-kpi-delta" style="color:' + col(delta) + '">' + pctTxt(delta) + '</span></div>' +
       (tg ? '<div class="mc-kpi"><span class="mc-kpi-lbl">' + esc(tg.lbl) + '</span><span class="mc-kpi-val">' + tg.txt + '</span></div>' + (tg.noDelta ? '' : '<div class="mc-kpi"><span class="mc-kpi-lbl">Var. vs ' + esc(tg.short) + '</span><span class="mc-kpi-delta" style="color:' + col(tg.delta) + '">' + pctTxt(tg.delta) + '</span></div>') : '') +
       '<div class="mc-kpi"><span class="mc-kpi-lbl">B2C (la vara)</span><span class="mc-kpi-delta" style="color:' + col(dRef) + '">' + pctTxt(dRef) + '</span></div></div>' +
-      '<div class="mc-leg"><span><span class="leg-dot" style="background:#5626e9"></span>Actuals</span><span><span class="leg-dot" style="background:' + leg.color + '"></span>' + esc(leg.label) + '</span></div></div>' +
-      '<div style="position:relative;height:200px"><canvas id="' + id + '"></canvas></div></div>';
+      '<div class="mc-leg">' + leg.map(function (l) { return '<span><span class="leg-dot" style="background:' + l[0] + '"></span>' + esc(l[1]) + '</span>'; }).join('') + '</div></div>' +
+      '<canvas id="' + id + '" height="60"></canvas></div>';
   }
   var slug = function (x) { return typeof window.bkSlug_ === 'function' ? window.bkSlug_(x) : String(x).replace(/[^A-Za-z0-9_-]/g, '_'); };
   // Tabla de una métrica con los grupos del Daily (colapsables, como las del Daily: el estado abierto/cerrado es compartido por las tres).
@@ -1236,10 +1215,15 @@
     // Target del GB: monto del día / 24 por hora; "a la fecha" = monto del día prorrateado hasta el corte
     var isRef = S.tgt === 'b2cl4w';   // B2C L4W: en vez de un monto del día, la serie horaria de B2C (promedio de las 4 semanas) en el eje derecho
     var gt = hasGb && !isRef ? goalDay() : null, gtCut = gt != null ? gt * dayFrac() : null, vgt = gt != null ? pctOf(T.g[0], gtCut) : null, tshort = (TGTS.filter(function (t) { return t[0] === S.tgt; })[0] || [])[1];
-    var L4 = { label: 'Baseline L4W (prom. 4 sem.)', color: 'rgba(150,155,165,.5)', axis: 'y' }, B2 = { label: 'B2C L4W (eje der.)', color: 'rgba(20,184,166,.45)', axis: 'y2' };
-    var cmpOf = function (m) { return isRef ? [rsr2[m].base, B2] : [sr[m].base, L4]; };
-    var gbCmp = isRef ? [rsr2.g.base, B2] : gt != null ? [new Array(24).fill(gt / 24), { label: TGT_LBL[S.tgt] + ' / 24 (día ' + usd(gt) + ')', color: 'rgba(245,158,11,.5)', axis: 'y' }] : [sr.g.base, L4];
-    var tgInfo = gt != null ? { lbl: TGT_LBL[S.tgt] + ' a la fecha', txt: usd(gtCut), short: tshort, delta: vgt, legend: 'Target/24 · ' + TGT_LBL[S.tgt] + ' (día ' + usd(gt) + ')' } : null;
+    // Como el Daily: Actual (barras) + Budget (barras al lado) + línea de comparación (acá el baseline L4W) + B2C en línea punteada, eje derecho.
+    var budArr = hasGb && !isRef && gt != null ? new Array(24).fill(gt / 24) : null;
+    var legOf = function (withBud) {
+      var l = [['#5626e9', 'Actual'], ['#16a34a', 'Baseline L4W (prom. 4 sem.)']];
+      if (withBud && budArr) l.push(['var(--text-3)', TGT_LBL[S.tgt] + ' / 24 (día ' + usd(gt) + ')']);
+      if (isRef) l.push(['#f59e0b', 'B2C L4W (eje der.)']);
+      return l;
+    };
+    var tgInfo = gt != null ? { lbl: TGT_LBL[S.tgt] + ' a la fecha', txt: usd(gtCut), short: tshort, delta: vgt } : null;
     var noTgt = hasGb && gt == null && !isRef ? (S.canal ? ' · sin target: los objetivos no tienen canal' : (goalSrc() ? ' · sin ' + TGT_LBL[S.tgt] + ' para este filtro' : ' · target cargando (el Daily todavía lee sus datos)')) : '';
     if (hasGb && !isRef && !goalSrc() && !S.canal && (S.goalTries = (S.goalTries || 0) + 1) < 40) setTimeout(function () { if (active) render(); }, 3000);
     if (isRef && hasGb) tgInfo = { lbl: 'B2C L4W a la fecha', txt: usd(R.g[1]), short: 'B2C', delta: null, legend: '', noDelta: true };
@@ -1247,6 +1231,7 @@
       ? kpiCard('GB — hoy a la fecha', usd(T.g[0]), vgt, TGT_LBL[S.tgt] + ' a la fecha ' + usd(gtCut) + ' · día ' + usd(gt) + ' · ' + part(T.g[0], R.g[0]), 'accent-purple',
         refKpi(vg, rg, 'vs baseline <span style="color:' + col(vg) + '">' + pctTxt(vg) + '</span> (' + usd(T.g[1]) + ') · '), 'vs ' + tshort)
       : kpiCard('GB — hoy a la fecha', usd(T.g[0]), vg, 'Baseline ' + usd(T.g[1]) + ' · ' + part(T.g[0], R.g[0]) + noTgt, 'accent-purple', refKpi(vg, rg));
+    Object.keys(charts).forEach(function (k) { try { charts[k].destroy(); } catch (e) {} delete charts[k]; });
     body.innerHTML = '<div class="content">' +
       '<div class="bench-sub" style="margin:14px 0 0;padding:8px 12px;border-radius:8px;background:var(--elevated);border-left:3px solid var(--primary)"><b>WIP</b> · en desarrollo: datos reales del Datalake, todavía sin validar contra Metabase ni contra el Daily.</div>' +
       tzStrip() +
@@ -1257,18 +1242,18 @@
       gbKpi +
       kpiCard('Conversión — hoy a la fecha', cvTxt(cvT), vc, 'Baseline ' + cvTxt(cvB) + ' · B2C ' + cvTxt(rcT), 'accent-green', refKpi(vc, rc)) + '</div>' +
       '<div class="metric-charts">' +
-      mcCard('rt-c-b', 'Bookings por hora', nf(T.b[0]), vb, nf(T.b[1]), rb, null, cmpOf('b')[1]) +
-      mcCard('rt-c-s', 'Búsquedas por hora', nf(T.s[0]), vs, nf(T.s[1]), rsr, null, cmpOf('s')[1]) +
-      (hasGb ? mcCard('rt-c-g', 'GB por hora (USD)', usd(T.g[0]), vg, usd(T.g[1]), rg, tgInfo, gbCmp[1]) : '<div class="mc-card"><span class="bench-sub">GB no disponible: ' + esc(S.data.gbError) + '</span></div>') +
-      mcCard('rt-c-c', 'Conversión por hora', cvTxt(cvT), vc, cvTxt(cvB), rc, null, cmpOf('c')[1]) + '</div>' +
+      mcCard('rt-c-b', 'Bookings por hora', nf(T.b[0]), vb, nf(T.b[1]), rb, null, legOf(false)) +
+      mcCard('rt-c-s', 'Búsquedas por hora', nf(T.s[0]), vs, nf(T.s[1]), rsr, null, legOf(false)) +
+      (hasGb ? mcCard('rt-c-g', 'GB por hora (USD)', usd(T.g[0]), vg, usd(T.g[1]), rg, tgInfo, legOf(true)) : '<div class="mc-card"><span class="bench-sub">GB no disponible: ' + esc(S.data.gbError) + '</span></div>') +
+      mcCard('rt-c-c', 'Conversión por hora', cvTxt(cvT), vc, cvTxt(cvB), rc, null, legOf(false)) + '</div>' +
       '<div class="section-hdr-row"><span class="section-hdr">Variación a la fecha</span><div style="min-width:80px"></div></div>' +
       '<div class="tables-row">' + sheet('Bookings', 'b', false) + sheet('Búsquedas', 's', false) + (hasGb ? sheet('GB', 'g', true) : '') + '</div>' +
       '<div class="bench-sub" style="margin:12px 0 4px;line-height:1.5">Bookings = intentos de compra (thanks, checkout-recovery, checkout-cancel con transactionheader), una vez por transaction_id; no es el estado final. Búsquedas = flow search de USER_TRACKING. GB = gb_usd de las ventas confirmadas de pln_sales_fact_nrt_sales por hora de reserva (no es lo mismo que los intentos). NR y FVM no están disponibles casi en tiempo real. LoB según el canal (B2B2C; B2B = MIN, Agencias afiliadas, y API; B2C) con la tabla de reconocimiento. B2C es la vara, como en el Benchmark: su variación contra su propio baseline, la brecha en pp de la LoB contra B2C y la participación LoB / (LoB + B2C); respeta país y producto, no el canal. Los bookings y búsquedas de B2B API casi no pasan por el sitio. Tablas con los grupos del Daily: B2B2C región &gt; país &gt; partner (el partner sale del diccionario de la cartera de ComDev: el partner con más GB de cada canal en los últimos 30 días; los canales que no están ahí se muestran por canal), B2B país &gt; producto. Target del GB: el objetivo del día (Budget, Run Rate, Last Run Rate o Forecast, de los datos que carga el Daily) dividido en 24 partes iguales; \"a la fecha\" lo prorratea hasta el corte. Bookings, búsquedas y conversión no tienen target: siguen contra el baseline. La hora en curso viene parcial (barra más clara); las tablas comparan hasta el mismo minuto, con las horas sin datos como 0.</div></div>';
-    drawChart('rt-c-b', sr.b.tgt, cmpOf('b')[0], 'n', cmpOf('b')[1]);
-    drawChart('rt-c-s', sr.s.tgt, cmpOf('s')[0], 'n', cmpOf('s')[1]);
-    if (hasGb) drawChart('rt-c-g', sr.g.tgt, gbCmp[0], 'usd', gbCmp[1]);
+    drawChart('rt-c-b', sr.b.tgt, sr.b.base, null, isRef ? rsr2.b.base : null, false, '#5626e9');
+    drawChart('rt-c-s', sr.s.tgt, sr.s.base, null, isRef ? rsr2.s.base : null, false, '#8e5ff3');
+    if (hasGb) drawChart('rt-c-g', sr.g.tgt, sr.g.base, budArr, isRef ? rsr2.g.base : null, false, '#5626e9');
     if (typeof window.bkApply_ === 'function') body.querySelectorAll('tbody[data-rt-tb]').forEach(window.bkApply_);
-    drawChart('rt-c-c', sr.c.tgt, cmpOf('c')[0], 'pct', cmpOf('c')[1]);
+    drawChart('rt-c-c', sr.c.tgt, sr.c.base, null, isRef ? rsr2.c.base : null, true, '#8e5ff3');
   }
 
   // Cambia el día que se mira ('' = hoy en vivo). Cada día cerrado se consulta una vez y queda en caché en el servidor.
