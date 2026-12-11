@@ -950,7 +950,7 @@
  * KPIs, gráficos de métricas y tablas "sábana" de 3 columnas con los mismos componentes: fbar/fchip, kpi-row, mc-card, tables-row/bk-table).
  *  - Hoy (target) vs el promedio de los mismos días de la semana de las 4 semanas anteriores (baseline, criterio Past): una barra por HORA (24).
  *  - Métricas: Bookings, Búsquedas, GB (ventas confirmadas) y Conversión (bookings / búsquedas). NR y FVM no están en el Datalake casi en tiempo real.
- *  - Datos: GET <base>/realtime/data (server/realtime-data.js, Trino directo). Se refresca cada minuto. Horas en GMT-3.
+ *  - Datos: GET <base>/realtime/data (server/realtime-data.js, Trino directo). Se refresca cada minuto. Horas en la zona elegida (GMT-3 / -5 / -6).
  */
 (function () {
   'use strict';
@@ -964,7 +964,10 @@
   var LOBS = [['b2b2c', 'B2B2C'], ['b2b', 'B2B']];
   var LOB_SEGS = { b2b2c: ['b2b2c'], b2b: ['min', 'api'] };
   var B2B_LINES = [['min', 'MIN · Agencias'], ['api', 'API']];
-  var S = { data: null, state: 'idle', error: '', pais: '', prod: '', canal: '', lob: 'b2b2c', tgt: 'budget' };
+  var S = { data: null, state: 'idle', error: '', pais: '', prod: '', canal: '', lob: 'b2b2c', tgt: 'budget', off: -3 };
+  // Zona horaria de los datos: cada una tiene su propio "día" (medianoche local). Por defecto, la de la computadora si es una de estas.
+  var ZONAS = [[-3, 'GMT-3 · Argentina, Brasil, Chile'], [-5, 'GMT-5 · Perú'], [-6, 'GMT-6 · México']];
+  (function () { var o = -new Date().getTimezoneOffset() / 60; if (o === -5 || o === -6) S.off = o; })();
   // Target del GB (como los botones Budget / RR / Last RR / FC del Daily): el monto del día se reparte en partes iguales por hora
   var TGTS = [['budget', 'BDG'], ['runrate', 'RR'], ['lastrunrate', 'Last RR'], ['forecast', 'FC']];
   var TGT_LBL = { budget: 'Budget', runrate: 'Run Rate', lastrunrate: 'Last Run Rate', forecast: 'Forecast' };
@@ -984,7 +987,7 @@
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function base() { var m = window.location.pathname.match(/^(.*?)\/daily(?:\/|$)/); return m ? m[1] : ''; }
-  function nowHr() { return new Date(Date.now() - 3 * 3600e3).getUTCHours(); }
+  function nowHr() { return new Date(Date.now() + S.off * 3600e3).getUTCHours(); }
   function nf(v) { return v == null ? '—' : Math.round(v).toLocaleString('en-US'); }
   function usd(v) { return typeof window.fmtShort === 'function' ? window.fmtShort(v) : '$' + nf(v); }
   function pctOf(a, b) { return b ? (a / b - 1) * 100 : null; }
@@ -998,9 +1001,9 @@
     S.busy = true;
     if (!S.data) S.state = 'loading';
     if (force) render();
-    fetch(base() + '/realtime/data' + (force ? '?refresh=1' : ''), { credentials: 'same-origin', cache: 'no-store' })
+    fetch(base() + '/realtime/data?off=' + S.off + (force ? '&refresh=1' : ''), { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
-      .then(function (d) { S.data = d; S.state = 'ok'; S.error = ''; S.busy = false; render(); })
+      .then(function (d) { if (d.off !== S.off) { S.busy = false; load(); return; } S.data = d; S.state = 'ok'; S.error = ''; S.busy = false; render(); })
       .catch(function (e) { S.state = S.data ? 'ok' : 'error'; S.error = e.message || String(e); S.busy = false; render(); });
   }
 
@@ -1062,6 +1065,20 @@
       t += r.gross_bookings || 0; n++;
     });
     return n ? t : null;
+  }
+  // Corte "a la fecha" en la hora de cada país (zonas reales, con horario de verano). El servidor corta en la zona elegida.
+  var TZS = [['Argentina', 'America/Argentina/Buenos_Aires'], ['Brasil', 'America/Sao_Paulo'], ['Chile', 'America/Santiago'], ['Perú', 'America/Lima'], ['México', 'America/Mexico_City']];
+  function tzStrip() {
+    var d = S.data, m = String(d.cutAt || '').split(':'), p = String(d.day || '').split('-');
+    if (m.length < 2 || p.length < 3) return '';
+    var inst = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], +m[0] - S.off, +m[1]));
+    var cells = TZS.map(function (z) {
+      var t = new Intl.DateTimeFormat('es-AR', { timeZone: z[1], hour: '2-digit', minute: '2-digit', hour12: false }).format(inst);
+      var off = new Intl.DateTimeFormat('en-US', { timeZone: z[1], timeZoneName: 'shortOffset' }).formatToParts(inst).filter(function (x) { return x.type === 'timeZoneName'; })[0];
+      return '<span style="margin-right:14px"><b>' + z[0] + '</b> ' + t + ' <span style="color:var(--text-3)">(' + esc(off ? off.value : '') + ')</span></span>';
+    }).join('');
+    return '<div class="bench-sub" style="margin:10px 0 0;padding:8px 12px;border-radius:8px;background:var(--elevated)"><b>Horario</b> · corte "a la fecha" hoy: ' + cells +
+      '<div style="margin-top:3px;color:var(--text-3)">Las 24 barras, el corte y el "hoy" están en la zona elegida (' + esc(d.tz) + '): el día empieza a la medianoche de esa zona, y el baseline son los mismos días de la semana de las 4 semanas anteriores en la misma zona.</div></div>';
   }
   function dayFrac() { var m = String((S.data && S.data.cutAt) || '00:00').split(':'); return (+m[0] * 60 + +m[1]) / 1440; }
 
@@ -1194,9 +1211,11 @@
     el('rt-fbar').innerHTML = '<span class="fbar-label">Filtros</span>' +
       '<div class="lob-toggle">' + LOBS.map(function (l) { return '<button class="lob-btn' + (l[0] === S.lob ? ' active' : '') + '" data-lob="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>' +
       chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + chip(IC_CANAL, 'canal', canalList, 'Todos los canales') +
+      '<span class="fbar-label" style="margin-left:10px" title="Zona horaria de las 24 barras y del día">Zona</span>' +
+      '<div class="lob-toggle">' + ZONAS.map(function (z) { return '<button class="lob-btn' + (z[0] === S.off ? ' active' : '') + '" data-off="' + z[0] + '" title="' + esc(z[1]) + '">' + z[1].split(' ')[0] + '</button>'; }).join('') + '</div>' +
       '<span class="fbar-label" style="margin-left:10px" title="Objetivo del día para el GB, repartido en partes iguales por hora">Target GB</span>' +
       '<div class="lob-toggle">' + TGTS.map(function (t) { return '<button class="lob-btn' + (t[0] === S.tgt ? ' active' : '') + '" data-tgt="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-      '<span class="bench-sub" style="margin-left:auto">Datos de las ' + new Date(S.data.generatedAt).toLocaleTimeString() + ' · "a la fecha" hasta las ' + esc(S.data.cutAt) + ' (GMT-3)' + (S.error || S.data.refreshError ? ' · el último refresco falló: ' + esc(S.error || S.data.refreshError) : '') + '</span>' +
+      '<span class="bench-sub" style="margin-left:auto">Datos de las ' + new Date(S.data.generatedAt).toLocaleTimeString() + ' · "a la fecha" hasta las ' + esc(S.data.cutAt) + ' (' + esc(S.data.tz) + ')' + (S.error || S.data.refreshError ? ' · el último refresco falló: ' + esc(S.error || S.data.refreshError) : '') + '</span>' +
       '<button class="lob-btn" data-act="refresh"' + (S.busy ? ' disabled' : '') + ' title="Vuelve a consultar solo los datos de hoy al Datalake (no toca el Actualizar reales)">' + (S.busy ? 'Actualizando…' : 'Actualizar') + '</button>';
 
     var rs = rows(), h = hourly(rs), sr = series(h), T = totals(rs), R = totals(refRows()), hasGb = !S.data.gbError;
@@ -1217,6 +1236,7 @@
       : kpiCard('GB — hoy a la fecha', usd(T.g[0]), vg, 'Baseline ' + usd(T.g[1]) + ' · ' + part(T.g[0], R.g[0]) + noTgt, 'accent-purple', refKpi(vg, rg));
     body.innerHTML = '<div class="content">' +
       '<div class="bench-sub" style="margin:14px 0 0;padding:8px 12px;border-radius:8px;background:var(--elevated);border-left:3px solid var(--primary)"><b>WIP</b> · en desarrollo: datos reales del Datalake, todavía sin validar contra Metabase ni contra el Daily.</div>' +
+      tzStrip() +
       '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div style="min-width:80px"></div></div>' +
       '<div class="kpi-row" style="grid-template-columns:repeat(' + (hasGb ? 4 : 3) + ',1fr)">' +
       kpiCard('Bookings — hoy a la fecha', nf(T.b[0]), vb, 'Baseline ' + nf(T.b[1]) + ' · ' + part(T.b[0], R.b[0]), 'accent-blue', refKpi(vb, rb)) +
@@ -1253,6 +1273,8 @@
     v.addEventListener('click', function (e) {
       var rf = e.target.closest('button[data-act="refresh"]');
       if (rf) { load(true); return; }
+      var zb = e.target.closest('button[data-off]');
+      if (zb) { S.off = +zb.getAttribute('data-off'); S.data = null; S.state = 'loading'; S.goalTries = 0; render(); load(); return; }
       var tb = e.target.closest('button[data-tgt]');
       if (tb) { S.tgt = tb.getAttribute('data-tgt'); render(); return; }
       var b = e.target.closest('button[data-lob]'); if (!b) return;
