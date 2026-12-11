@@ -1073,6 +1073,7 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
         <button class="prd-btn detalle-metric-btn prd-active" type="button" onclick="switchDetalleMetric('gb',this)">Gross Bookings</button>
         <button class="prd-btn detalle-metric-btn"            type="button" onclick="switchDetalleMetric('nr',this)">Net Revenue</button>
         <button class="prd-btn detalle-metric-btn"            type="button" onclick="switchDetalleMetric('npv',this)">FVM</button>
+        <button class="prd-btn detalle-metric-btn"            type="button" onclick="switchDetalleMetric('oc',this)" title="Operating Contribution · criterio contable: sale de los JSON canónicos de P&L Accounting (no del gestional)">OC</button>
       </div>
       <!-- Excl. TBD (2026-12-01, Diego): saca el partner "TBD" (proyección sin partner asignado) de las filas y de los totales. Solo B2B2C. -->
       <div class="prd-toggle" id="detalle-tbd-wrap">
@@ -1080,10 +1081,11 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
       </div>
       <!-- Vista (solo API / HTML): Desplegable = todo el detalle país × producto; Por producto / Por país / Resumen = Pareto (~80% del GB visible, el resto en "Otros"). -->
       <div class="prd-toggle" id="detalle-view-wrap" style="display:none">
-        <button class="prd-btn detalle-view-btn prd-active" type="button" onclick="switchDetalleView('desplegable',this)" title="Todo el detalle por país y producto">Desplegable</button>
-        <button class="prd-btn detalle-view-btn" type="button" onclick="switchDetalleView('producto',this)" title="Pareto de productos; dentro de cada uno, Pareto de países">Por producto</button>
-        <button class="prd-btn detalle-view-btn" type="button" onclick="switchDetalleView('pais',this)" title="Pareto de países; dentro de cada uno, Pareto de productos">Por país</button>
-        <button class="prd-btn detalle-view-btn" type="button" onclick="switchDetalleView('resumen',this)" title="Pareto de país · producto juntos">Resumen</button>
+        <button class="prd-btn detalle-view-btn prd-active" data-v="desplegable" type="button" onclick="switchDetalleView('desplegable',this)" title="Todo el detalle por país y producto">Desplegable</button>
+        <button class="prd-btn detalle-view-btn det-view-par" data-v="producto" type="button" onclick="switchDetalleView('producto',this)" title="Pareto de productos; dentro de cada uno, Pareto de países">Por producto</button>
+        <button class="prd-btn detalle-view-btn det-view-par" data-v="pais" type="button" onclick="switchDetalleView('pais',this)" title="Pareto de países; dentro de cada uno, Pareto de productos">Por país</button>
+        <button class="prd-btn detalle-view-btn det-view-par" data-v="resumen" type="button" onclick="switchDetalleView('resumen',this)" title="Pareto de país · producto juntos">Resumen</button>
+        <button class="prd-btn detalle-view-btn" data-v="paiscerrado" type="button" onclick="switchDetalleView('paiscerrado',this)" title="Una fila por país con su total, sin abrir productos ni partners (todos los países, sin Pareto)">Por país (cerrado)</button>
       </div>
     </div>
     <div id="detalle-gw-notice"></div>
@@ -2149,7 +2151,55 @@ function toggleDetalleTBD(){
   renderDetalle();
 }
 
-// Vista de Detalle para API / HTML: 'desplegable' | 'producto' | 'pais' | 'resumen' (los 3 últimos agrupan con Pareto)
+// Métrica OC (Operating Contribution, criterio contable): getOcDetail (Codigo_oc.js) devuelve país × producto × mes de baseline /
+// budget / forecast / LY de los 3 buckets (b2b2c / may / min) a partir de los canónicos de Accounting. Fetch propio, lazy: solo se
+// pide al elegir OC, y se vuelve a pedir si cambia el target organic (Goal) o algo compartido (_invalidatePanesOnSharedChange_).
+var _dataOC = null, _dataOCTarget = '', _ocPending = null, _ocSeq = 0, _ocErr = '';
+function _ocReady_(){ return !!_dataOC && _dataOCTarget === _mgOrgTarget_(); }
+function fetchDataOC(){
+  var target = _mgOrgTarget_(), reqId = ++_ocSeq;
+  _ocPending = target; _ocErr = '';
+  google.script.run
+    .withSuccessHandler(function(d){
+      if(reqId !== _ocSeq) return;
+      _ocPending = null; _dataOC = d; _dataOCTarget = target;
+      if(d && d.organic && d.organic.error) _handleOrganicResp_(d);
+      if(_detalleMetric === 'oc' && _dataD){ try{ renderDetalle(); }catch(e){ if(window.console) console.error('[render:detalle-oc]', e); } }
+    })
+    .withFailureHandler(function(err){
+      if(reqId !== _ocSeq) return;
+      _ocPending = null; _dataOC = null; _ocErr = String((err && err.message) || err || 'error');
+      if(_detalleMetric === 'oc' && _dataD) renderDetalle();
+    })
+    .getOcDetail({ organic: target });
+}
+// {pais:{entidad:{mes:{oc}}}} para el escenario scen (bl / bg / fc / ly / blY) del LOB / canal activos; entidad = "API · Producto" /
+// "HTML · Producto" en B2B y el producto en B2B2C (el Detalle de OC en B2B2C se ve solo por país: el contable no trae partner).
+// null si no hay ese escenario (blY solo existe con organic y Goal Budget / Forecast).
+function ocToPCM_(oc, scen){
+  var srcs = _activeLob === 'b2b'
+    ? _b2bCanalKeys_().map(function(k){ return {b: k === 'B2B-MAY' ? 'may' : 'min', lbl: B2B_CANAL_LABEL[k] + ' · '}; })
+    : [{b:'b2b2c', lbl:''}];
+  var out = {}, any = false;
+  srcs.forEach(function(s){
+    var sc = oc && oc[s.b] && oc[s.b][scen]; if(!sc) return;
+    any = true;
+    Object.keys(sc).forEach(function(pais){
+      Object.keys(sc[pais]).forEach(function(prod){
+        var ent = s.lbl + prod;
+        if(!out[pais]) out[pais] = {};
+        if(!out[pais][ent]) out[pais][ent] = {};
+        var mm = sc[pais][prod];
+        Object.keys(mm).forEach(function(mes){
+          if(!out[pais][ent][mes]) out[pais][ent][mes] = {gross_bookings:0,net_revenue:0,npv:0,oc:0};
+          out[pais][ent][mes].oc += (mm[mes]||0);
+        });
+      });
+    });
+  });
+  return any ? out : (scen === 'blY' ? null : {});
+}
+// Vista de Detalle: 'desplegable' | 'producto' | 'pais' | 'resumen' (solo API / HTML; los 3 últimos agrupan con Pareto) | 'paiscerrado' (todos los LOB)
 var _detalleView = 'desplegable';
 function switchDetalleView(v, btn){
   _detalleView = v;
@@ -2232,12 +2282,13 @@ function detalleAggToPeriods_(cm, cols){
     Object.keys(cm[c]).forEach(function(p){
       out[c][p]={};
       cols.forEach(function(col){
-        var acc={gross_bookings:0,net_revenue:0,npv:0};
+        var acc={gross_bookings:0,net_revenue:0,npv:0,oc:0};
         col.months.forEach(function(m){
           var src=cm[c][p][m]; if(!src) return;
           acc.gross_bookings+=(src.gross_bookings||0);
           acc.net_revenue   +=(src.net_revenue||0);
           acc.npv           +=(src.npv||0);
+          acc.oc            +=(src.oc||0);
         });
         out[c][p][col.label]=acc;
       });
@@ -2282,11 +2333,36 @@ function renderDetalle() {
   var tbdWrap = document.getElementById('detalle-tbd-wrap');
   if(tbdWrap) tbdWrap.style.display = isB2B ? 'none' : '';
   var exclTBD = !isB2B && _detalleExclTBD;
-  var detView = (isB2B && _activeCanal !== 'all') ? _detalleView : 'desplegable';
+  var isOC = (_detalleMetric === 'oc');
+  // Vistas: Pareto (producto / país / resumen) solo en API / HTML; "Por país (cerrado)" en todos. OC en B2B2C se ve solo por país (sin partner).
+  var canPareto = isB2B && _activeCanal !== 'all';
+  var ocClosedOnly = isOC && !isB2B;
+  var detView = ocClosedOnly ? 'paiscerrado' : (_detalleView === 'paiscerrado' ? 'paiscerrado' : (canPareto ? _detalleView : 'desplegable'));
   var viewWrap = document.getElementById('detalle-view-wrap');
-  if(viewWrap) viewWrap.style.display = (isB2B && _activeCanal !== 'all') ? '' : 'none';
+  if(viewWrap) viewWrap.style.display = ocClosedOnly ? 'none' : '';
+  document.querySelectorAll('.det-view-par').forEach(function(b){ b.style.display = canPareto ? '' : 'none'; });
+  document.querySelectorAll('.detalle-view-btn').forEach(function(b){ b.classList.toggle('prd-active', b.getAttribute('data-v') === detView); });
   var gwNoticeEl = document.getElementById('detalle-gw-notice');
-  if(gwNoticeEl) gwNoticeEl.innerHTML = isB2B ? _gwNoticeHtml_(_dataD) : _tpNoticeHtml_(_dataD);
+  var ocD = null;
+  if(isOC){
+    // OC no sale de _dataD sino de getOcDetail: si todavía no llegó (o cambió el target organic) se pide y se pinta al volver
+    if(!_ocReady_()){
+      if(!_ocErr && _ocPending !== _mgOrgTarget_()) fetchDataOC();
+      headEl.innerHTML = '';
+      bodyEl.innerHTML = '<tr><td style="text-align:center;padding:24px;color:var(--muted)">' + (_ocErr ? 'No se pudo cargar OC: ' + escHtml(_ocErr) : 'Cargando OC (Operating Contribution, criterio contable)…') + '</td></tr>';
+      if(gwNoticeEl) gwNoticeEl.innerHTML = '';
+      return;
+    }
+    ocD = _dataOC;
+    var _ig = [];
+    if(isB2B){ if(getGatewayValues_().length) _ig.push('Gateway'); if(getViajeValues_().length) _ig.push('Viaje'); }
+    else { if(getTipoValues_().length) _ig.push('Tipo de producto'); if(getMillasValues_().length) _ig.push('Millas'); if(getCanalValues_().length) _ig.push('Canal'); if(getMsValues('ms-partner').length) _ig.push('Partner'); }
+    var _ocNote = '<strong>OC · Operating Contribution (criterio contable)</strong> — sale de los JSON canónicos de P&amp;L Accounting (baseline, Budget, Forecast y Last Year), no del gestional; '
+      + 'por eso no abre por partner' + (isB2B ? '' : ' (se ve por país)') + ' y no sigue GD / RI.'
+      + (_ig.length ? ' <strong>Filtros que OC no aplica: ' + _ig.join(', ') + '.</strong>' : '')
+      + (ocD.ocMissingN5 ? ' <strong>Algún canónico no trae la columna P&amp;L N5: OC incompleto.</strong>' : '');
+    if(gwNoticeEl) gwNoticeEl.innerHTML = '<div style="margin:0 0 10px;padding:8px 12px;border-radius:8px;background:rgba(124,58,237,.07);border:1px solid rgba(124,58,237,.25);font-size:12px;color:var(--navy3)">' + _ocNote + '</div>';
+  } else if(gwNoticeEl) gwNoticeEl.innerHTML = isB2B ? _gwNoticeHtml_(_dataD) : _tpNoticeHtml_(_dataD);
 
   var months = (_dataD.months || []).filter(inYearMode_);
   // Columnas con Ene–Mar previos al FY (Año Calendario): sin Budget/Forecast → Δ goal n/d
@@ -2310,11 +2386,12 @@ function renderDetalle() {
         if(!out[ck][partner]) out[ck][partner]={};
         var pd=pmap[partner];
         Object.keys(pd).forEach(function(mes){
-          if(!out[ck][partner][mes]) out[ck][partner][mes]={gross_bookings:0,net_revenue:0,npv:0};
+          if(!out[ck][partner][mes]) out[ck][partner][mes]={gross_bookings:0,net_revenue:0,npv:0,oc:0};
           var s=out[ck][partner][mes], src=pd[mes];
           s.gross_bookings+=(src.gross_bookings||0);
           s.net_revenue+=(src.net_revenue||0);
           s.npv+=(src.npv||0);
+          s.oc+=(src.oc||0);
         });
       });
     });
@@ -2338,6 +2415,15 @@ function renderDetalle() {
     fcm = normOther(_dataD.forecastPartnerCM||{});
     var pcmYsrc = _yoyOf_(_dataD, 'partnerCountryMonthly', null);
     if(pcmYsrc) pcmY = normOther(pcmYsrc);
+  }
+
+  if(isOC){
+    pcm = normOther(ocToPCM_(ocD,'bl'));
+    bcm = normOther(ocToPCM_(ocD,'bg'));
+    lcm = normOther(ocToPCM_(ocD,'ly'));
+    fcm = normOther(ocToPCM_(ocD,'fc'));
+    var _blY = ocToPCM_(ocD,'blY');
+    pcmY = _blY ? normOther(_blY) : null;
   }
 
   // Períodos elegidos en el selector (2026-12-01, Diego): la tabla muestra solo esos meses / quarters / halves
@@ -2383,7 +2469,7 @@ function renderDetalle() {
   var goalRowLabel = _managerialGoal==='forecast' ? 'Δ Forecast' : _managerialGoal==='ly' ? ('Δ Last Year' + (_activeDateType==='ri' ? ' (GD)' : '')) : 'Δ Budget';
   var baselineRowLabel = 'Actuals + Proj.';
 
-  var mk   = _detalleMetric==='gb'?'gross_bookings':_detalleMetric==='nr'?'net_revenue':'npv';
+  var mk   = _detalleMetric==='gb'?'gross_bookings':_detalleMetric==='nr'?'net_revenue':_detalleMetric==='oc'?'oc':'npv';
   // Escala M (default): todo en millones con 2 decimales y sin sufijo (la unidad va en el título), así la
   // columna no mezcla M y K. Con K / Enteros sigue el selector como el resto de los valores nominales.
   var fmt  = _numScale==='M'
@@ -2391,7 +2477,7 @@ function renderDetalle() {
                    return m.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
     : fmtM;
   var unitLbl = _numScale==='M' ? 'USD M' : _numScale==='K' ? 'USD K' : 'USD';
-  var metricName = _detalleMetric==='gb' ? 'Gross Bookings' : _detalleMetric==='nr' ? 'Net Revenue' : 'FVM';
+  var metricName = _detalleMetric==='gb' ? 'Gross Bookings' : _detalleMetric==='nr' ? 'Net Revenue' : isOC ? 'OC' : 'FVM';
 
   // Título (queda en la captura): qué se ve, en qué unidad, contra qué y qué es real / proyección
   var titleEl = document.getElementById('detalle-title');
@@ -2401,11 +2487,14 @@ function renderDetalle() {
     var prjM = _allMonthsVis.filter(function(m){ return !_actLbl[m]; });
     var rng = function(a){ return a.length ? (a.length===1 ? a[0] : a[0]+' – '+a[a.length-1]) : ''; };
     var meta = [unitLbl, 'Δ vs '+goalTxt, 'YoY vs '+yearLyTag_()];
-    if(_dataD.organic && !_dataD.organic.error) meta.push('Organic (TC '+_orgTargetLabel_()+')');
+    var _orgInfo = isOC ? (ocD && ocD.organic) : _dataD.organic;
+    if(isOC) meta.unshift('Operating Contribution · criterio contable');
+    if(_orgInfo && !_orgInfo.error) meta.push('Organic (TC '+_orgTargetLabel_()+')');
     if(exclTBD) meta.push('sin TBD (proyección sin partner asignado)');
-    if(detView !== 'desplegable') meta.push('Pareto 80% del GB (resto en "Otros")');
+    if(detView === 'paiscerrado') meta.push('países cerrados (sin abrir '+(isB2B?'productos':'partners')+')');
+    else if(detView !== 'desplegable') meta.push('Pareto 80% del '+(isOC?'OC':'GB')+' (resto en "Otros")');
     titleEl.innerHTML =
-      '<div><h3>'+(isB2B?('B2B'+(_b2bCanalTag_()?' '+_b2bCanalTag_():'')):'B2B2C')+' · '+metricName+' por país y '+(isB2B?'canal / producto':'partner')+' · '+(_detSel?_detSel.join(', '):YEAR_TAG)+'</h3>'
+      '<div><h3>'+(isB2B?('B2B'+(_b2bCanalTag_()?' '+_b2bCanalTag_():'')):'B2B2C')+' · '+metricName+' por país'+((detView==='paiscerrado'||ocClosedOnly)?'':' y '+(isB2B?'canal / producto':'partner'))+' · '+(_detSel?_detSel.join(', '):YEAR_TAG)+'</h3>'
       +'<div class="dt-meta">'+meta.join(' · ')+'</div></div>'
       +'<div class="dt-legend">'
       +(actM.length?'<span><i style="background:var(--surface)"></i>Actuals '+rng(actM)+'</span>':'')
@@ -2450,7 +2539,7 @@ function renderDetalle() {
   }
 
   var colspan = months.length + 3;
-  var hHtml = '<tr><th class="th-partner">'+(!isB2B?'Partner':detView==='pais'?'País / Producto':detView==='producto'?'Producto / País':detView==='resumen'?'País · Producto':'Canal / Producto')+'</th><th class="th-ind" style="min-width:90px">'+unitLbl+'</th>';
+  var hHtml = '<tr><th class="th-partner">'+(detView==='paiscerrado'?'País':!isB2B?'Partner':detView==='pais'?'País / Producto':detView==='producto'?'Producto / País':detView==='resumen'?'País · Producto':'Canal / Producto')+'</th><th class="th-ind" style="min-width:90px">'+unitLbl+'</th>';
   months.forEach(function(m,i){
     var tag = colKind[i]==='P' ? 'Proy.' : colKind[i]==='AP' ? 'Act + Proy.' : 'Actual';
     hHtml+='<th'+projCls(i)+'>'+m+'<span class="det-tag">'+tag+'</span></th>';
@@ -2667,6 +2756,11 @@ function renderDetalle() {
       // Lo que no es Hotels va todo a una línea: "Vuelos y Actividades", o "Vuelos, Actividades y otros" si además hay otros productos
       var noHot=cells.filter(function(c){ return !isHot(c); });
       html+=groupRow(noHot.some(function(c){ return !isVA(c); }) ? 'Vuelos, Actividades y otros' : 'Vuelos y Actividades', noHot.map(mk));
+    } else if(detView==='paiscerrado'){
+      // Una fila por país (suma de todos sus productos / partners), todos los países y en el orden de COUNTRY_ORDER; sin Pareto ni "Otros"
+      mergeBy(cells, function(c){return normD(c.country);}, function(c){return c.country;}).forEach(function(e){
+        html+=entityRows(dispName(e.label), e.s, {});
+      });
     } else if(detView==='resumen'){
       var flat=cells.map(function(c){ return {label:c.country+' · '+c.prod, s:c.s, gb:c.gb}; });
       html+=rowsPareto(flat);
@@ -2689,7 +2783,7 @@ function renderDetalle() {
         html+=entityRows('Total '+dispName(b.name), b.s, {isSubtotal:true});
       });
     }
-    html+=entityRows('Total '+_b2bCanalTag_(), allS, {isSubtotal:true});
+    html+=entityRows('Total '+(detView==='paiscerrado' ? (isB2B ? 'B2B'+(_b2bCanalTag_()?' '+_b2bCanalTag_():'') : 'B2B2C') : _b2bCanalTag_()), allS, {isSubtotal:true});
   }
 
   bodyEl.innerHTML=html||'<tr><td colspan="'+colspan+'" style="text-align:center;padding:20px;color:var(--muted)">Sin datos disponibles</td></tr>';
@@ -4403,7 +4497,7 @@ function exitVsAcc_(){
 // visible ahora mismo, se refetchea al toque; si no, queda invalidada y se
 // pide sola la próxima vez que el usuario la abra (switchTab ya lo maneja).
 function _invalidatePanesOnSharedChange_(){
-  _dataG = null; _dataD = null; _dataW = null; _wPending = '';
+  _dataG = null; _dataD = null; _dataW = null; _wPending = ''; _dataOC = null; _ocErr = '';
   var isGraficosActive = document.getElementById('tab-graficos') && document.getElementById('tab-graficos').classList.contains('active');
   var isDetalleActive  = document.getElementById('tab-detalle')  && document.getElementById('tab-detalle').classList.contains('active');
   if(isGraficosActive) fetchDataG();

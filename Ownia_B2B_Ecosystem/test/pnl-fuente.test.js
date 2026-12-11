@@ -217,7 +217,8 @@ test('el P&L Managerial de todos lee la parte contable del consolidador; el resp
   assert.equal(mgrConso.dir, mgrDrive.dir);
   assert.equal(mgrConso.fuente, 'consolidador');
   // pnl-managerial-breakdown.js (2026-12-07): "Abrir por País / Producto" del panel, en los dos (no toca la fuente)
-  assert.deepEqual(mgrConso.gasExtras, ['pnl-managerial-consolidador.js', 'fx-consolidador.js', 'pnl-managerial-breakdown.js']);
+  // pnl-managerial-oc.js (2026-12-11): la métrica OC del Detalle lee los canónicos con N5 de la serie del Hub del consolidador
+  assert.deepEqual(mgrConso.gasExtras, ['pnl-managerial-consolidador.js', 'fx-consolidador.js', 'pnl-managerial-breakdown.js', 'pnl-managerial-oc.js']);
   assert.equal(mgrDrive.fuente, undefined);
   assert.deepEqual(mgrDrive.gasExtras, ['pnl-managerial-breakdown.js'], 'el respaldo no carga el consolidador');
   assert.equal(mgrConso.allowedUsers, undefined, 'abierto a todo el dominio, como antes');
@@ -421,4 +422,31 @@ test('Hub (módulo real): getSlidesEvo con rrSource lrr trae el Last Run Rate en
   assert.equal(at(nom, 'runRate', corte), 160, 'desde el corte, el Last RR');
   assert.equal(at(evo({ rrSource: 'lrr', organic: 'forecast' }), 'runRate', corte), 160 * 6 / 5, 'Organic: LRR a TC Budget');
   assert.notEqual(at(evo({}), 'runRate', corte), 160, 'sin rrSource, runrate.json tal cual (no el Last RR)');
+});
+
+// ── OC por país del Detalle (P&L_Managerial/Codigo_oc.js) ───────────────────────────────────────────────────────────────────
+test('_ocCompute_: suma solo N5 = Operating Contribution por LOB/país/mes y descarta (contando) los países sin mapear', async () => {
+  const mgr = MODULES.find((m) => m.slug === 'pnl-managerial-drive');
+  const p = await proyecto(mgr, null);
+  const cols = ['LoB', 'Canal', 'Pais', 'Producto', 'P&L N5', 'Fecha', 'Monto USD'];
+  const bl = { cols, rows: [
+    ['B2B', 'MIN', 'Brasil', 'Hotels', 'Operating Contribution', '2026-04-01', 100],
+    ['B2B', 'MIN', 'brasil', 'Flights', 'operating contribution', '2026-04-01', 50],   // misma clave: sin distinguir mayúsculas
+    ['B2B', 'MIN', 'Brasil', 'Hotels', 'Gross Profit', '2026-04-01', 999],              // otra N5: no es OC
+    ['B2B', 'MAY', 'Uruguay', 'Hotels', 'Operating Contribution', '2026-04-01', 30],   // → Globales
+    ['B2B', 'MIN', 'OPS + RG', 'Hotels', 'Operating Contribution', '2026-04-01', 70]   // sin mapear
+  ] };
+  const logs = [];
+  const r = JSON.parse(evalEn(p, `(function(){ var L=[]; Logger.log=function(s){L.push(String(s));};
+    var res=_ocCompute_({bl:${JSON.stringify(bl)}}, null, null, null);
+    return JSON.stringify({res:res, logs:L}); })()`));
+  logs.push(...r.logs);
+  const min = r.res.buckets.min.bl, may = r.res.buckets.may.bl;
+  const tot = (o) => Object.values(o).reduce((a, x) => a + x, 0);
+  const brTot = Object.values(min.Brasil).reduce((a, mm) => a + tot(mm), 0);
+  assert.equal(brTot, 150, 'Brasil = 100 + 50 (el Gross Profit no entra)');
+  assert.ok(min.Globales === undefined, 'OPS + RG no cae en Globales');
+  assert.equal(Object.values(may.Globales).reduce((a, mm) => a + tot(mm), 0), 30, 'Uruguay → Globales');
+  assert.equal(r.res.sinMapear['ops + rg'], 70, 'el país descartado se cuenta');
+  assert.ok(logs.some((s) => /sin mapear/.test(s) && /ops \+ rg=70/.test(s)), 'y se loguea');
 });

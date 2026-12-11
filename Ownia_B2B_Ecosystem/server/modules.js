@@ -244,7 +244,7 @@ const MODULES = [
     // responde 503 con el motivo (no cae a Drive); el respaldo con Drive es `pnl-managerial-drive`.
     fuente: 'consolidador',
     // pnl-managerial-breakdown.js: getMGBreakdown, "Abrir por: País / Producto" del panel (2026-12-07). Va después del consolidador.
-    gasExtras: ['pnl-managerial-consolidador.js', 'fx-consolidador.js', 'pnl-managerial-breakdown.js'],
+    gasExtras: ['pnl-managerial-consolidador.js', 'fx-consolidador.js', 'pnl-managerial-breakdown.js', 'pnl-managerial-oc.js'],
     cacheFns: ['getWeeklyData', 'getDailyData', 'getMGBreakdown'],   // aperturas semanal, diaria y por país / producto: dependen solo de los filtros y de su JSON
     gasUrl: GAS_EXEC + 'AKfycbxHyP4uIh02zTQbQ7ZFbyByCVIYuREuiMJ74PnKhQbNGbWknCG2jxOtt_onafQcg5g4/exec',
   },

@@ -5,7 +5,11 @@
       "files": {
         "1wvle0UIVZV7ocCSl8OawOfIGVz_It5kh": "_actuals_gestional.json (GESTIONAL_JSON_FILE_ID)",
         "1PABNf4XVKdj6eXApr5_yP581ZsD_N9e-": "actuals.json (ACC_ACTUALS_FILE_ID)",
-        "1SEh9vLWCbE6PslnUntUghhInonuLdYZ5": "tc_plana_flat.xlsx (FX_FILE_ID)"
+        "1SEh9vLWCbE6PslnUntUghhInonuLdYZ5": "tc_plana_flat.xlsx (FX_FILE_ID)",
+        "1Su36jhCMdNgC6nixxX5TyvtCI4ESG2Tv": "baseline_actuals+projections.json (OC_BL_FILE_ID, Detalle OC)",
+        "1f2JF8pq7gtpxfdkVzbT9wvamn_ny3RBW": "budget.json (OC_BG_FILE_ID, Detalle OC)",
+        "1crqpRTyH14fqX9XdwBTVaKN5rPbE6O84": "forecast.json (OC_FC_FILE_ID, Detalle OC)",
+        "1zd5gnMFztKiCSgeY-VmsfVOr0LQ6ftGI": "actuals_previos_fy26.json (OC_LY_FILE_ID, Detalle OC)"
       },
       "folders": {
         "1wzudbo7cN9Ibiv_2OA-V0_B_un4JcJp6": ["revenue_gd.json", "_actuals_gestional_weekly.json", "_actuals_gestional_daily.json"]
@@ -15,7 +19,11 @@
       "files": {
         "1wvle0UIVZV7ocCSl8OawOfIGVz_It5kh": "_actuals_gestional.json (GESTIONAL_JSON_FILE_ID)",
         "1PABNf4XVKdj6eXApr5_yP581ZsD_N9e-": "actuals.json (ACC_ACTUALS_FILE_ID)",
-        "1SEh9vLWCbE6PslnUntUghhInonuLdYZ5": "tc_plana_flat.xlsx (FX_FILE_ID)"
+        "1SEh9vLWCbE6PslnUntUghhInonuLdYZ5": "tc_plana_flat.xlsx (FX_FILE_ID)",
+        "1Su36jhCMdNgC6nixxX5TyvtCI4ESG2Tv": "baseline_actuals+projections.json (OC_BL_FILE_ID, Detalle OC)",
+        "1f2JF8pq7gtpxfdkVzbT9wvamn_ny3RBW": "budget.json (OC_BG_FILE_ID, Detalle OC)",
+        "1crqpRTyH14fqX9XdwBTVaKN5rPbE6O84": "forecast.json (OC_FC_FILE_ID, Detalle OC)",
+        "1zd5gnMFztKiCSgeY-VmsfVOr0LQ6ftGI": "actuals_previos_fy26.json (OC_LY_FILE_ID, Detalle OC)"
       },
       "folders": {
         "1wzudbo7cN9Ibiv_2OA-V0_B_un4JcJp6": ["revenue_gd.json", "_actuals_gestional_weekly.json", "_actuals_gestional_daily.json"]
