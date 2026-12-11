@@ -12,22 +12,28 @@
 // (especificacion en pnl-consolidador.js); en nov-mar ya coincide con lastrunrate.json. Con true vuelve a leer Drive.
 // 2026-11-30 (Diego): true otra vez. El LRR que conso cargó el 30/11 no cuadra con lo presentado (OC H2 oct-mar 33,76 nominal contra
 // 32,84 de lastrunrate.json = LastRunRate_OC del 3/11 + Reverso AxI, 31,44 organic): el Last RR vuelve a salir de Drive.
-// 2026-12-09: false. El goal "Run Rate" del Hub (serie lrr) es ACT hasta lrrHasta + el escenario RR vigente de la tabla (pnl-consolidador.js,
+// 2026-12-09: false. El goal "Run Rate" del Hub es ACT hasta lrrHasta + el escenario RR vigente de la tabla (pnl-consolidador.js,
 // especificacion), no la ronda anterior de Drive. Igual en el Accounting (su propio flag, también false).
+// 2026-12-11 (Diego): vuelve el goal "Last Run Rate" al lado del "Run Rate". Last RR = serie lrr (ACT hasta lrrHasta + LRR de la tabla;
+// sigue en false: sale de conso), JSON_IDS.lastrunrate; Run Rate = serie rrv (ACT hasta lrrHasta + RR vigente), JSON_IDS.rrvigente.
 var LRR_DESDE_DRIVE_ = false;
 var _hubOrigReadJson_ = readJson_;
 var _hubOrigLastMod_ = _getJsonsLastMod_;
+
+// En Drive el Run Rate es runrate.json (mismo id que JSON_IDS.runrate); acá es otra serie y necesita un id propio.
+var _HUB_RRV_DRIVE_ID_ = JSON_IDS.rrvigente;
+JSON_IDS.rrvigente = 'consolidador:rrv';
 
 function _hubFuente_() {
   return (typeof __owniaPnlCanon_ === 'function') ? __owniaPnlCanon_() : null;
 }
 
 // id de Drive -> serie del consolidador
-var _HUB_SERIES_ = { baseline: 'bl', budget: 'bg', runrate: 'rr', forecast: 'fc', forecastbtb: 'fbtb', lastrunrate: 'lrr', ly: 'ly' };
+var _HUB_SERIES_ = { baseline: 'bl', budget: 'bg', runrate: 'rr', forecast: 'fc', forecastbtb: 'fbtb', lastrunrate: 'lrr', rrvigente: 'rrv', ly: 'ly' };
 
 readJson_ = function (fileId) {
   var f = _hubFuente_();
-  if (!f) return _hubOrigReadJson_(fileId);
+  if (!f) return _hubOrigReadJson_(fileId === JSON_IDS.rrvigente ? _HUB_RRV_DRIVE_ID_ : fileId);
   var clave = null;
   Object.keys(_HUB_SERIES_).forEach(function (k) { if (JSON_IDS[k] === fileId) clave = _HUB_SERIES_[k]; });
   if (!clave || (clave === 'lrr' && LRR_DESDE_DRIVE_)) return _hubOrigReadJson_(fileId);

@@ -89,7 +89,7 @@
   // Goal "Forecast - Bridge to budget": en el Hub es goal 'forecast' con fcSource 'btb' (otra fuente).
   function goalOf(st) {
     if (st.goal === 'forecast' && st.fcSource === 'btb') return ['varFcPct', 'Forecast - Bridge to budget'];
-    if (st.goal === 'runRate' && st.rrSource === 'lrr') return ['varRRPct', 'Run Rate'];   // ídem con lastrunrate.json (el último RR proyectado; se llama Run Rate desde 2026-12-09)
+    if (st.goal === 'runRate' && st.rrSource === 'lrr') return ['varRRPct', 'Last Run Rate'];   // la ronda anterior (vuelve 2026-12-11); rrSource 'rrv' = Run Rate
     return GOALS[st.goal] || GOALS.budget;
   }
   var AMBER_FROM = -5;   // semáforo (mismo criterio que _deltaState_ del Hub): verde ≥ 0%, ámbar −5% a 0%, rojo < −5%
@@ -794,10 +794,10 @@
     if (by.goal && last('goal') !== st.goal) {
       st.goal = last('goal');
       if (st.fcSource === 'btb') { st.fcSource = ''; dataChanged = true; }   // la barra no ofrece el BTB
-      // "vs rr": el Run Rate de la barra es el último proyectado (rrSource 'lrr'); cualquier otro goal lo apaga.
-      var wantLrr = st.goal === 'runRate' ? 'lrr' : '';
-      if ((st.rrSource || '') !== wantLrr) { st.rrSource = wantLrr; dataChanged = true; }
-      var gbar = document.getElementById('f-goal-bar'); if (gbar) gbar.value = wantLrr ? 'lastRunRate' : st.goal;
+      // "vs rr": el Run Rate de la barra es el vigente (rrSource 'rrv', 2026-12-11); el Last RR se elige en el selector del Hub.
+      var wantRr = st.goal === 'runRate' ? 'rrv' : '';
+      if ((st.rrSource || '') !== wantRr) { st.rrSource = wantRr; dataChanged = true; }
+      var gbar = document.getElementById('f-goal-bar'); if (gbar) gbar.value = st.goal;
       var gtop = document.getElementById('f-goal'); if (gtop) gtop.value = st.goal;
       if (typeof window._syncOrganicUI_ === 'function') window._syncOrganicUI_();
       goalChanged = true;

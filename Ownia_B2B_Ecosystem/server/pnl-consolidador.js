@@ -7,7 +7,8 @@
 // Cómo se arman los escenarios (a confirmar con la comparación contra Drive):
 //   ac   = ACT del FY27 hasta el último mes cerrado            ly  = ACT del FY26
 //   bl   = ACT del FY27 completo (en la tabla trae actuals cerrados + run rate del resto, igual que el baseline)
-//   bg   = BGT del FY27       rr = RR del FY27       lrr = ACT del FY27 hasta el mes anterior al último cerrado + LRR después
+//   bg   = BGT del FY27       rr = RR del FY27       lrr = ACT del FY27 hasta el mes anterior al último cerrado + LRR después (goal Last RR)
+//   rrv  = ACT del FY27 hasta el mes anterior al último cerrado + RR después (goal Run Rate, 2026-12-09)
 //   fc y fbtb = FC1 del FY27 (el FC1 de conso ES el Bridge to Budget: ya no hay otro forecast)
 const fs = require('fs');
 const path = require('path');
@@ -111,8 +112,8 @@ function canalDe(lob, channel) {
 }
 
 /** De qué escenario y año de la tabla sale cada JSON canónico, y qué meses entran. Lo comparten el Accounting y el Hub.
- *  El goal Run Rate (clave `lrr`) es actuals hasta `lrrHasta` y el RR vigente de la tabla desde el mes siguiente (2026-12-09; antes, el LRR),
- *  así no depende de qué base cargó conso
+ *  El Last Run Rate (clave `lrr`) es actuals hasta `lrrHasta` y el LRR de la tabla desde el mes siguiente; el goal Run Rate (clave `rrv`,
+ *  2026-12-09) es lo mismo con el RR vigente en lugar del LRR. Así no depende de qué base cargó conso
  *  en el LRR para los meses que ya estaban cerrados cuando se hizo esa ronda. `lrrHasta` es el último mes cerrado AL HACER EL LRR, no
  *  el de hoy (2026-11-30, Diego): por defecto el mes anterior al último cerrado, así el mes que acaba de cerrar (oct) compara contra
  *  lo que el LRR proyectaba y no contra su propio cierre (antes, 25/11, era el último cerrado y octubre daba delta 0). */
@@ -125,7 +126,8 @@ function especificacion(ultimoCerrado, rrDesde, lrrHasta = mesAnterior(ultimoCer
     ['fc', [['FC1', 'FY27', todos]]],
     ['fbtb', [['FC1', 'FY27', todos]]],
     ['rr', [['RR', 'FY27', (f) => f >= rrDesde]]],
-    ['lrr', [['ACT', 'FY27', (f) => f <= lrrHasta], ['RR', 'FY27', (f) => f > lrrHasta]]],   // goal "Run Rate" (2026-12-09): el RR vigente desde el mes que acaba de cerrar, no la ronda anterior (LRR)
+    ['lrr', [['ACT', 'FY27', (f) => f <= lrrHasta], ['LRR', 'FY27', (f) => f > lrrHasta]]],   // goal "Last Run Rate": la ronda anterior (vuelve 2026-12-11, Diego)
+    ['rrv', [['ACT', 'FY27', (f) => f <= lrrHasta], ['RR', 'FY27', (f) => f > lrrHasta]]],    // goal "Run Rate" (2026-12-09): el RR vigente desde el mes que acaba de cerrar
     ['ly', [['ACT', 'FY26', todos]]],
   ];
 }
@@ -269,7 +271,7 @@ function buildManagerialActuals(cubo, opts = {}) {
 // El Hub lee 7 JSON (baseline, budget, runrate, forecast, forecastbtb, lastrunrate, ly) con N1, N2, N3, N5, la "Managerial View" y también B2C.
 // Mismo vocabulario de Drive que el Managerial (nivelesMgr); la vista gestional sale del Glosario (pnl-vista-gestional.json, una por línea N1).
 const COLS_HUB = ['LoB', 'Canal', 'Pais', 'Producto', 'P&L N1', 'P&L N2', 'P&L N3', 'P&L N5', 'P&L Managerial View', 'Fecha', 'Monto USD'];
-const SERIES_HUB = ['bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'ly'];
+const SERIES_HUB = ['bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'rrv', 'ly'];
 let glosarioCache = null;
 /** Lo del Glosario que la tabla no trae (scripts/generar-vista-gestional.py): vista por N1, N1 por nombre crudo de línea y vista por N2. */
 function cargarGlosario() {
@@ -295,7 +297,7 @@ function buildHubCanonicals(cubo, opts = {}) {
   const vistaPorN2 = opts.vista ? (opts.vistaPorN2 || {}) : gl.vistaPorN2;   // línea que el Glosario no conoce: la vista de su N2
   const ix = Object.fromEntries(cubo.cols.map((c, i) => [c, i]));
   const sinMapear = { pais: new Set(), producto: new Set(), n2: new Set(), n3: new Set(), linea: new Set() };
-  // La serie `lrr` (goal "Run Rate", igual que en el Accounting) sale de `especificacion`: ACT hasta `lrrHasta` + RR vigente desde el mes siguiente.
+  // Las series `lrr` (goal Last Run Rate: ACT + LRR) y `rrv` (goal Run Rate: ACT + RR vigente) salen de `especificacion`, igual que en el Accounting.
   const SPEC = especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado)).filter(([k]) => SERIES_HUB.includes(k));
   const filas = cubo.rows.map((r) => ({ scenario: r[ix.scenario], year: r[ix.year], mes: r[ix.mes], pais: r[ix.pais], lob: r[ix.lob], channel: r[ix.channel],
     product: r[ix.product], linea: r[ix.linea], n2: r[ix.n2], n3: r[ix.n3], valor: r[ix.valor] }));

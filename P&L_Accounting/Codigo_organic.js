@@ -230,8 +230,8 @@ function epmOrganicSetup_(jData, organic, goalSource, baselineScen) {
     }
     // Goal Last RR: actuals (a TC Actuals) + LRR (a TC LRR), los dos a TC Budget
     (ORGANIC_LRR_GOALS_[goalSource] || []).forEach(function(p) {
-      // En Ownia el TC de la ronda es el del escenario RR (fx.rr, 2026-12-09); con el xlsx de Drive, el del LRR.
-      var convL = organicConverter_('budget', (p[1] === 'lrr' && readFxTable_().rr) ? 'rr' : p[1]);
+      // Last RR: TC del LRR. Goal Run Rate (solo Ownia, 'rr'): TC de la ronda RR vigente (fx.rr); si la tabla de TC no lo trae, el del LRR.
+      var convL = organicConverter_('budget', (p[1] === 'rr' && !readFxTable_().rr) ? 'lrr' : p[1]);
       _ORG_GOAL_SCEN_[p[0]] = epmOrganicScen_(jData, p[0], 'budget@' + p[1], convL);
       Object.keys(convL.missing).forEach(function(k) { missing[k] = true; });
     });

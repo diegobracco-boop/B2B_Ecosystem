@@ -1417,7 +1417,8 @@ header > img{filter:brightness(0) invert(1);opacity:.92}
       <label>Goal (referencia)</label>
       <select id="f-goal-bar" onchange="switchGoalBar()">
         <option value="budget">Budget</option>
-        <option value="lastRunRate">Run Rate</option>
+        <option value="runRate">Run Rate</option>
+        <option value="lastRunRate">Last Run Rate</option>
         <option value="forecast">Forecast</option>
         <option value="lastYear">Last Year</option>
       </select>
@@ -2173,7 +2174,7 @@ var _state = {
   goal:            'budget',
   baselineSource:  'baseline',  // 'baseline' (Actuals + Projections) | 'forecast' (forecast.json entero)
   fcSource:        '',          // 'btb' = Goal "Forecast - Bridge to budget": goal 'forecast' con forecastbtb.json
-  rrSource:        '',          // 'lrr' = Goal "Last Run Rate": goal 'runRate' con lastrunrate.json
+  rrSource:        '',          // con goal 'runRate': 'rrv' = Goal "Run Rate" (RR vigente), 'lrr' = Goal "Last Run Rate" (ronda anterior)
   organic:         true,        // switch ORGANIC (B2B, B2B2C, B2B+B2B2C; no aplica con Goal Run Rate). YES por default desde 2026-10-26 (Diego)
   evoMetric:       'gb',
   evoGranularity:  'M',   // 'M' | 'Q' | 'H' | 'Y'
@@ -2797,7 +2798,7 @@ function getParams() {
     canal:    _state.lob === 'b2b' ? _state.canal : 'all',
     baselineSource: _state.baselineSource || 'baseline',
     fcSource: _isFcBtb_() ? 'btb' : '',
-    rrSource: _isLrr_() ? 'lrr' : '',
+    rrSource: _isRrGoal_() ? _state.rrSource : '',
     organic:  _organicTarget_()
   };
 }
@@ -2810,7 +2811,7 @@ var ORGANIC_LOBS_ = ['b2b', 'b2b2c', 'all'];
 function _orgLob_() { return ORGANIC_LOBS_.indexOf(_state.lob) >= 0; }
 function _organicTarget_() {
   if (!_orgLob_() || !_state.organic) return '';
-  if (_isLrr_()) return 'lastRunRate';   // vs Last RR (2026-11-30): baseline y Last RR a TC Budget
+  if (_isRrGoal_()) return 'lastRunRate';   // vs Last RR (2026-11-30) y vs Run Rate (2026-12-11): baseline y goal a TC Budget
   return (_state.goal === 'budget' || _state.goal === 'forecast' || _state.goal === 'lastYear') ? _state.goal : '';
 }
 // vs Budget y vs Forecast: todo a TC Budget (Forecast incluido, ver applyOrganic_ en Codigo.js)
@@ -2831,7 +2832,7 @@ function _syncOrganicUI_() {
   var fg = document.getElementById('organic-fg');
   if (!fg) return;
   fg.style.display = _orgLob_() ? '' : 'none';
-  var goalOk = (_state.goal !== 'runRate') || _isLrr_();
+  var goalOk = (_state.goal !== 'runRate') || _isRrGoal_();
   var tog = document.getElementById('org-toggle');
   tog.classList.toggle('disabled', !goalOk);
   tog.querySelectorAll('button').forEach(function(b) {
@@ -2846,7 +2847,7 @@ function _syncOrganicUI_() {
   } else if (_state.organic) {
     note.textContent = 'Actuals × TC Actuals / TC ' + _orgTargetLabel_() +
       (_state.goal === 'forecast' ? ' · Forecast a TC Budget' : '') +
-      (_isLrr_() ? ' · Run Rate × TC de su ronda / TC Budget' : '') +
+      (_isLrr_() ? ' · Last RR × TC LRR / TC Budget' : _isRrGoal_() ? ' · Run Rate × TC de su ronda / TC Budget' : '') +
       (_state.goal === 'lastYear' ? '' : ' · YoY a TC Actuals LY');
     if (_orgMissing_.length) note.textContent += ' · sin TC: ' + _orgMissing_.slice(0, 5).join(', ') + (_orgMissing_.length > 5 ? ' …' : '');
   } else {
@@ -3077,22 +3078,26 @@ function toggleProdPanelBar(e) {
 function _isFcBtb_() { return _state.goal === 'forecast' && _state.fcSource === 'btb'; }
 function _fcLabel_() { return _isFcBtb_() ? 'Forecast - Bridge to budget' : 'Forecast'; }
 // Goal "Last Run Rate" (2026-11-09): mismo criterio, es el Goal Run Rate con lastrunrate.json (rrSource 'lrr').
+// 2026-12-11 (Diego): el selector ofrece los dos. "Run Rate" = goal 'runRate' con rrSource 'rrv' (actuals + RR vigente desde el mes
+// recién cerrado); "Last Run Rate" = rrSource 'lrr' (la ronda anterior). rrSource '' (runrate.json tal cual) ya no se ofrece.
 function _isLrr_() { return _state.goal === 'runRate' && _state.rrSource === 'lrr'; }
-function _rrLabel_() { return 'Run Rate'; }   // 2026-12-09: el goal Run Rate es el último RR proyectado (rrSource 'lrr'); el RR vigente ya no se ofrece, con meses cerrados no tiene contra qué comparar
+function _isRrGoal_() { return _state.goal === 'runRate' && (_state.rrSource === 'lrr' || _state.rrSource === 'rrv'); }
+function _rrLabel_() { return _isLrr_() ? 'Last Run Rate' : 'Run Rate'; }
 function _goalSelValue_() { return _isFcBtb_() ? 'forecastBtb' : _isLrr_() ? 'lastRunRate' : _state.goal; }
 // Goal sync from bar
 function switchGoalBar() {
   var sel = document.getElementById('f-goal-bar');
   var prevOrg = _organicTarget_();
-  var prevFc  = _isFcBtb_(), prevLrr = _isLrr_();
+  var prevFc  = _isFcBtb_(), prevRr = _state.goal === 'runRate' ? (_state.rrSource || '') : '';
   _state.goal = sel.value === 'forecastBtb' ? 'forecast' : sel.value === 'lastRunRate' ? 'runRate' : sel.value;
   _state.fcSource = sel.value === 'forecastBtb' ? 'btb' : '';
-  _state.rrSource = sel.value === 'lastRunRate' ? 'lrr' : '';
+  _state.rrSource = sel.value === 'lastRunRate' ? 'lrr' : sel.value === 'runRate' ? 'rrv' : '';
   var topSel = document.getElementById('f-goal');
   if (topSel) topSel.value = _state.goal;
   if (_afterGoalChange_(prevOrg)) return;
   // Marketing & Media lee su propio forecast.json (getMarketingData): sigue contra el Forecast.
-  if (_isFcBtb_() !== prevFc || _isLrr_() !== prevLrr) { if (_state.filters) reload(); return; }
+  var curRr = _state.goal === 'runRate' ? (_state.rrSource || '') : '';
+  if (_isFcBtb_() !== prevFc || curRr !== prevRr) { if (_state.filters) reload(); return; }
   if (_state.pnl) renderPnL();
   if (_state.wf)  renderWf();
   if (_state.evo) renderEvo();

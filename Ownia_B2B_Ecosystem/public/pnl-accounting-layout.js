@@ -3,7 +3,7 @@
  * /clasp-push, y lo que vive acá no viaja a GAS.
  *
  * Escenario "Forecast - Bridge to budget" (2026-10-26): botón "vs Forecast BTB" en el selector de
- * comparación de la vista EPM, al lado de "vs Run Rate". El cálculo lo hace el servidor con el goal
+ * comparación de la vista EPM, al lado de "vs Last RR". El cálculo lo hace el servidor con el goal
  * 'forecastbtb' (server/gas-extras/pnl-accounting-fbtb.js).
  * APAGADO 2026-11-25 (Diego): con el consolidador Forecast y Bridge to budget son el mismo FC1, queda solo "vs Forecast".
  * Para volver a mostrarlo (p. ej. si llega un "Forecast ex. boost" y hay que distinguirlos): FBTB_BOTON = true.
@@ -1027,7 +1027,7 @@
  * laptop); el header sí. "+ Filtros" (Organic) sale: Organic va en Mostrar (el nodo queda oculto: renderActive escribe su contador).
  * La tarjeta verde ORGANIC de conso se probó y salió: repetía el toggle (Diego).
  * Solo mueve nodos que arman los bloques de arriba (por id): si falta alguno, deja todo donde estaba.
- * "i" al lado de Refrescar: la aclaración de YaVas y qué es cada escenario (Baseline, Budget, Forecast, Run Rate, Last Year). En la
+ * "i" al lado de Refrescar: la aclaración de YaVas y qué es cada escenario (Baseline, Budget, Forecast, Run Rate, Last Run Rate, Last Year). En la
  * página queda solo "Datos reales (Actuals) cargados hasta …".
  */
 (function () {

@@ -12,6 +12,7 @@ var JSON_IDS = {
   forecast: '1crqpRTyH14fqX9XdwBTVaKN5rPbE6O84',  // forecast.json
   forecastbtb: '1anL-CsItySxuWTp4FuX69tHsAy9oz4rp',                // forecastbtb.json ("Forecast - Bridge to budget", 2026-10-26)
   lastrunrate: '1Nk56QlEA2hKuWGhfZ1357Eds6DhU8zwC',                // lastrunrate.json (Goal "Last Run Rate", 2026-11-09)
+  rrvigente: '1UGg60kE397nsGAivtFqI8NX5CVFj1gqO',                  // Goal "Run Rate" (2026-12-11): en Drive, runrate.json; en Ownia, la serie rrv del consolidador
   ly:       '1zd5gnMFztKiCSgeY-VmsfVOr0LQ6ftGI'   // actuals_previos_fy26.json
 };
 // ── ORGANIC (prueba: Monthly Results B2B, B2B2C y B2B+B2B2C) ──────────────
@@ -162,26 +163,40 @@ function _getJsonsLastMod_() {
 // Goal "Last Run Rate": la ronda anterior del RR proyectaba desde el mes que acaba de cerrar (LAST_ACTUALS_YM).
 // Antes de ese mes van los reales del baseline (en lastrunrate.json faltan ajustes posteriores, ej. el GB de API
 // abr-jun); desde ese mes, lastrunrate.json. Mismo criterio que P&L Accounting (scenCT 'lastrunrate'). 2026-11-09.
-function lastRunRateRows_(baseRows) {
-  var p = LAST_ACTUALS_YM.split('-'), corte = Date.UTC(+p[0], +p[1] - 1, 1);
+// Goal "Run Rate" (rrSource 'rrv', 2026-12-09/11): igual, con el RR vigente (JSON_IDS.rrvigente) en lugar de la ronda anterior.
+// Si el archivo arranca después del corte (runrate.json de Drive no trae el mes recién cerrado), los reales cubren hasta donde arranca.
+function _goalRrRows_(src) {
+  return readJson_(src === 'rrv' ? JSON_IDS.rrvigente : JSON_IDS.lastrunrate);
+}
+function _goalRrCorte_(rows) {
+  var p = LAST_ACTUALS_YM.split('-'), corte = Date.UTC(+p[0], +p[1] - 1, 1), min = Infinity;
+  rows.forEach(function(r) { if (r['fecha'] < min) min = r['fecha']; });
+  return (min !== Infinity && min > corte) ? min : corte;
+}
+function lastRunRateRows_(baseRows, src) {
+  var rows = _goalRrRows_(src), corte = _goalRrCorte_(rows);
   return baseRows.filter(function(r) { return r['fecha'] < corte; })
-    .concat(readJson_(JSON_IDS.lastrunrate).filter(function(r) { return r['fecha'] >= corte; }));
+    .concat(rows.filter(function(r) { return r['fecha'] >= corte; }));
 }
 // Organic vs Last RR (2026-11-30, Diego): el goal a TC Budget, como el Forecast. Los reales (antes del corte) van
 // con TC Actuals y el LRR con el TC de su ronda (escenario "LRR" de tc_plana_flat.xlsx; sin ese mes, TC Actuals).
-function lastRunRateRowsOrg_(baseRows) {
-  var p = LAST_ACTUALS_YM.split('-'), corte = Date.UTC(+p[0], +p[1] - 1, 1);
+// Goal Run Rate: el RR con el TC de su ronda (fx.rr del consolidador; si la tabla de TC no lo trae, el del LRR).
+function lastRunRateRowsOrg_(baseRows, src) {
+  var rows = _goalRrRows_(src), corte = _goalRrCorte_(rows);
   var a = applyOrganic_(baseRows.filter(function(r) { return r['fecha'] < corte; }), 'budget', 'actuals');
-  // En Ownia el TC de la ronda es el del escenario RR (fx.rr); con el xlsx de Drive, el del LRR.
-  var l = applyOrganic_(readJson_(JSON_IDS.lastrunrate).filter(function(r) { return r['fecha'] >= corte; }), 'budget', readFxTable_().rr ? 'rr' : 'lrr');
+  var tc = (src === 'rrv' && readFxTable_().rr) ? 'rr' : 'lrr';
+  var l = applyOrganic_(rows.filter(function(r) { return r['fecha'] >= corte; }), 'budget', tc);
   var missing = a.missing.slice();
   l.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
   return { rows: a.rows.concat(l.rows), missing: missing };
 }
 
+// Fuente del goal Run Rate del request: 'rrv' (Run Rate vigente), 'lrr' (Last Run Rate) o '' (runrate.json tal cual).
+function _goalRrSrc_(p) { return (p.rrSource === 'lrr' || p.rrSource === 'rrv') ? p.rrSource : ''; }
+
 function makeCacheKey_(p) {
   return JSON.stringify({
-    v:        39,   // 39: barra FX con Organic YES (conceptos nominales + FX). 38: Fee SaaS en palancas (mapa por Managerial View). 37: bridge de OC con palancas por negocio y barra de TC (fxBridge). 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
+    v:        40,   // 40: goals Run Rate (rrSource 'rrv') y Last Run Rate ('lrr'). 39: barra FX con Organic YES (conceptos nominales + FX). 38: Fee SaaS en palancas (mapa por Managerial View). 37: bridge de OC con palancas por negocio y barra de TC (fxBridge). 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
     lob:      p.lob      || 'all',
     pais:     p.pais     || 'all',
     producto: p.producto || 'all',
@@ -190,7 +205,7 @@ function makeCacheKey_(p) {
     hasta:    p.hasta    || '',
     bl:       p.baselineSource || 'baseline',
     fc:       p.fcSource === 'btb' ? 'btb' : '',
-    rr:       p.rrSource === 'lrr' ? 'lrr' : '',
+    rr:       _goalRrSrc_(p),
     org:      organicTargetOf_(p) ? p.organic : ''   // goal del organic: Budget y Forecast comparten TC pero no datos
   });
 }
@@ -355,7 +370,9 @@ function getAllData(params) {
   // Goal "Last Run Rate" (2026-11-09): es el Goal Run Rate con otra fuente (lastrunrate.json, la ronda
   // anterior del RR: trae todo el FY, así el mes que acaba de cerrar se compara contra lo proyectado).
   // El baseline cubre todo el FY, así que blendedFromMaps_ no toma nada del rrMap y el baseline no cambia.
-  var rrRows   = (p.rrSource === 'lrr') ? lastRunRateRows_(baseRows) : readJson_(JSON_IDS.runrate);
+  // Goal "Run Rate" (rrSource 'rrv', 2026-12-11): lo mismo con el RR vigente.
+  var rrSrc    = _goalRrSrc_(p);
+  var rrRows   = rrSrc ? lastRunRateRows_(baseRows, rrSrc) : readJson_(JSON_IDS.runrate);
   var budRows  = readJson_(JSON_IDS.budget);
   var fcRows   = readJson_(JSON_IDS.forecast);
   var lyRows   = readJson_(JSON_IDS.ly);
@@ -396,8 +413,8 @@ function getAllData(params) {
         fcRows = orgFc.rows;
         orgFc.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
       }
-      if (p.organic === 'lastRunRate' && p.rrSource === 'lrr') {
-        var orgL = lastRunRateRowsOrg_(baseRows);
+      if (p.organic === 'lastRunRate' && rrSrc) {
+        var orgL = lastRunRateRowsOrg_(baseRows, rrSrc);
         rrRows = orgL.rows;
         orgL.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
       }
@@ -410,7 +427,7 @@ function getAllData(params) {
   // Barra "FX" del bridge de OC por concepto (2026-11-30, Diego; withFxConcept_): con Organic YES y Goal Budget o Last RR se arma
   // también el bridge nominal; los conceptos muestran los deltas nominales y la barra FX lo que agrega el organic.
   var fxMaps = null;
-  if (orgTarget && organicInfo && !organicInfo.error && (p.organic === 'budget' || (p.organic === 'lastRunRate' && p.rrSource === 'lrr'))) {
+  if (orgTarget && organicInfo && !organicInfo.error && (p.organic === 'budget' || (p.organic === 'lastRunRate' && rrSrc))) {
     fxMaps = { bl: buildManMap_(blRowsNom), rr: buildManMap_(rrRowsNom) };
   }
 

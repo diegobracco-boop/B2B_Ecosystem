@@ -58,7 +58,7 @@ test('listo: arma los canónicos desde la tabla, y canon() los da sin esperar', 
   assert.equal(f.canon(), null);
   await f.listo();
   const c = f.canon();
-  assert.deepEqual(Object.keys(c.canon).sort(), ['ac', 'bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr']);
+  assert.deepEqual(Object.keys(c.canon).sort(), ['ac', 'bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr', 'rrv']);
   assert.equal(c.modificado, Date.parse('2026-11-17T14:11:29+00:00'));
   const e = f.estado();
   assert.equal(e.listo, true);
@@ -190,7 +190,7 @@ test('listo: además arma el actuals del Managerial (solo hasta el último mes c
   const c = f.canon();
   assert.equal(c.errorMgr, null);
   assert.equal(c.actualsMgr.rows.length, 2);   // noviembre es run rate
-  assert.deepEqual(Object.keys(c.canon).sort(), ['ac', 'bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr']);   // el actuals del Managerial no se mezcla con los canónicos del Accounting
+  assert.deepEqual(Object.keys(c.canon).sort(), ['ac', 'bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr', 'rrv']);   // el actuals del Managerial no se mezcla con los canónicos del Accounting
   assert.equal(f.estado().managerial.listo, true);
   assert.equal(f.estado().managerial.filas, 2);
 });
@@ -246,16 +246,16 @@ test('el respaldo del Managerial NO recibe la fuente del consolidador (sigue ley
 });
 
 // ── series del Hub ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('listo: además arma las 7 series del Hub y las expone en canon() y en el estado', async () => {
+test('listo: además arma las 8 series del Hub y las expone en canon() y en el estado', async () => {
   const f = createPnlFuente({ secrets: {} }, { consolidador: falsoConso(), ajustes: SIN_AJ });
   await f.listo();
   const c = f.canon();
   assert.equal(c.errorHub, null);
-  assert.deepEqual(Object.keys(c.hub).sort(), ['bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr']);
+  assert.deepEqual(Object.keys(c.hub).sort(), ['bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr', 'rrv']);
   assert.equal(c.hub.bl.rows.length, 3);
   assert.equal(f.estado().hub.listo, true);
   assert.equal(f.estado().hub.filas.bl, 3);
-  assert.deepEqual(Object.keys(c.canon).sort(), ['ac', 'bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr']);   // no se mezcla con los canónicos del Accounting
+  assert.deepEqual(Object.keys(c.canon).sort(), ['ac', 'bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr', 'rrv']);   // no se mezcla con los canónicos del Accounting
 });
 
 test('si falla solo el cubo del Hub: Accounting y Managerial siguen, el motivo queda a la vista y se reintenta', async () => {
@@ -325,11 +325,12 @@ function almacenLrr(updatedAt) {
   return { get: (id) => (id === LRR_ID ? entry : null), findByName: () => [], inFolder: () => [], hasFolder: () => false, listMeta: () => [] };
 }
 
-test('P&L Accounting: el goal Run Rate sale de la tabla (LRR_DESDE_DRIVE_ = false desde 2026-12-09); con true, de lastrunrate.json y el cache sigue también al archivo', async () => {
+test('P&L Accounting: Last RR (lrr) y Run Rate (rrv) salen de la tabla (LRR_DESDE_DRIVE_ = false); con true, el Last RR de lastrunrate.json y el cache sigue también al archivo', async () => {
   const { canon } = buildCanonicals({ cols: COLS, rows: FILAS }, { ajustes: { cols: [], rows: [] } });
   const p = new GasProject(conso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: almacenLrr(9999), pnlCanon: () => ({ canon, modificado: 4242 }) });
   assert.equal(evalEn(p, 'LRR_DESDE_DRIVE_'), false);
   assert.equal(evalEn(p, '_readCanonical_(CANONICAL_IDS_.lrr).meta.concepto'), 'lrr');
+  assert.equal(evalEn(p, '_readCanonical_(CANONICAL_IDS_.rrv).meta.concepto'), 'rrv');
   assert.equal(evalEn(p, '_canonicalsMaxMod_()'), 4242);
   evalEn(p, 'LRR_DESDE_DRIVE_ = true');
   assert.equal(evalEn(p, '_readCanonical_(CANONICAL_IDS_.lrr).meta.concepto'), 'lastrunrate');
@@ -338,12 +339,13 @@ test('P&L Accounting: el goal Run Rate sale de la tabla (LRR_DESDE_DRIVE_ = fals
   assert.equal(evalEn(p, '_canonicalsMaxMod_()'), 9999, 'si cambia lastrunrate.json se renuevan los caches');
 });
 
-test('Hub: el goal Run Rate sale de la tabla (LRR_DESDE_DRIVE_ = false desde 2026-12-09); con true, de lastrunrate.json', async () => {
+test('Hub: Last RR (lrr) y Run Rate (rrv) salen de la tabla (LRR_DESDE_DRIVE_ = false); con true, el Last RR de lastrunrate.json', async () => {
   const f = createPnlFuente({ secrets: {} }, { consolidador: falsoConso(), ajustes: SIN_AJ });
   await f.listo();
   const p = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: almacenLrr(9e12), pnlCanon: f.canon });
   assert.equal(evalEn(p, 'LRR_DESDE_DRIVE_'), false);
-  evalEn(p, 'LRR_DESDE_DRIVE_ = false');
+  assert.equal(evalEn(p, 'readJson_(JSON_IDS.rrvigente).length'), f.canon().hub.rrv.rows.length, 'el Run Rate es la serie rrv');
+  assert.notEqual(evalEn(p, 'JSON_IDS.rrvigente'), evalEn(p, 'JSON_IDS.runrate'), 'id propio: no choca con runrate.json');
   assert.ok(evalEn(p, '_getJsonsLastMod_()') < 9e12, 'apagado no sigue a lastrunrate.json');
   evalEn(p, 'LRR_DESDE_DRIVE_ = true');
   const filas = JSON.parse(evalEn(p, 'JSON.stringify(readJson_(JSON_IDS.lastrunrate))'));
@@ -352,4 +354,48 @@ test('Hub: el goal Run Rate sale de la tabla (LRR_DESDE_DRIVE_ = false desde 202
   assert.equal(filas[0]['fecha'], Date.UTC(2026, 10, 1));
   assert.ok(evalEn(p, 'readJson_(JSON_IDS.baseline).length') > 0, 'el resto sigue en la tabla');
   assert.equal(evalEn(p, '_getJsonsLastMod_()'), 9e12);
+});
+
+test('P&L Accounting (módulo real): "vs Run Rate" compara contra actuals + RR vigente y "vs Last RR" contra actuals + LRR, también con Organic (TC de cada ronda)', async () => {
+  const filas = [
+    ['ACT', 'FY27', 9, 'Brazil', 'B2B', 'MAY', 'Air', 'Gross Bookings', 100],
+    ['ACT', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'Gross Bookings', 110],   // cierre de octubre: no entra en ningún goal
+    ['RR', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'Gross Bookings', 130],
+    ['RR', 'FY27', 11, 'Brazil', 'B2B', 'MAY', 'Air', 'Gross Bookings', 140],
+    ['LRR', 'FY27', 10, 'Brazil', 'B2B', 'MAY', 'Air', 'Gross Bookings', 150],
+    ['LRR', 'FY27', 11, 'Brazil', 'B2B', 'MAY', 'Air', 'Gross Bookings', 160],
+  ];
+  const { canon } = buildCanonicals({ cols: COLS, rows: filas }, { ultimoCerrado: '2026-10-01', ajustes: { cols: [], rows: [] } });
+  const tc = (v, meses) => Object.fromEntries(meses.map((m) => ['brasil\u00a7' + m, v]));
+  const M = ['2026-09', '2026-10', '2026-11'];
+  const fx = { actuals: tc(5, M), budget: tc(5, M), forecast: tc(5, M), lrr: tc(6, M.slice(1)), rr: tc(4, M.slice(1)) };
+  const p = await proyecto(conso, { canon, modificado: 1, fx, fxVersion: 1 });
+  const gb = (goal, organic) => JSON.parse(evalEn(p, `JSON.stringify(getEPMBaselineGoalData_raw_({ goalSource: '${goal}', organic: ${organic}, lobGroup: 'b2b' }).total.goal.ct['gross bookings']['Total FY27'])`));
+  assert.equal(gb('runrate', false), 100 + 130 + 140);
+  assert.equal(gb('lastrunrate', false), 100 + 150 + 160);
+  // Organic: a TC Budget (5); el RR viene a TC de su ronda (4) y el LRR a TC LRR (6)
+  assert.equal(gb('runrate', true), 100 + (130 + 140) * 4 / 5);
+  assert.equal(gb('lastrunrate', true), 100 + (150 + 160) * 6 / 5);
+});
+
+test('Hub (módulo real): goal Run Rate (rrSource rrv) = reales + RR vigente y Last Run Rate (lrr) = reales + LRR, también con Organic', async () => {
+  const { buildHubCanonicals } = require('../server/pnl-consolidador');
+  const p0 = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: null, pnlCanon: () => null });
+  const corte = evalEn(p0, 'LAST_ACTUALS_YM');   // el Hub toma reales antes de este mes y la serie del goal desde acá
+  const [y, m] = corte.split('-').map(Number);
+  const ant = m === 1 ? 12 : m - 1;   // mes anterior (calendario, como la columna mes de la tabla)
+  const r = (sc, mes, v) => [sc, 'FY27', mes, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', v];
+  const { canon: hub } = buildHubCanonicals({ version: 1, cols: COLS_HUB, rows: [r('ACT', ant, 100), r('RR', m, 140), r('LRR', m, 160)] },
+    { ultimoCerrado: `${y}-${String(m).padStart(2, '0')}-01`, ajustes: SIN_AJ });
+  const ym = (yy, mm) => `${yy}-${String(mm).padStart(2, '0')}`;
+  const meses = [ym(m === 1 ? y - 1 : y, ant), corte];
+  const tc = (v) => Object.fromEntries(meses.map((k) => ['brasil\u00a7' + k, v]));
+  const fx = { actuals: tc(5), budget: tc(5), forecast: tc(5), lrr: tc(6), rr: tc(4) };
+  const p = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: null, pnlCanon: () => ({ canon: {}, hub, modificado: 1, fx, fxVersion: 1 }) });
+  const gb = (src, organic) => JSON.parse(evalEn(p, `JSON.stringify(getAllData({ lob: 'b2b', goal: 'runRate', rrSource: '${src}', organic: '${organic}', desde: '2026-04', hasta: '2027-03' })
+    .pnl.rows.filter(function (x) { return x.id === 'gb'; })[0].cols[0].runRate)`));
+  assert.equal(gb('rrv', ''), 100 + 140);
+  assert.equal(gb('lrr', ''), 100 + 160);
+  assert.equal(gb('rrv', 'lastRunRate'), 100 + 140 * 4 / 5);   // RR a TC de su ronda → TC Budget
+  assert.equal(gb('lrr', 'lastRunRate'), 100 + 160 * 6 / 5);   // LRR a TC LRR → TC Budget
 });

@@ -865,7 +865,8 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
     <div class="prd-toggle">
       <button id="btn-egoal-budget" class="prd-btn prd-active" type="button" onclick="setEpmGoalSource('budget')">vs Budget</button>
       <button id="btn-egoal-forecast" class="prd-btn" type="button" onclick="setEpmGoalSource('forecast')">vs Forecast</button>
-      <button id="btn-egoal-lastrunrate" class="prd-btn" type="button" onclick="setEpmGoalSource('lastrunrate')">vs Run Rate</button>
+      <button id="btn-egoal-runrate" class="prd-btn" type="button" onclick="setEpmGoalSource('runrate')">vs Run Rate</button>
+      <button id="btn-egoal-lastrunrate" class="prd-btn" type="button" onclick="setEpmGoalSource('lastrunrate')">vs Last RR</button>
       <button id="btn-egoal-lastyear" class="prd-btn" type="button" onclick="setEpmGoalSource('lastyear')">vs Last Year</button>
     </div>
     <!-- ORGANIC: YES = baseline × TC Actuals / TC del Goal (Budget, Forecast o Actuals LY) -->
@@ -907,6 +908,7 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
       &nbsp;·&nbsp; <strong>Budget</strong> = Proyección <?!= 'FY' + String(FY_END_YEAR).slice(-2) ?> (Abr'<?!= String(FY_END_YEAR - 1).slice(-2) ?>–Mar'<?!= String(FY_END_YEAR).slice(-2) ?>)
       &nbsp;·&nbsp; <strong>Forecast</strong> = Actuals + Forecast
       &nbsp;·&nbsp; <strong>Run Rate</strong> = el Run Rate vigente (Actuals hasta el mes previo al último cierre; desde el mes recién cerrado, lo proyectado en el Run Rate)
+      &nbsp;·&nbsp; <strong>Last Run Rate</strong> = Run Rate de la proyección anterior (Actuals hasta el mes previo al último cierre; desde el mes recién cerrado, lo proyectado)
       &nbsp;·&nbsp; <strong>Last Year</strong> = Actuals <?!= 'FY' + String(FY_END_YEAR - 1).slice(-2) ?> (mismo mes fiscal, un año antes)
     </span>
   </div>
@@ -1343,11 +1345,13 @@ function getContableFilters(){
 
 // ── ORGANIC ──────────────────────────────────────────────────
 // Mismo switch que Monthly Results del Hub: YES = baseline × TC Actuals / TC del Goal (Budget,
-// Forecast o Actuals LY con Goal Last Year); el Goal Run Rate también va a TC Budget (ORG_GOALS_).
+// Forecast o Actuals LY con Goal Last Year); Run Rate y Last RR también van a TC Budget (ORG_GOALS_).
 // Con Goal Budget/Forecast los YoY vienen del backend a TC Actuals LY (opción B: *YoY / curY).
 var _epmOrganic = true;   // YES por default (Diego, 2026-10-26)
 var _orgError_ = '', _orgMissing_ = [];
-var ORG_GOALS_ = { budget: 'Budget', forecast: 'Budget', lastrunrate: 'Budget', lastyear: 'Actuals LY' };   // vs Run Rate (clave 'lastrunrate'): baseline y RR a TC Budget (2026-11-30)   // vs Forecast: todo a TC Budget (2026-10-26)
+// vs Last RR: baseline y LRR a TC Budget (2026-11-30). vs Run Rate (2026-12-11): baseline y RR vigente a TC Budget (solo Ownia: el organic del
+// goal 'runrate' lo arma gas-extras/pnl-accounting-consolidador.js). vs Forecast: todo a TC Budget (2026-10-26).
+var ORG_GOALS_ = { budget: 'Budget', forecast: 'Budget', runrate: 'Budget', lastrunrate: 'Budget', lastyear: 'Actuals LY' };
 function _orgGoalOk_(){ return (_activeLob === 'contable-epm') && ORG_GOALS_.hasOwnProperty(_epmGoalSource); }
 function _orgOn_(){ return _epmOrganic && _orgGoalOk_(); }
 function _orgTargetLabel_(){ return ORG_GOALS_[_epmGoalSource] || 'Budget'; }
@@ -1381,7 +1385,8 @@ function _syncOrganicUI_(){
   else if (!goalOk) note.textContent = 'No disponible con Goal ' + _epmGoalLabel();
   else if (_epmOrganic) {
     note.textContent = 'Baseline × TC Actuals / TC ' + _orgTargetLabel_() +
-      (_epmGoalSource === 'lastrunrate' ? ' · Run Rate × TC de su ronda / TC Budget' : '') +
+      (_epmGoalSource === 'runrate' ? ' · Run Rate × TC de su ronda / TC Budget' : '') +
+      (_epmGoalSource === 'lastrunrate' ? ' · Last RR × TC LRR / TC Budget' : '') +
       (_epmGoalSource === 'lastyear' ? '' : ' · YoY a TC Actuals LY');
     if (_orgMissing_.length) note.textContent += ' · sin TC: ' + _orgMissing_.slice(0, 5).join(', ') + (_orgMissing_.length > 5 ? ' …' : '');
   } else note.textContent = '';
@@ -1425,10 +1430,11 @@ function setEpmBaselineSource(src){
 
 // EPM view: goal seleccionable (baseline siempre Run Rate)
 function setEpmGoalSource(src){
-  if (src === 'runrate') src = 'lastrunrate';   // 2026-12-09: un solo goal Run Rate (el vigente de conso); la clave interna sigue siendo 'lastrunrate'
+  // 2026-12-11 (Diego): vuelven los dos. 'runrate' = Run Rate vigente (en Ownia, actuals + RR desde el mes recién cerrado); 'lastrunrate' = Last RR.
   _epmGoalSource = src;
   document.getElementById('btn-egoal-budget').classList.toggle('prd-active', src === 'budget');
   document.getElementById('btn-egoal-forecast').classList.toggle('prd-active', src === 'forecast');
+  document.getElementById('btn-egoal-runrate').classList.toggle('prd-active', src === 'runrate');
   document.getElementById('btn-egoal-lastrunrate').classList.toggle('prd-active', src === 'lastrunrate');
   document.getElementById('btn-egoal-lastyear').classList.toggle('prd-active', src === 'lastyear');
   _syncOrganicUI_();
@@ -1436,7 +1442,8 @@ function setEpmGoalSource(src){
 }
 function _epmGoalLabel(){
   return _epmGoalSource === 'forecast'    ? 'Forecast'
-       : _epmGoalSource === 'lastrunrate' ? 'Run Rate'
+       : _epmGoalSource === 'runrate'     ? 'Run Rate'
+       : _epmGoalSource === 'lastrunrate' ? 'Last Run Rate'
        : _epmGoalSource === 'lastyear'    ? 'Last Year'
        : 'Budget';
 }
