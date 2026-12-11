@@ -80,7 +80,13 @@
     { k: 'ar', lbl: 'API Hoteles Argentina', c: '#f08c1a', p: '#f8cc98' },
     { k: 'rc', lbl: 'API Rest of Countries', c: '#3d7be0', p: '#a9c6f2' },
   ];
-  var panel = null, state = { month: null, data: null, notes: {}, cur: 0, coibr: 'excl' };   // coibr: COI Brasil de la slide del Daily (Excluir, como el Daily)
+  var panel = null, state = { month: null, data: null, notes: {}, cur: 0, coibr: 'excl' };
+  // deck: 'mensual' (Slides mensuales) | 'rr' (Flow Run Rate 99%, 2026-12-11, Diego: el deck "RR - Dic Marzo" armado con los datos
+  // de la app; <base>/hub?slides=1&deck=rr[&embedded=1], ver rrSlidesHtml). Mismo visor, notas en /notes/hub/slides-rr-AAAA-MM.
+  state.deck = /[?&]deck=rr\b/.test(location.search) ? 'rr' : 'mensual';
+  var RR = state.deck === 'rr';
+  // El deck de Google Slides que reemplaza (link "Deck original" de la barra)
+  var RR_GDECK = 'https://docs.google.com/presentation/d/10wE_bUSCT5lAEcaPccg1yJ2MfVcO972guouGWSIMJyU/edit';   // coibr: COI Brasil de la slide del Daily (Excluir, como el Daily)
   // outDetail: en las slides de Proyección, el detalle del mes siguiente y de cada Q debajo del semestre (Diego 2026-10-29:
   // por defecto sin detalle; el switch "Detalle Q" lo agrega). Se recuerda en el navegador.
   try { state.outDetail = localStorage.getItem('hs-outdetail') === '1'; } catch (e) { state.outDetail = false; }
@@ -121,16 +127,17 @@
     ((evo && evo.metrics) || []).forEach(function (m) {
       out[m.id] = (m.actuals || []).map(function (a, i) {
         // actualsYoY (real a TC Actuals LY) viene solo con Organic; sin Organic el YoY es real vs LY nominal
-        return { act: a || 0, bud: (m.budget || [])[i] || 0, fc: (m.forecast || [])[i] || 0, ly: (m.lastYear || [])[i] || 0, yoyN: m.actualsYoY ? m.actualsYoY[i] : (a || 0) };
+        return { act: a || 0, bud: (m.budget || [])[i] || 0, fc: (m.forecast || [])[i] || 0, ly: (m.lastYear || [])[i] || 0, yoyN: m.actualsYoY ? m.actualsYoY[i] : (a || 0),
+          rr: (m.runRate || [])[i] || 0 };
       });
     });
     return out;
   }
   function agg(arr, idx) {
-    var o = { act: 0, bud: 0, fc: 0, ly: 0, yoyN: 0, yoyOk: true };
+    var o = { act: 0, bud: 0, fc: 0, ly: 0, lrr: 0, yoyN: 0, yoyOk: true };
     idx.forEach(function (i) {
       var x = arr && arr[i]; if (!x) return;
-      o.act += x.act; o.bud += x.bud; o.fc += x.fc || 0; o.ly += x.ly;
+      o.act += x.act; o.bud += x.bud; o.fc += x.fc || 0; o.ly += x.ly; o.lrr += x.lrr || 0;
       if (x.yoyN == null || !isFinite(x.yoyN)) o.yoyOk = false; else o.yoyN += x.yoyN;
     });
     o.yoy = o.ly > 0 && o.yoyOk ? (o.yoyN / o.ly - 1) * 100 : NaN;
@@ -140,9 +147,26 @@
   }
   function range(a, b) { var o = []; for (var i = a; i <= b; i++) o.push(i); return o; }
 
+  var RR_SEGS = ['min', 'may', 'b2b2c', 'total'];
   function loadAll() {
     var keys = [], list = [];
     Object.keys(SEG).forEach(function (k) { keys.push(k); list.push(params(SEG[k])); });
+    if (RR) {
+      RR_SEGS.forEach(function (k) { var p = params(SEG[k]); p.rrSource = 'lrr'; keys.push('lrr_' + k); list.push(p); });
+      if (!organicOn()) ['b2b2c', 'may', 'min'].forEach(function (k) { var p = params(SEG[k]); p.organic = 'forecast'; keys.push('org_' + k); list.push(p); });
+      return callEvo(list).then(function (res) {
+        var d = {};
+        keys.forEach(function (k, i) { d[k] = { s: series(res[i]), raw: res[i] }; });
+        // x.lrr = Last Run Rate del mes (reales antes del último cierre + la ronda anterior del RR)
+        RR_SEGS.forEach(function (k) {
+          Object.keys(d[k].s).forEach(function (mk) {
+            var l = d['lrr_' + k].s[mk] || [];
+            d[k].s[mk].forEach(function (x, i) { x.lrr = l[i] ? l[i].rr : 0; });
+          });
+        });
+        return d;
+      });
+    }
     ['min', 'may'].forEach(function (c) {
       REG.forEach(function (r) { keys.push(c + '_' + r[0]); list.push(params({ lob: 'b2b', canal: c, pais: r[2] })); });
     });
@@ -212,7 +236,12 @@
     return '<div class="hs-head"><div class="hs-title">' + title + '</div>' + STRIPES + '</div>' +
       '<div class="hs-tags">' + (noTag ? '' : orgTag()) + (sub ? '<span class="hs-per">' + sub + '</span>' : '') + '</div>';
   }
-  function foot() { return '<div class="hs-foot">Valores en USD ' + (organicOn() ? 'orgánicos (TC Budget)' : 'nominales') + ' · ' + fyTag() + ' · cierre ' + monthLabel(state.month) + '</div>'; }
+  function foot() {
+    // Pie del deck de RR: "Valores en USD orgánicos, FY'27 a FX budget. Crecimientos YoY a FX de FY'26"
+    if (RR) return '<div class="hs-foot">' + (organicOn() ? 'Valores en USD orgánicos, ' + fyTag() + ' a FX Budget · crecimientos YoY a FX de FY\'' + (+fyTag().slice(3) - 1) : 'Valores en USD nominales · ' + fyTag()) +
+      ' · real hasta ' + monthLabel(state.month) + ' + Run Rate</div>';
+    return '<div class="hs-foot">Valores en USD ' + (organicOn() ? 'orgánicos (TC Budget)' : 'nominales') + ' · ' + fyTag() + ' · cierre ' + monthLabel(state.month) + '</div>';
+  }
 
   // ── Notas (borrador automático + editable y guardado) ───────────────────────────────────────
   function noteBox(field, title, draft) {
@@ -226,7 +255,7 @@
   }
   // /hub-drive = el respaldo con Drive (también sirve para revisar en local, donde no hay consolidador)
   function basePath() { return location.pathname.replace(/\/hub(-drive)?(\/.*)?$/, ''); }
-  function scope() { return 'slides-' + state.month; }
+  function scope() { return (RR ? 'slides-rr-' : 'slides-') + state.month; }
   function loadNotes() {
     return fetch(basePath() + '/notes/hub/' + scope(), { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : { notes: {} }; })
@@ -326,7 +355,8 @@
   var OM_NAME = { b2b2c: 'White Labels', may: 'API (MAY)', min: 'HTML (MIN)' };
   var OM_C = { ly: '#d9dbe0', base: '#5626e9', bud: '#c4b8f7' };
   function omPanel(c, k, arr, lbl, ci, P) {
-    var Wc = 1208, x0 = 112, fyW = 116, slot = (Wc - x0 - fyW) / 12, top = 30, bot = 164, Hs = bot + 52, bw = Math.min(22, slot * 0.27);
+    // arr de 12 meses (P = períodos AAAA-MM) o de otra cantidad (trimestres del deck de RR: P = etiquetas 'Q1'…)
+    var n = arr.length, Wc = 1208, x0 = 112, fyW = 116, slot = (Wc - x0 - fyW) / n, top = 30, bot = 164, Hs = bot + 52, bw = Math.min(n > 6 ? 22 : 58, slot * 0.27);
     var vals = [0]; arr.forEach(function (x) { vals.push(x.act, x.bud, x.ly); });
     var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), span = (mx - mn) || 1;
     var dec = Math.max(Math.abs(mx), Math.abs(mn)) < 2e6 ? 2 : 1;
@@ -353,11 +383,11 @@
         var yv = y(b[1]);
         svg += '<text x="' + (b[0] + bw / 2).toFixed(1) + '" y="' + (b[1] < 0 ? Math.max(yv, y0) + 12 : Math.min(yv, y0) - 4).toFixed(1) + '" class="' + b[2] + '">' + fm(b[1]) + '</text>';
       });
-      svg += '<text x="' + cx.toFixed(1) + '" y="' + (bot + 17) + '" class="hs-omm' + (proj ? ' hs-omrr' : '') + '">' + monthLabel(P[i]) + '</text>';
+      svg += '<text x="' + cx.toFixed(1) + '" y="' + (bot + 17) + '" class="hs-omm' + (proj ? ' hs-omrr' : '') + '">' + (/^\d{4}-\d{2}$/.test(P[i]) ? monthLabel(P[i]) : esc(P[i])) + '</text>';
       var v = yoyOf(x);
       svg += '<text x="' + cx.toFixed(1) + '" y="' + (bot + 44) + '" class="hs-omr ' + cls(v) + '">' + (isFinite(v) && Math.abs(v) < 1000 ? pc(v) : 'n/d') + '</text>';
     });
-    var fx = Wc - fyW / 2 + 3, fy = agg(arr, range(0, 11)), okY = isFinite(fy.yoy) && Math.abs(fy.yoy) < 1000, okB = fy.bud > 0 && isFinite(fy.vsPct);
+    var fx = Wc - fyW / 2 + 3, fy = agg(arr, range(0, n - 1)), okY = isFinite(fy.yoy) && Math.abs(fy.yoy) < 1000, okB = fy.bud > 0 && isFinite(fy.vsPct);
     svg += '<text x="' + fx + '" y="' + (top + 8) + '" class="hs-omfh">' + fyTag() + '</text>';
     svg += '<text x="' + fx + '" y="' + (top + 40) + '" class="hs-omfv">' + fm(fy.act) + '</text><text x="' + fx + '" y="' + (top + 54) + '" class="hs-omfs">Baseline</text>';
     svg += '<text x="' + fx + '" y="' + (top + 80) + '" class="hs-omfb">' + fm(fy.bud) + '</text><text x="' + fx + '" y="' + (top + 93) + '" class="hs-omfs">Budget' +
@@ -897,6 +927,89 @@
     var p = state.month.split('-');
     return coverHtml(t1, t2, MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Budget');
   }
+  // ── Flow Run Rate 99% (deck=rr, 2026-12-11, Diego) ─────────────────────────────────────────
+  // El deck "RR - Dic Marzo" con los datos de la app: resumen del semestre que se proyecta (real + Run Rate) vs Forecast y vs
+  // Budget (+ OC vs Last Run Rate), y por negocio (B2B2C · HTML · API) el FY por trimestre y el back up mensual. Textos editables.
+  var RR_COLS = [['min', 'HTML'], ['may', 'API'], ['b2b2c', 'B2B2C'], ['total', 'Total']];
+  var RR_NAME = { b2b2c: 'B2B2C', min: 'HTML', may: 'API', total: 'Total' };
+  // Semestre que se proyecta: el que contiene el primer mes de Run Rate
+  function rrHalf() { var ci = closedIdx(); return ci < 5 ? range(0, 5) : range(6, 11); }
+  function rrHalfTag() { return (rrHalf()[0] ? 'H2' : 'H1') + "'" + fyTag().slice(3); }
+  function rrRound() { var P = fyPeriods(), ci = closedIdx(); return ci >= 11 ? '' : MES[+P[ci + 1].slice(5) - 1] + '–' + MES[+P[11].slice(5) - 1]; }
+  function mUsd(v) { return money(v); }
+  function pcOk(p) { return isFinite(p) && Math.abs(p) < 200 ? ' (' + pc(p) + ')' : ''; }
+  function vsLine(o, gk, gName) {
+    var g = o[gk], d = o.act - g, p = g > 0 ? (o.act / g - 1) * 100 : NaN;
+    return g ? '<div class="hs-kb ' + clsVs(d, p) + '">' + mUsd(d) + pcOk(p) + ' vs ' + gName + '</div>' : '<div class="hs-kb">sin ' + gName + '</div>';
+  }
+  function rrCell(arr, idx, goal) {
+    var o = agg(arr, idx);
+    return '<div class="hs-k"><div class="hs-kv">' + m1(o.act) + '</div><div class="hs-ky ' + cls(o.yoy) + '">' + pc(o.yoy) + ' YoY</div>' +
+      (goal === 'fc' ? vsLine(o, 'fc', 'Forecast') : vsLine(o, 'bud', 'Budget') + '<div class="hs-km">' + vsLine(o, 'lrr', 'LRR').replace('hs-kb', 'hs-krr') + '</div>') + '</div>';
+  }
+  function rrTot(k, mk, gk) { var o = agg(state.data[k].s[mk], rrHalf()); return o[gk] ? o.act - o[gk] : NaN; }
+  function rrDraft() {
+    return RR_COLS.slice(0, 3).map(function (c) {
+      var o = agg(state.data[c[0]].s.oc, rrHalf()), n = agg(state.data[c[0]].s.nr, rrHalf());
+      return c[1] + ' → OC ' + mUsd(o.act - o.bud) + ' vs Budget y ' + mUsd(o.act - o.fc) + ' vs Forecast; NR ' + mUsd(n.act - n.bud) + ' vs Budget.';
+    }).join('\n');
+  }
+  function sRrSummary(goal) {
+    if (closedIdx() >= 11) return head('Run Rate') + '<p class="hs-err">Con el año cerrado no hay Run Rate.</p>' + foot();
+    var h = rrHalf(), P = fyPeriods(), fc = rrTot('total', 'oc', 'fc'), bu = rrTot('total', 'oc', 'bud'), lr = rrTot('total', 'oc', 'lrr');
+    var t = rrHalfTag() + ' | Run Rate projected ' + (goal === 'fc' ? mUsd(fc) + ' vs FC and ' + mUsd(bu) + ' vs budget' : mUsd(bu) + ' vs budget and ' + mUsd(fc) + ' vs FC');
+    var cols = RR_COLS.map(function (c) { return { name: c[1], s: state.data[c[0]].s }; });
+    var g = gridTop(cols, monthLabel(P[h[0]]) + ' – ' + monthLabel(P[h[5]]) + ' (6)') +
+      ROWS.map(function (r) {
+        return '<div class="hs-gl"><b>' + r[1] + '</b><span>USD $M</span></div>' + cols.map(function (c) { return rrCell(c.s[r[0]], h, goal); }).join('');
+      }).join('') + '</div>';
+    var side = goal === 'fc' ? noteBox('rr_sum_fc', 'Comentarios', rrDraft())
+      : '<div class="hs-sideh">' + rrHalfTag() + ' Operating Contribution: <b class="' + cls(lr) + '">' + (isFinite(lr) ? mUsd(lr) : 'n/d') + '</b> vs Last Run Rate</div>' +
+        noteBox('rr_sum_bud', 'Comentarios', '');
+    return head('<span style="font-size:28px">' + esc(t) + '</span>', 'Proyección = real hasta ' + monthLabel(state.month) + ' + Run Rate ' + rrRound() +
+        (goal === 'fc' ? ' · Forecast: Bridge to budget (hasta OC)' : ' · LRR = Last Run Rate, la ronda anterior del Run Rate'), true) +
+      '<div class="hs-rrs"><div class="hs-res">' + g + '</div><div class="hs-side">' + side + '</div></div>' + foot();
+  }
+  // FY por trimestre (NR y OC): LY · real / Run Rate (rayado si el trimestre tiene meses de Run Rate) · Budget, YoY debajo, FY al costado
+  function qSeries(arr) {
+    return [0, 1, 2, 3].map(function (q) { var o = agg(arr, range(q * 3, q * 3 + 2)); return { act: o.act, bud: o.bud, ly: o.ly, yoyN: o.yoyOk ? o.yoyN : NaN }; });
+  }
+  function fyM(v) { var m = v / 1e6; return '$' + (Math.abs(m) >= 100 ? Math.round(m) : m.toFixed(1)) + 'M'; }
+  function sRrQuarter(c) {
+    var s = state.data[c].s, ci = closedIdx(), qci = Math.floor((ci + 1) / 3) - 1, Q = ['Q1', 'Q2', 'Q3', 'Q4'];
+    var org = state.data[organicOn() ? c : 'org_' + c] || state.data[c], fn = agg(org.s.nr, range(0, 11)), fo = agg(org.s.oc, range(0, 11)), fa = agg(s.nr, range(0, 11)), fb = agg(s.oc, range(0, 11));
+    var t = (c === 'min' ? 'B2B-MIN' : RR_NAME[c]) + ' ' + fyTag() + ' | Proyectamos cerrar el año con NR de ' + fyM(fa.act) + ' (' + pc(fn.yoy) + ' YoY) y Op. Cont. de ' + fyM(fb.act) + ' (' + pc(fo.yoy) + ' YoY).';
+    var hatch = 'background:repeating-linear-gradient(45deg,' + OM_C.base + ' 0 2px,#efeafd 2px 4.5px);outline:1px solid ' + OM_C.base;
+    return head('<span style="font-size:' + (t.length > 90 ? 22 : 25) + 'px">' + esc(t) + '</span>', 'FY = real hasta ' + monthLabel(state.month) + ' + Run Rate ' + rrRound() + ' · YoY vs mismo trimestre del año anterior' + (organicOn() ? ' (real a TC LY)' : '')) +
+      '<div class="hs-omleg"><span><i class="hs-omi" style="background:' + OM_C.ly + '"></i>LY</span>' +
+      '<span><i class="hs-omi" style="background:' + OM_C.base + '"></i>Actuals</span><span><i class="hs-omi" style="' + hatch + '"></i>Actuals + Run Rate</span>' +
+      '<span><i class="hs-omi" style="background:' + OM_C.bud + '"></i>Budget</span><span class="hs-omu">USD $M</span></div>' +
+      omPanel('q' + c, 'nr', qSeries(s.nr), 'Net Revenue', qci, Q) + omPanel('q' + c, 'oc', qSeries(s.oc), 'Operating Contribution', qci, Q) +
+      '<div class="hs-omhl">' + noteBox('rq_' + c, 'Notas', '') + '</div>' + foot();
+  }
+  function rrCover(t1, t2) {
+    var p = state.month.split('-');
+    return coverHtml(t1, t2, 'Run Rate ' + rrRound() + ' · ' + MES_EN[+p[1] - 1] + ' ' + p[0] + ' close');
+  }
+  function rrSlidesHtml() {
+    var list = [
+      ['Portada', coverHtml('Run Rate ' + rrRound(), 'B2B · B2B2C · ' + rrHalfTag(), (function () { var p = state.month.split('-'); return MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Forecast, Budget y Last Run Rate'; })())],
+      ['Resumen ' + rrHalfTag() + ' vs Forecast', sRrSummary('fc')],
+      ['Resumen ' + rrHalfTag() + ' vs Budget y Last RR', sRrSummary('bud')],
+      ['B2B2C · Carátula', rrCover('B2B2C', 'White Labels'), false, null, true],
+      ['B2B2C FY por trimestre', sRrQuarter('b2b2c')],
+      ['B2B2C back up mensual', sOcMonthly('b2b2c')],
+      ['HTML · Carátula', rrCover('HTML', 'B2B MIN'), false, null, true],
+      ['HTML FY por trimestre', sRrQuarter('min')],
+      ['HTML back up mensual', sOcMonthly('min')],
+      ['API · Carátula', rrCover('API', 'B2B MAY'), false, null, true],
+      ['API gestional por RI', sMgrMonthly('may')],
+      ['API FY por trimestre', sRrQuarter('may')],
+      ['API back up mensual', sOcMonthly('may')],
+    ];
+    return framesHtml(list);
+  }
+
   // Secciones B2B (2026-12-07, Diego: los equipos se separaron por director / VP en API y HTML). B2B (API + HTML) queda como el
   // total (híbrido hasta que termine el traspaso, y para contar cómo se compensan los dos canales); después API y HTML, cada uno
   // con sus slides contables y gestionales (Managerial, RI).
@@ -990,7 +1103,7 @@
 
   function render() {
     var deck = panel.querySelector('.hs-deck');
-    deck.innerHTML = '<p class="hs-load">Armando el deck de ' + monthLabel(state.month) + '… (la primera vez tarda unos segundos)</p>';
+    deck.innerHTML = '<p class="hs-load">Armando el deck ' + (RR ? 'Run Rate' : 'de ' + monthLabel(state.month)) + '… (la primera vez tarda unos segundos)</p>';
     syncToolbar();
     var h2 = window.OwniaH2H1 ? window.OwniaH2H1.slideHtml().catch(function () { return null; }) : Promise.resolve(null);
     var h2b = window.OwniaH2H1 && window.OwniaH2H1.slideBudgetHtml ? window.OwniaH2H1.slideBudgetHtml().catch(function () { return null; }) : Promise.resolve(null);
@@ -999,6 +1112,18 @@
     // Sección B2B: solo lo que usan sus slides (P&L del Hub, notas, el bridge del P&L Accounting y, desde 2026-12-07, el
     // gestional de API / HTML)
     var b2bOnly = state.section === 'b2b', none = Promise.resolve(null);
+    if (RR) {
+      Promise.all([loadAll(), loadNotes(), loadMgr()]).then(function (r) {
+        state.data = r[0];
+        state.mg = r[2];
+        deck.innerHTML = rrSlidesHtml();
+        fit();
+        watchSlides();
+      }).catch(function (e) {
+        deck.innerHTML = '<p class="hs-err">No se pudieron leer los datos: ' + esc((e && e.message) || e) + '</p>';
+      });
+      return;
+    }
     Promise.all([loadAll(), loadNotes(), b2bOnly ? none : h2, b2bOnly ? none : h2b, b2bOnly ? Promise.resolve([]) : fb, b2bOnly ? none : loadFvmOc(), loadB2BBridge(),
       loadMgr()]).then(function (r) {
       state.data = r[0];
@@ -1040,7 +1165,7 @@
     var fr = panel && panel.querySelectorAll('.hs-frame');
     if (!EMB || !fr || !fr.length || window.parent === window) return;
     var cap = fr[i] && fr[i].querySelector('.hs-cap');
-    try { window.parent.postMessage({ type: 'flow-slide', section: 'mensual', idx: i, total: fr.length, title: cap ? cap.textContent.replace(/^\s*\d+\s*·\s*/, '') : 'Slide ' + (i + 1), month: state.month }, location.origin); } catch (e) { /* sin padre */ }
+    try { window.parent.postMessage({ type: 'flow-slide', section: RR ? 'rr' : 'mensual', idx: i, total: fr.length, title: cap ? cap.textContent.replace(/^\s*\d+\s*·\s*/, '') : 'Slide ' + (i + 1), month: state.month }, location.origin); } catch (e) { /* sin padre */ }
   }
   function watchSlides() {
     if (!EMB || typeof IntersectionObserver === 'undefined') return;
@@ -1115,6 +1240,11 @@
       '#hs .hs-ky,#hs .hs-kb{font-size:14px;font-weight:500}',
       '#hs .hs-km{font-size:11.5px;color:#6e6e73;margin-top:5px;border-top:1px dashed #e5e5ea;padding-top:4px}',
       '#hs .hs-res{margin-top:6px}',
+      '#hs .hs-rrs{display:grid;grid-template-columns:1fr 270px;gap:16px;margin-top:2px}#hs .hs-rrs .hs-g{grid-template-columns:128px repeat(4,1fr) !important;gap:8px 10px}' +
+        '#hs .hs-rrs .hs-k{padding:7px 6px 6px}#hs .hs-rrs .hs-kv{font-size:25px}#hs .hs-rrs .hs-ky,#hs .hs-rrs .hs-kb{font-size:12.5px;line-height:1.35}#hs .hs-rrs .hs-km{margin-top:3px;padding-top:3px}' +
+        '#hs .hs-rrs .hs-gl{font-size:15px}#hs .hs-rrs .hs-gh{font-size:15px;padding:4px}#hs .hs-rrs .hs-gband{font-size:14px;padding:4px 10px}#hs .hs-rrs .hs-side{height:540px}',
+      '#hs .hs-krr{font-size:12px;font-weight:600}#hs .hs-krr.hs-up{color:#1a9e5a}#hs .hs-krr.hs-dn{color:#d4373a}#hs .hs-krr.hs-warn{color:#a8790f}',
+      '#hs .hs-orgw[hidden]{display:none}#hs .hs-gd{font-size:12.5px;color:#550fed;text-decoration:none;margin-right:4px}#hs .hs-gd:hover{text-decoration:underline}',
       '#hs .hs-split{display:grid;grid-template-columns:400px 1fr;gap:26px;margin-top:6px}',
       '#hs .hs-res1 .hs-g{grid-template-columns:150px 1fr !important}',
       '#hs .hs-side{display:flex;flex-direction:column;gap:8px}',
@@ -1233,13 +1363,14 @@
     panel = document.createElement('div');
     panel.id = 'hs';
     panel.style.display = 'none';
-    panel.innerHTML = '<div class="hs-tool"><h2>Slides mensuales</h2>' +
+    panel.innerHTML = '<div class="hs-tool"><h2>' + (RR ? 'Flow Run Rate 99%' : 'Slides mensuales') + '</h2>' +
       '<label>Cierre <select class="hs-month" aria-label="Mes cerrado"></select></label>' +
-      '<div class="hs-orgw" role="group" aria-label="Sección" title="B2B: solo la sección B2B (P&amp;L H2 por quarter de B2B, API y HTML y el OC Bridge Q3 / Q4); el PPTX y el PDF salen solo con esas"><span>Sección</span><button type="button" class="hs-orgb hs-secb" data-s="all">Todo</button><button type="button" class="hs-orgb hs-secb" data-s="b2b">B2B</button></div>' +
+      '<div class="hs-orgw"' + (RR ? ' hidden' : '') + ' role="group" aria-label="Sección" title="B2B: solo la sección B2B (P&amp;L H2 por quarter de B2B, API y HTML y el OC Bridge Q3 / Q4); el PPTX y el PDF salen solo con esas"><span>Sección</span><button type="button" class="hs-orgb hs-secb" data-s="all">Todo</button><button type="button" class="hs-orgb hs-secb" data-s="b2b">B2B</button></div>' +
       '<div class="hs-orgw" role="group" aria-label="Organic"><span>Organic</span><button type="button" class="hs-orgb" data-o="yes">YES</button><button type="button" class="hs-orgb" data-o="no">NO</button></div>' +
       '<div class="hs-orgw" role="group" aria-label="COI Brasil (slide del Daily)" title="Slide B2B2C mensual (Daily): FVM de Brasil sin COI / Financial Result"><span>COI Brasil</span><button type="button" class="hs-orgb hs-coib" data-c="excl">Excluir</button><button type="button" class="hs-orgb hs-coib" data-c="incl">Incluir</button></div>' +
-      '<div class="hs-orgw" role="group" aria-label="Detalle por mes y Q (slides de Proyección)" title="Slides de Proyección: debajo del semestre, el mes siguiente y cada Q"><span>Detalle Q</span><button type="button" class="hs-orgb hs-detb" data-d="yes">YES</button><button type="button" class="hs-orgb hs-detb" data-d="no">NO</button></div>' +
-      '<span class="hs-sp"></span><button type="button" class="hs-go hs-pres">▶ Presentar</button>' +
+      '<div class="hs-orgw"' + (RR ? ' hidden' : '') + ' role="group" aria-label="Detalle por mes y Q (slides de Proyección)" title="Slides de Proyección: debajo del semestre, el mes siguiente y cada Q"><span>Detalle Q</span><button type="button" class="hs-orgb hs-detb" data-d="yes">YES</button><button type="button" class="hs-orgb hs-detb" data-d="no">NO</button></div>' +
+      '<span class="hs-sp"></span>' + (RR ? '<a class="hs-gd" href="' + RR_GDECK + '" target="_blank" rel="noopener" title="El deck de Google Slides que armaba el equipo a mano">Deck original ↗</a>' : '') +
+      '<button type="button" class="hs-go hs-pres">▶ Presentar</button>' +
       '<button type="button" class="hs-pdf">Exportar PDF</button><button type="button" class="hs-close">← Volver al P&amp;L</button></div>' +
       '<div class="hs-deck"></div>';
     document.body.appendChild(panel);

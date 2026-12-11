@@ -399,3 +399,26 @@ test('Hub (módulo real): goal Run Rate (rrSource rrv) = reales + RR vigente y L
   assert.equal(gb('rrv', 'lastRunRate'), 100 + 140 * 4 / 5);   // RR a TC de su ronda → TC Budget
   assert.equal(gb('lrr', 'lastRunRate'), 100 + 160 * 6 / 5);   // LRR a TC LRR → TC Budget
 });
+
+test('Hub (módulo real): getSlidesEvo con rrSource lrr trae el Last Run Rate en runRate (Flow Run Rate 99%), también con Organic', async () => {
+  const { buildHubCanonicals } = require('../server/pnl-consolidador');
+  const p0 = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: null, pnlCanon: () => null });
+  const corte = evalEn(p0, 'LAST_ACTUALS_YM');
+  const [y, m] = corte.split('-').map(Number);
+  const ant = m === 1 ? 12 : m - 1;
+  const r = (sc, mes, v) => [sc, 'FY27', mes, 'Brazil', 'B2B', 'MAY', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', v];
+  const { canon: hub } = buildHubCanonicals({ version: 1, cols: COLS_HUB, rows: [r('ACT', ant, 100), r('RR', m, 140), r('LRR', m, 160)] },
+    { ultimoCerrado: `${y}-${String(m).padStart(2, '0')}-01`, ajustes: SIN_AJ });
+  const ym = (yy, mm) => `${yy}-${String(mm).padStart(2, '0')}`;
+  const meses = [ym(m === 1 ? y - 1 : y, ant), corte];
+  const tc = (v) => Object.fromEntries(meses.map((k) => ['brasil\u00a7' + k, v]));
+  const fx = { actuals: tc(5), budget: tc(5), forecast: tc(5), lrr: tc(6), rr: tc(4) };
+  const p = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: null, pnlCanon: () => ({ canon: {}, hub, modificado: 1, fx, fxVersion: 1 }) });
+  const evo = (extra) => JSON.parse(evalEn(p, `JSON.stringify(getSlidesEvo([Object.assign({ lob: 'b2b', pais: 'all', producto: 'all', canal: 'all' }, ${JSON.stringify(extra)})])[0].evo)`));
+  const at = (e, k, mes) => { const g = e.metrics.find((x) => x.id === 'gb'); return g[k][e.periods.indexOf(mes)] || 0; };
+  const nom = evo({ rrSource: 'lrr' });
+  assert.equal(at(nom, 'runRate', meses[0]), 100, 'antes del corte, los reales');
+  assert.equal(at(nom, 'runRate', corte), 160, 'desde el corte, el Last RR');
+  assert.equal(at(evo({ rrSource: 'lrr', organic: 'forecast' }), 'runRate', corte), 160 * 6 / 5, 'Organic: LRR a TC Budget');
+  assert.notEqual(at(evo({}), 'runRate', corte), 160, 'sin rrSource, runrate.json tal cual (no el Last RR)');
+});

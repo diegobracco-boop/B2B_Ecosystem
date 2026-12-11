@@ -291,6 +291,19 @@ function getSlidesEvo(list) {
     if (org) { try { rows = convertGoalOrganic_(rows).rows; } catch (e) { /* sin TC: nominal */ } }
     return (fcMaps[k] = buildMap_(rows));
   }
+  // rrSource del pedido (Flow Run Rate 99%, 2026-12-11): 'lrr' = Last Run Rate, 'rrv' = Run Rate vigente, como el goal del
+  // Hub (reales antes del último cierre + la ronda del RR). Llega en evo.metrics[].runRate; sin rrSource, runrate.json tal cual.
+  // Con Organic, a TC Budget (lastRunRateRowsOrg_). Se arma una vez por variante.
+  var rrMaps = {};
+  function rrMapOf(p) {
+    var src = _goalRrSrc_(p);
+    if (!src) return rrMap;
+    var org = !!organicTargetOf_(p), k = src + (org ? '@org' : '');
+    if (rrMaps[k]) return rrMaps[k];
+    var rows = null;
+    if (org) { try { rows = lastRunRateRowsOrg_(baseRows, src).rows; } catch (e) { rows = null; } }
+    return (rrMaps[k] = buildMap_(rows || lastRunRateRows_(baseRows, src)));
+  }
   var byTarget = {};   // target organic ('' = nominal) → { map, yMap }
   function maps(t) {
     if (byTarget[t]) return byTarget[t];
@@ -305,9 +318,9 @@ function getSlidesEvo(list) {
   }
   return list.map(function(p0) {
     var p = Object.assign({}, p0, { desde: p0.desde || LAST_ACTUALS_YM, hasta: p0.hasta || LAST_ACTUALS_YM });
-    var m = maps(organicTargetOf_(p)), fcMap = fcMapOf(p);
-    var evo = computeEvo_(p, m.map, rrMap, budMap, lyMap, fcMap);
-    if (m.yMap) graftOrganicYoY_({ evo: evo }, { evo: computeEvo_(p, m.yMap, rrMap, budMap, lyMap, fcMap) });
+    var m = maps(organicTargetOf_(p)), fcMap = fcMapOf(p), rMap = rrMapOf(p);
+    var evo = computeEvo_(p, m.map, rMap, budMap, lyMap, fcMap);
+    if (m.yMap) graftOrganicYoY_({ evo: evo }, { evo: computeEvo_(p, m.yMap, rMap, budMap, lyMap, fcMap) });
     return { evo: evo };
   });
 }
