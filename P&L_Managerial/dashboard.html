@@ -2389,11 +2389,17 @@ function renderDetalle() {
   }
   var OTHER_ALIASES=['other','others','other countries','otros','otro','globales'];
   var otherLabel = isB2B ? 'Globales' : 'Other Countries';
+  // B2B (API / HTML): al agrupar por país quedan Globales, Brasil, México y "Resto de países" (Argentina, Colombia, Chile,
+  // Perú, Ecuador, Paraguay, Uruguay, RG…). Con un filtro de País activo no se agrupa: se ven los países elegidos.
+  var restLabel = 'Resto de países';
+  var groupRest = isB2B && !getPaisValues().length;
+  var KEEP_B2B = ['brasil','mexico'];
   function normOther(cm){
     var out={};
     Object.keys(cm).forEach(function(country){
       var ck=OTHER_ALIASES.indexOf(normD(country))>=0?otherLabel:country;
       if(brRgOn && normD(country)==='rg') ck='Brasil';   // Brasil + RG
+      if(groupRest && ck!==otherLabel && KEEP_B2B.indexOf(normD(ck))<0) ck=restLabel;
       if(!out[ck]) out[ck]={};
       var pmap=cm[country];
       Object.keys(pmap).forEach(function(partner){
@@ -2537,7 +2543,7 @@ function renderDetalle() {
   }
   function projCls(i){ return colKind[i]==='P' ? ' class="det-proj"' : ''; }
 
-  var COUNTRY_ORDER=['Brasil','Mexico',otherLabel,'Argentina','Colombia','Chile','Peru','Ecuador','Paraguay','Uruguay','RG'];
+  var COUNTRY_ORDER=['Brasil','Mexico',otherLabel,restLabel,'Argentina','Colombia','Chile','Peru','Ecuador','Paraguay','Uruguay','RG'];
   var seen={}, countries=[];
   COUNTRY_ORDER.forEach(function(c){
     var k=Object.keys(pcm).filter(function(x){return normD(x)===normD(c);})[0];
