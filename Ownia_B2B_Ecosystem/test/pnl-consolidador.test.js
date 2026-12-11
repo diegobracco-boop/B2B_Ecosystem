@@ -470,7 +470,7 @@ test('el archivo real del fixed cost de API: solo B2B-MAY, nov a mar, 3 líneas,
   const fc = cargarAjustes()[2];
   const i = (k) => fc.cols.indexOf(k);
   assert.ok(fc.rows.length > 0);
-  assert.deepEqual(fc.meta.escenarios_por_anio, { FY27: ['ACT', 'RR'] });
+  assert.deepEqual(fc.meta.escenarios_por_anio, { FY27: ['RR'] });   // desde 2026-12-11 ya no al ACT: conso lo corrigió ahí
   assert.equal(fc.meta.solo_meses_abiertos, true);
   assert.ok(fc.rows.every((r) => r[i('lob')] === 'B2B' && r[i('channel')] === 'MAY' && [11, 12, 1, 2, 3].includes(r[i('mes')])));
   assert.ok(fc.rows.every((r) => ['Channels', 'Fulfillment Center Fees', 'Marketing Personnel'].includes(r[i('n2')]) && r[i('n3')]));

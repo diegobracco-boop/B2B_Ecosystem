@@ -20,8 +20,8 @@ const { IDS } = require('./pnl-drive-dimensiones');
 //   - pnl-ajustes-rr-othertax.json: Other Tax (S&M) del RR dic-mar que falta en la tabla v23 (archivo de conso - tabla), de única vez (2026-12-01). Desde 2026-12-11
 //     solo al escenario RR: conso ya lo corrigió en el ACT (Actuals + Projections). Borrar cuando conso lo publique bien también en el RR.
 //   - pnl-ajustes-rr-fixedcost.json (2026-11-26, Diego): fixed cost de API B2B-MAY nov-mar (Channels, Fulfillment Center Fees, Marketing
-//     Personnel) redistribuido por país con el peso de los actuals abr-oct; total por línea y mes igual. Se suma al RR y a las proyecciones
-//     del ACT, solo en meses todavía no cerrados. Se le pasó a conso para su reporte (no toca el consolidador).
+//     Personnel) redistribuido por país con el peso de los actuals abr-oct; total por línea y mes igual. Se suma al RR, solo en meses
+//     todavía no cerrados. Desde 2026-12-11 ya no al ACT (Actuals + Projections): conso lo corrigió ahí.
 // Cada archivo dice en su `meta` a qué escenarios del año aplica (`escenarios_por_anio`), si solo hasta el último mes cerrado
 // (`hasta_ultimo_cerrado`, por defecto sí) o solo después (`solo_meses_abiertos`). Puede traer `n3` (nivel 3 de la tabla) para el Hub.
 // Los dos primeros se regeneran con scripts/generar-ajustes-pnl.py cuando cambian sus fuentes.

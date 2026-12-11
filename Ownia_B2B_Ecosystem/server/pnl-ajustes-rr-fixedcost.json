@@ -1,11 +1,10 @@
 {
  "meta": {
   "fuente": "Ajuste_FixedCost_API_RR_conso_v7_nov26-mar27.xlsx, hoja \"Para conso - ajuste\" (RR del consolidador v7, AS REPORTED)",
-  "que_es": "Fixed cost de API B2B-MAY nov-26 a mar-27 (Channels, Fulfillment Center Fees, Marketing Personnel) redistribuido por país con el peso de los actuals abr-oct de cada línea (RG fuera del reparto). Total por línea y mes igual: el ajuste suma 0. Se le pasó a conso para su reporte; conso no toca el consolidador (2026-11-26, Diego).",
+  "que_es": "Fixed cost de API B2B-MAY nov-26 a mar-27 (Channels, Fulfillment Center Fees, Marketing Personnel) redistribuido por país con el peso de los actuals abr-oct de cada línea (RG fuera del reparto). Total por línea y mes igual: el ajuste suma 0. Se le pasó a conso para su reporte; conso no toca el consolidador (2026-11-26, Diego). Desde 2026-12-11 solo RR: conso ya lo corrigió en el ACT (Actuals + Projections), así que ahí no se suma.",
   "como_actualizar": "Si conso publica un RR nuevo, rehacer el Excel con el mismo criterio y regenerar este archivo desde su hoja \"Para conso - ajuste\". Si conso ya lo incorporó en la tabla, borrar este archivo (si no, se suma dos veces).",
   "escenarios_por_anio": {
    "FY27": [
-    "ACT",
     "RR"
    ]
   },
