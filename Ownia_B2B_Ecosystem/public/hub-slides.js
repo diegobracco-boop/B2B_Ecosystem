@@ -358,9 +358,11 @@
   function yoyOf(x) { return x && x.ly > 0 && x.yoyN != null && isFinite(x.yoyN) ? (x.yoyN / x.ly - 1) * 100 : NaN; }
   var OM_NAME = { b2b2c: 'White Labels', may: 'API (MAY)', min: 'HTML (MIN)' };
   var OM_C = { ly: '#d9dbe0', base: '#5626e9', bud: '#c4b8f7' };
-  function omPanel(c, k, arr, lbl, ci, P) {
+  function omPanel(c, k, arr, lbl, ci, P, gbArr) {
     // arr de 12 meses (P = períodos AAAA-MM) o de otra cantidad (trimestres del deck de RR: P = etiquetas 'Q1'…)
-    var n = arr.length, Wc = 1208, x0 = 112, fyW = 116, slot = (Wc - x0 - fyW) / n, top = 30, bot = 164, Hs = bot + 52, bw = Math.min(n > 6 ? 22 : 58, slot * 0.27);
+    // gbArr (opcional, 2026-12-11 Diego): GB de cada período; agrega el % GB arriba de la etiqueta de cada barra y en el FY
+    var pg = function (v, g) { return g > 0 && isFinite(v / g) ? (v / g * 100).toFixed(1) + '% GB' : ''; };
+    var n = arr.length, Wc = 1208, x0 = 112, fyW = 116, slot = (Wc - x0 - fyW) / n, top = gbArr ? 44 : 30, bot = 164, Hs = bot + 52, bw = Math.min(n > 6 ? 22 : 58, slot * 0.27);
     var vals = [0]; arr.forEach(function (x) { vals.push(x.act, x.bud, x.ly); });
     var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), span = (mx - mn) || 1;
     var dec = Math.max(Math.abs(mx), Math.abs(mn)) < 2e6 ? 2 : 1;
@@ -383,20 +385,27 @@
       svg += bar(xb + bw + 2, x.bud, OM_C.bud);
       // Etiqueta en las tres barras (2026-11-27, Diego): LY y Budget en gris, Baseline en negrita
       var y0 = y(0);
-      [[xb - bw - 2, x.ly, 'hs-omb'], [xb, x.act, 'hs-omv'], [xb + bw + 2, x.bud, 'hs-omb']].forEach(function (b) {
-        var yv = y(b[1]);
-        svg += '<text x="' + (b[0] + bw / 2).toFixed(1) + '" y="' + (b[1] < 0 ? Math.max(yv, y0) + 12 : Math.min(yv, y0) - 4).toFixed(1) + '" class="' + b[2] + '">' + fm(b[1]) + '</text>';
+      var g = gbArr && gbArr[i];
+      [[xb - bw - 2, x.ly, 'hs-omb', g && g.ly], [xb, x.act, 'hs-omv', g && g.act], [xb + bw + 2, x.bud, 'hs-omb', g && g.bud]].forEach(function (b) {
+        var yv = y(b[1]), neg = b[1] < 0, ty = neg ? Math.max(yv, y0) + 12 : Math.min(yv, y0) - 4, tx = (b[0] + bw / 2).toFixed(1);
+        svg += '<text x="' + tx + '" y="' + ty.toFixed(1) + '" class="' + b[2] + '">' + fm(b[1]) + '</text>';
+        var p = g ? pg(b[1], b[3]) : '';
+        if (p) svg += '<text x="' + tx + '" y="' + (neg ? ty + 12 : ty - 13).toFixed(1) + '" class="hs-ompg">' + p + '</text>';
       });
       svg += '<text x="' + cx.toFixed(1) + '" y="' + (bot + 17) + '" class="hs-omm' + (proj ? ' hs-omrr' : '') + '">' + (/^\d{4}-\d{2}$/.test(P[i]) ? monthLabel(P[i]) : esc(P[i])) + '</text>';
       var v = yoyOf(x);
       svg += '<text x="' + cx.toFixed(1) + '" y="' + (bot + 44) + '" class="hs-omr ' + cls(v) + '">' + (isFinite(v) && Math.abs(v) < 1000 ? pc(v) : 'n/d') + '</text>';
     });
     var fx = Wc - fyW / 2 + 3, fy = agg(arr, range(0, n - 1)), okY = isFinite(fy.yoy) && Math.abs(fy.yoy) < 1000, okB = fy.bud > 0 && isFinite(fy.vsPct);
-    svg += '<text x="' + fx + '" y="' + (top + 8) + '" class="hs-omfh">' + fyTag() + '</text>';
-    svg += '<text x="' + fx + '" y="' + (top + 40) + '" class="hs-omfv">' + fm(fy.act) + '</text><text x="' + fx + '" y="' + (top + 54) + '" class="hs-omfs">Baseline</text>';
-    svg += '<text x="' + fx + '" y="' + (top + 80) + '" class="hs-omfb">' + fm(fy.bud) + '</text><text x="' + fx + '" y="' + (top + 93) + '" class="hs-omfs">Budget' +
-      (okB ? ' · <tspan class="' + (fy.vsPct >= 0 ? 'hs-omfu' : 'hs-omfd') + '">' + pc(fy.vsPct) + '</tspan>' : '') + '</text>';
-    svg += '<text x="' + fx + '" y="' + (top + 116) + '" class="hs-omfl">' + fm(fy.ly) + '</text><text x="' + fx + '" y="' + (top + 128) + '" class="hs-omfs">LY</text>';
+    var fT = 30;
+    svg += '<text x="' + fx + '" y="' + (fT + 8) + '" class="hs-omfh">' + fyTag() + '</text>';
+    var fg = gbArr ? agg(gbArr, range(0, n - 1)) : null, fp = function (v, g) { var p = fg ? pg(v, g) : ''; return p ? ' · ' + p : ''; };
+    svg += '<text x="' + fx + '" y="' + (fT + 40) + '" class="hs-omfv">' + fm(fy.act) + '</text><text x="' + fx + '" y="' + (fT + 54) + '" class="hs-omfs">Baseline' + fp(fy.act, fg && fg.act) + '</text>';
+    svg += '<text x="' + fx + '" y="' + (fT + 80) + '" class="hs-omfb">' + fm(fy.bud) + '</text><text x="' + fx + '" y="' + (fT + 93) + '" class="hs-omfs">Budget' +
+      (okB ? ' · <tspan class="' + (fy.vsPct >= 0 ? 'hs-omfu' : 'hs-omfd') + '">' + pc(fy.vsPct) + '</tspan>' : '') + '</text>' +
+      (fg ? '<text x="' + fx + '" y="' + (fT + 104) + '" class="hs-omfs">' + pg(fy.bud, fg.bud) + '</text>' : '');
+    var ly0 = fg ? 6 : 0;
+    svg += '<text x="' + fx + '" y="' + (fT + 116 + ly0) + '" class="hs-omfl">' + fm(fy.ly) + '</text><text x="' + fx + '" y="' + (fT + 128 + ly0) + '" class="hs-omfs">LY' + fp(fy.ly, fg && fg.ly) + '</text>';
     svg += '<text x="' + fx + '" y="' + (bot + 17) + '" class="hs-omm">FY</text>';
     svg += '<text x="' + fx + '" y="' + (bot + 44) + '" class="hs-omr hs-omrb ' + (okY ? cls(fy.yoy) : '') + '">' + (okY ? pc(fy.yoy) : 'n/d') + '</text>';
     svg += '<text x="4" y="' + (bot + 44) + '" class="hs-oml">YoY %</text>';
@@ -988,7 +997,7 @@
       '<div class="hs-omleg"><span><i class="hs-omi" style="background:' + OM_C.ly + '"></i>LY</span>' +
       '<span><i class="hs-omi" style="background:' + OM_C.base + '"></i>Actuals</span><span><i class="hs-omi" style="' + hatch + '"></i>Actuals + Run Rate</span>' +
       '<span><i class="hs-omi" style="background:' + OM_C.bud + '"></i>Budget</span><span class="hs-omu">USD $M</span></div>' +
-      omPanel('q' + c, 'nr', qSeries(s.nr), 'Net Revenue', qci, Q) + omPanel('q' + c, 'oc', qSeries(s.oc), 'Operating Contribution', qci, Q) +
+      omPanel('q' + c, 'nr', qSeries(s.nr), 'Net Revenue', qci, Q) + omPanel('q' + c, 'oc', qSeries(s.oc), 'Operating Contribution', qci, Q, qSeries(s.gb)) +
       '<div class="hs-omhl">' + noteBox('rq_' + c, 'Notas', '') + '</div>' + foot();
   }
   // MTD del mes en curso (Daily, gestional): gráfico diario de FVM y tablas GB / NR / FVM vs el objetivo (public/daily-embed.js, embed=mtd)
@@ -1448,7 +1457,7 @@
       '#hs .hs-om{display:block;width:100%;height:auto;margin-top:4px}',
       '#hs .hs-omleg{display:flex;gap:18px;align-items:center;font-size:12.5px;color:#55555c}#hs .hs-omi{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}',
       '#hs .hs-omu{margin-left:auto;color:#8e8e93;font-size:11.5px}',
-      '#hs .hs-omv{font-size:12.5px;font-weight:700;text-anchor:middle;fill:#1d1d1f}#hs .hs-omb{font-size:11px;text-anchor:middle;fill:#8e8e93}#hs .hs-om .hs-omv{font-size:10.5px;letter-spacing:-.2px}#hs .hs-om .hs-omb{font-size:9.5px;letter-spacing:-.2px}',
+      '#hs .hs-omv{font-size:12.5px;font-weight:700;text-anchor:middle;fill:#1d1d1f}#hs .hs-omb{font-size:11px;text-anchor:middle;fill:#8e8e93}#hs .hs-om .hs-omv{font-size:10.5px;letter-spacing:-.2px}#hs .hs-om .hs-omb{font-size:9.5px;letter-spacing:-.2px}#hs .hs-om .hs-ompg{font-size:9px;font-weight:600;text-anchor:middle;fill:#5626e9;letter-spacing:-.2px}',
       '#hs .hs-omm{font-size:13px;font-weight:600;text-anchor:middle;fill:#1d1d1f}#hs .hs-omrr{fill:#6e6e73;font-weight:400}',
       '#hs .hs-omr{font-size:13.5px;font-weight:700;text-anchor:middle;fill:#6e6e73}#hs .hs-omr.hs-up{fill:#1a9e5a}#hs .hs-omr.hs-dn{fill:#d4373a}#hs .hs-omrb{font-size:15px}',
       '#hs .hs-omhl{height:92px;display:flex;flex-direction:column;margin-top:2px}#hs .hs-omhl .hs-note{height:100%}#hs .hs-omhl .hs-nt{font-size:13px;margin-bottom:2px}#hs .hs-omhl .hs-nx{font-size:13px;line-height:1.4;padding:6px 10px}#hs .hs-omhl .hs-nm{display:none}',
