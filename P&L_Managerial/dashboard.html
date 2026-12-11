@@ -1079,6 +1079,10 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
       <div class="prd-toggle" id="detalle-tbd-wrap">
         <button class="prd-btn" id="detalle-tbd-btn" type="button" onclick="toggleDetalleTBD()" title="Saca el partner TBD (proyección sin partner asignado) de la tabla y de los totales por país">Excl. TBD</button>
       </div>
+      <!-- Brasil + RG: solo B2B · HTML. Suma el país RG dentro de la fila Brasil (Actuals, Budget, Forecast, LY y OC). -->
+      <div class="prd-toggle" id="detalle-brrg-wrap" style="display:none">
+        <button class="prd-btn" id="detalle-brrg-btn" type="button" onclick="toggleDetalleBrRg()" title="Agrupa RG dentro de Brasil (solo B2B · HTML)">Brasil + RG</button>
+      </div>
       <!-- Vista (solo API / HTML): Desplegable = todo el detalle país × producto; Por producto / Por país / Resumen = Pareto (~80% del GB visible, el resto en "Otros"). -->
       <div class="prd-toggle" id="detalle-view-wrap" style="display:none">
         <button class="prd-btn detalle-view-btn prd-active" data-v="desplegable" type="button" onclick="switchDetalleView('desplegable',this)" title="Todo el detalle por país y producto">Desplegable</button>
@@ -2145,6 +2149,12 @@ function switchDetalleMetric(m, btn) {
 }
 
 var _detalleExclTBD = false;
+var _detalleBrRg = false;
+function toggleDetalleBrRg(){
+  _detalleBrRg = !_detalleBrRg;
+  document.getElementById('detalle-brrg-btn').classList.toggle('prd-active', _detalleBrRg);
+  renderDetalle();
+}
 function toggleDetalleTBD(){
   _detalleExclTBD = !_detalleExclTBD;
   document.getElementById('detalle-tbd-btn').classList.toggle('prd-active', _detalleExclTBD);
@@ -2338,6 +2348,9 @@ function renderDetalle() {
   var canPareto = isB2B && _activeCanal !== 'all';
   var ocClosedOnly = isOC && !isB2B;
   var detView = ocClosedOnly ? 'paiscerrado' : (_detalleView === 'paiscerrado' ? 'paiscerrado' : (canPareto ? _detalleView : 'desplegable'));
+  var brRgWrap = document.getElementById('detalle-brrg-wrap');
+  var brRgOn = isB2B && _activeCanal === 'min' && _detalleBrRg;   // Brasil + RG: solo B2B · HTML
+  if(brRgWrap) brRgWrap.style.display = (isB2B && _activeCanal === 'min') ? '' : 'none';
   var viewWrap = document.getElementById('detalle-view-wrap');
   if(viewWrap) viewWrap.style.display = ocClosedOnly ? 'none' : '';
   document.querySelectorAll('.det-view-par').forEach(function(b){ b.style.display = canPareto ? '' : 'none'; });
@@ -2380,6 +2393,7 @@ function renderDetalle() {
     var out={};
     Object.keys(cm).forEach(function(country){
       var ck=OTHER_ALIASES.indexOf(normD(country))>=0?otherLabel:country;
+      if(brRgOn && normD(country)==='rg') ck='Brasil';   // Brasil + RG
       if(!out[ck]) out[ck]={};
       var pmap=cm[country];
       Object.keys(pmap).forEach(function(partner){
