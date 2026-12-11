@@ -1089,6 +1089,7 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
         <button class="prd-btn detalle-view-btn det-view-par" data-v="producto" type="button" onclick="switchDetalleView('producto',this)" title="Pareto de productos; dentro de cada uno, Pareto de países">Por producto</button>
         <button class="prd-btn detalle-view-btn det-view-par" data-v="pais" type="button" onclick="switchDetalleView('pais',this)" title="Pareto de países; dentro de cada uno, Pareto de productos">Por país</button>
         <button class="prd-btn detalle-view-btn det-view-par" data-v="resumen" type="button" onclick="switchDetalleView('resumen',this)" title="Pareto de país · producto juntos">Resumen</button>
+        <button class="prd-btn detalle-view-btn det-view-html" data-v="adhoc" type="button" onclick="switchDetalleView('adhoc',this)" title="5 bloques para la slide de B2B HTML: Brasil · Packages, Brasil · Hotels + Flights, México, New Markets (Argentina + Colombia) y Resto" style="display:none">Tabla ad-hoc</button>
         <button class="prd-btn detalle-view-btn" data-v="paiscerrado" type="button" onclick="switchDetalleView('paiscerrado',this)" title="Una fila por país con su total, sin abrir productos ni partners (todos los países, sin Pareto)">Por país (cerrado)</button>
       </div>
     </div>
@@ -2347,13 +2348,16 @@ function renderDetalle() {
   // Vistas: Pareto (producto / país / resumen) solo en API / HTML; "Por país (cerrado)" en todos. OC en B2B2C se ve solo por país (sin partner).
   var canPareto = isB2B && _activeCanal !== 'all';
   var ocClosedOnly = isOC && !isB2B;
-  var detView = ocClosedOnly ? 'paiscerrado' : (_detalleView === 'paiscerrado' ? 'paiscerrado' : (canPareto ? _detalleView : 'desplegable'));
+  var isHtmlB2B = isB2B && _activeCanal === 'min';   // "Tabla ad-hoc": solo B2B · HTML
+  var _dv = (_detalleView === 'adhoc' && !isHtmlB2B) ? 'desplegable' : _detalleView;
+  var detView = ocClosedOnly ? 'paiscerrado' : (_dv === 'paiscerrado' ? 'paiscerrado' : (canPareto ? _dv : 'desplegable'));
   var brRgWrap = document.getElementById('detalle-brrg-wrap');
   var brRgOn = isB2B && _activeCanal === 'min' && _detalleBrRg;   // Brasil + RG: solo B2B · HTML
   if(brRgWrap) brRgWrap.style.display = (isB2B && _activeCanal === 'min') ? '' : 'none';
   var viewWrap = document.getElementById('detalle-view-wrap');
   if(viewWrap) viewWrap.style.display = ocClosedOnly ? 'none' : '';
   document.querySelectorAll('.det-view-par').forEach(function(b){ b.style.display = canPareto ? '' : 'none'; });
+  document.querySelectorAll('.det-view-html').forEach(function(b){ b.style.display = isHtmlB2B ? '' : 'none'; });
   document.querySelectorAll('.detalle-view-btn').forEach(function(b){ b.classList.toggle('prd-active', b.getAttribute('data-v') === detView); });
   var gwNoticeEl = document.getElementById('detalle-gw-notice');
   var ocD = null;
@@ -2392,7 +2396,7 @@ function renderDetalle() {
   // B2B (API / HTML): al agrupar por país quedan Globales, Brasil, México y "Resto de países" (Argentina, Colombia, Chile,
   // Perú, Ecuador, Paraguay, Uruguay, RG…). Con un filtro de País activo no se agrupa: se ven los países elegidos.
   var restLabel = 'Resto de países';
-  var groupRest = isB2B && !getPaisValues().length;
+  var groupRest = isB2B && !getPaisValues().length && !(isHtmlB2B && _detalleView === 'adhoc');   // la Tabla ad-hoc necesita Argentina y Colombia por separado (New Markets)
   var KEEP_B2B = ['brasil','mexico'];
   function normOther(cm){
     var out={};
@@ -2511,7 +2515,8 @@ function renderDetalle() {
     if(isOC) meta.unshift('Operating Contribution · criterio contable');
     if(_orgInfo && !_orgInfo.error) meta.push('Organic (TC '+_orgTargetLabel_()+')');
     if(exclTBD) meta.push('sin TBD (proyección sin partner asignado)');
-    if(detView === 'paiscerrado') meta.push('países cerrados (sin abrir '+(isB2B?'productos':'partners')+')');
+    if(detView === 'adhoc') meta.push('5 bloques: Brasil (Packages / Hotels + Flights), México, New Markets (Argentina + Colombia) y Resto');
+    else if(detView === 'paiscerrado') meta.push('países cerrados (sin abrir '+(isB2B?'productos':'partners')+')');
     else if(detView !== 'desplegable') meta.push('Pareto 80% del '+(isOC?'OC':'GB')+' (resto en "Otros")');
     titleEl.innerHTML =
       '<div><h3>'+(isB2B?('B2B'+(_b2bCanalTag_()?' '+_b2bCanalTag_():'')):'B2B2C')+' · '+metricName+' por país'+((detView==='paiscerrado'||ocClosedOnly)?'':' y '+(isB2B?'canal / producto':'partner'))+' · '+(_detSel?_detSel.join(', '):YEAR_TAG)+'</h3>'
@@ -2559,7 +2564,7 @@ function renderDetalle() {
   }
 
   var colspan = months.length + 3;
-  var hHtml = '<tr><th class="th-partner">'+(detView==='paiscerrado'?'País':!isB2B?'Partner':detView==='pais'?'País / Producto':detView==='producto'?'Producto / País':detView==='resumen'?'País · Producto':'Canal / Producto')+'</th><th class="th-ind" style="min-width:90px">'+unitLbl+'</th>';
+  var hHtml = '<tr><th class="th-partner">'+(detView==='adhoc'?'País · Producto':detView==='paiscerrado'?'País':!isB2B?'Partner':detView==='pais'?'País / Producto':detView==='producto'?'Producto / País':detView==='resumen'?'País · Producto':'Canal / Producto')+'</th><th class="th-ind" style="min-width:90px">'+unitLbl+'</th>';
   months.forEach(function(m,i){
     var tag = colKind[i]==='P' ? 'Proy.' : colKind[i]==='AP' ? 'Act + Proy.' : 'Actual';
     hHtml+='<th'+projCls(i)+'>'+m+'<span class="det-tag">'+tag+'</span></th>';
@@ -2776,6 +2781,24 @@ function renderDetalle() {
       // Lo que no es Hotels va todo a una línea: "Vuelos y Actividades", o "Vuelos, Actividades y otros" si además hay otros productos
       var noHot=cells.filter(function(c){ return !isHot(c); });
       html+=groupRow(noHot.some(function(c){ return !isVA(c); }) ? 'Vuelos, Actividades y otros' : 'Vuelos y Actividades', noHot.map(mk));
+    } else if(detView==='adhoc'){
+      // Tabla ad-hoc (B2B · HTML, 5 bloques para la slide): Brasil · Packages, Brasil · Hotels + Flights, México, New Markets (Argentina + Colombia), Resto.
+      // Resto = todo lo demás (otros países y otros productos de Brasil), así el total cierra. Con "Brasil + RG" activo, RG ya viene dentro de Brasil.
+      var ADHOC=[
+        {k:'brp', label:'Brasil · Packages',        test:function(c){ return normD(c.country)==='brasil' && normD(c.prod).indexOf('package')>=0; }},
+        {k:'brh', label:'Brasil · Hotels + Flights', test:function(c){ var p=normD(c.prod); return normD(c.country)==='brasil' && (p.indexOf('hotel')>=0 || p.indexOf('flight')>=0); }},
+        {k:'mx',  label:'México',                    test:function(c){ return normD(c.country)==='mexico'; }},
+        {k:'nm',  label:'New Markets',               test:function(c){ var n=normD(c.country); return n==='argentina' || n==='colombia'; }}
+      ];
+      var adBuckets={}; ADHOC.forEach(function(b){ adBuckets[b.k]=[]; }); adBuckets.rest=[];
+      cells.forEach(function(c){
+        var hit=ADHOC.filter(function(b){ return b.test(c); })[0];
+        adBuckets[hit?hit.k:'rest'].push(c);
+      });
+      ADHOC.concat([{k:'rest', label:'Resto'}]).forEach(function(b){
+        var list=adBuckets[b.k];
+        if(list.length) html+=entityRows(b.label, sumSeries(list.map(function(c){return c.s;})), {});
+      });
     } else if(detView==='paiscerrado'){
       // Una fila por país (suma de todos sus productos / partners), todos los países y en el orden de COUNTRY_ORDER; sin Pareto ni "Otros"
       mergeBy(cells, function(c){return normD(c.country);}, function(c){return c.country;}).forEach(function(e){
@@ -2803,7 +2826,7 @@ function renderDetalle() {
         html+=entityRows('Total '+dispName(b.name), b.s, {isSubtotal:true});
       });
     }
-    html+=entityRows('Total '+(detView==='paiscerrado' ? (isB2B ? 'B2B'+(_b2bCanalTag_()?' '+_b2bCanalTag_():'') : 'B2B2C') : _b2bCanalTag_()), allS, {isSubtotal:true});
+    html+=entityRows('Total '+((detView==='paiscerrado'||detView==='adhoc') ? (isB2B ? 'B2B'+(_b2bCanalTag_()?' '+_b2bCanalTag_():'') : 'B2B2C') : _b2bCanalTag_()), allS, {isSubtotal:true});
   }
 
   bodyEl.innerHTML=html||'<tr><td colspan="'+colspan+'" style="text-align:center;padding:20px;color:var(--muted)">Sin datos disponibles</td></tr>';
