@@ -17,7 +17,8 @@ const { IDS } = require('./pnl-drive-dimensiones');
 // Ajustes propios que se suman a la tabla (la tabla es AS REPORTED y estas partidas las pone el pipeline de Drive):
 //   - pnl-ajustes-actuals.json: reclasificación de GB y Orders de API B2B-MAY, abril-junio (conso no la incorpora).
 //   - pnl-ajustes-axi.json: "Reverso AxI" (SIN PPA), hoy solo Other Incentives de B2B y B2B2C: hoja Budget -> FY27, hoja RunRate -> FY26.
-//   - pnl-ajustes-rr-othertax.json: Other Tax (S&M) del RR dic-mar que falta en la tabla v23 (archivo de conso - tabla), de única vez (2026-12-01). Borrar cuando conso lo publique bien.
+//   - pnl-ajustes-rr-othertax.json: Other Tax (S&M) del RR dic-mar que falta en la tabla v23 (archivo de conso - tabla), de única vez (2026-12-01). Desde 2026-12-11
+//     solo al escenario RR: conso ya lo corrigió en el ACT (Actuals + Projections). Borrar cuando conso lo publique bien también en el RR.
 //   - pnl-ajustes-rr-fixedcost.json (2026-11-26, Diego): fixed cost de API B2B-MAY nov-mar (Channels, Fulfillment Center Fees, Marketing
 //     Personnel) redistribuido por país con el peso de los actuals abr-oct; total por línea y mes igual. Se suma al RR y a las proyecciones
 //     del ACT, solo en meses todavía no cerrados. Se le pasó a conso para su reporte (no toca el consolidador).
