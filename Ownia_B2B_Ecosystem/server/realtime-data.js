@@ -33,7 +33,9 @@ const iso = (d) => d.toISOString().slice(0, 10);
 // off = horas respecto de UTC de la zona que se mira: -3 (Argentina, Brasil, Chile; el de Metabase), -5 (Perú), -6 (México). Sin horario de verano.
 const OFFSETS = [-3, -5, -6];
 const tzStr = (off) => `${off < 0 ? '-' : '+'}${pad(Math.abs(off))}:00`;
-function clock(nowMs, off = -3) {
+// pastDay ('YYYY-MM-DD'): un día ya cerrado de esa zona; sin corte (el día completo), sin hora en curso.
+function clock(nowMs, off = -3, pastDay = null) {
+  if (pastDay) return { loc: new Date(`${pastDay}T23:59:00Z`), off, day: pastDay, hr: 24, slot: 0, cutAt: '24:00', past: true };
   const loc = new Date(nowMs + off * 3600e3);
   const hr = loc.getUTCHours(), slot = Math.floor(loc.getUTCMinutes() / 10);
   return { loc, off, day: iso(loc), hr, slot, cutAt: `${pad(hr)}:${pad(slot * 10)}` };
@@ -75,8 +77,8 @@ function hrCut(part, clk, ts) {
 }
 const ksOf = (part) => (part === 'today' ? [0] : [1, 2, 3, 4]);
 
-function trackingSql(nowMs, chmap, part, off = -3) {
-  const clk = clock(nowMs, off), ks = ksOf(part), hc = hrCut(part, clk, 'ts');
+function trackingSql(nowMs, chmap, part, off = -3, pastDay = null) {
+  const clk = clock(nowMs, off, pastDay), ks = ksOf(part), hc = hrCut(part, clk, 'ts');
   const dates = ks.map((k) => `(${k}, DATE '${dayOf(clk, k)}')`).join(',');
   const eventDays = []; ks.forEach((k) => { const d = dayOf(clk, k); eventDays.push(`'${d}'`, `'${nextDay(d)}'`); });
   return `
@@ -121,8 +123,8 @@ SELECT metric, k, hr, cut, country, product, channel, seg, COUNT(*) AS n
 FROM q GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
 }
 
-function gbSql(nowMs, chmap, part, off = -3) {
-  const clk = clock(nowMs, off), ks = ksOf(part), hc = hrCut(part, clk, 'ts');
+function gbSql(nowMs, chmap, part, off = -3, pastDay = null) {
+  const clk = clock(nowMs, off, pastDay), ks = ksOf(part), hc = hrCut(part, clk, 'ts');
   const dates = ks.map((k) => `(${k}, DATE '${dayOf(clk, k)}')`).join(',');
   const days = []; ks.forEach((k) => { const d = dayOf(clk, k); days.push(`DATE '${d}'`, `DATE '${nextDay(d)}'`); });
   const prod = Object.keys(GB_PRODUCT).map((k) => `WHEN '${k}' THEN '${GB_PRODUCT[k]}'`).join(' ');
@@ -181,8 +183,8 @@ function compact({ columns, rows }) {
 
 // Junta las piezas con el corte de ahora: baseline por hora con cut = 1 en las horas ya completas; baseline de la hora en curso (hr = -1)
 // con cut = 1 en los tramos de 10 minutos anteriores al actual; hoy con el cut que calculó la consulta.
-function merge(parts, nowMs, off = -3) {
-  const clk = clock(nowMs, off), out = [];
+function merge(parts, nowMs, off = -3, pastDay = null) {
+  const clk = clock(nowMs, off, pastDay), out = [];
   (parts.today || []).forEach((r) => { const x = r.slice(); x[3] = r[3] ? 1 : 0; out.push(x); });
   (parts.full || []).forEach((r) => { const x = r.slice(); x[3] = r[2] < clk.hr ? 1 : 0; out.push(x); });
   (parts.partial || []).forEach((r) => { if (r[3] < clk.slot) { const x = r.slice(); x[3] = 1; out.push(x); } });
@@ -205,7 +207,7 @@ function createRealtime(cfg, opts = {}) {
 
   const S = { chmap: null, partners: null, zones: {} };
   // Por zona horaria (cada una tiene su propio "día"): cada pieza: { key|at, att, gb, gbError }
-  const zone = (off) => S.zones[off] || (S.zones[off] = { full: null, partial: null, today: null, lastForce: 0, err: null });
+  const zone = (off, day = '') => S.zones[`${off}|${day}`] || (S.zones[`${off}|${day}`] = { full: null, partial: null, today: null, lastForce: 0, err: null });
   // Datalake: pocas consultas a la vez por usuario (si no, "Too many queued queries"); y reintento si igual se llena la cola.
   const MAX_Q = 2, RETRY_MS = opts.retryMs != null ? opts.retryMs : 3000;
   let running = 0; const waiting = [];
@@ -241,51 +243,59 @@ function createRealtime(cfg, opts = {}) {
     } catch (e) { log({ level: 'warn', msg: 'realtime: diccionario de partners falló', error: e.message }); }
   });
   // Intentos y GB por separado: si falla la tabla de ventas, igual se ven bookings y búsquedas (gbError).
-  async function loadPiece(part, off) {
+  async function loadPiece(part, off, day) {
     const map = await getChmap(), t = now(), c = conn();
     const [att, gb] = await Promise.all([
-      q(trackingSql(t, map, part, off), c).then(compact),
-      q(gbSql(t, map, part, off), c).then(compact).catch((e) => ({ error: e.message })),
+      q(trackingSql(t, map, part, off, day || null), c).then(compact),
+      q(gbSql(t, map, part, off, day || null), c).then(compact).catch((e) => ({ error: e.message })),
     ]);
     return { att, gb: gb.error ? [] : gb, gbError: gb.error || null };
   }
-  const refreshToday = (off) => once('today' + off, async () => { const p = await loadPiece('today', off); const z = zone(off); z.today = { ...p, at: now() }; z.err = null; });
-  const refreshFull = (day, off) => once('full' + off, async () => { const p = await loadPiece('full', off); zone(off).full = { ...p, key: day }; });
-  const refreshPartial = (key, clk, off) => once('partial' + off, async () => {
-    zone(off).partial = clk.slot === 0 ? { att: [], gb: [], gbError: null, key } : { ...(await loadPiece('partial', off)), key };
+  const refreshToday = (off, pd) => once('today' + off + pd, async () => { const p = await loadPiece('today', off, pd); const z = zone(off, pd); z.today = { ...p, at: now() }; z.err = null; });
+  const refreshFull = (day, off, pd) => once('full' + off + pd, async () => { const p = await loadPiece('full', off, pd); zone(off, pd).full = { ...p, key: day }; });
+  const refreshPartial = (key, clk, off, pd) => once('partial' + off + pd, async () => {
+    zone(off, pd).partial = clk.slot === 0 ? { att: [], gb: [], gbError: null, key } : { ...(await loadPiece('partial', off, pd)), key };
   });
 
   // Lo que hace falta para que los números sean correctos (baseline del día y de la hora en curso) se espera; "hoy" solo cuando no hay nada.
-  async function ensure({ force, off = -3 } = {}) {
-    const clk = clock(now(), off), t = now(), z = zone(off);
+  async function ensure({ force, off = -3, pd = '' } = {}) {
+    const clk = clock(now(), off, pd || null), t = now(), z = zone(off, pd);
     const tasks = [];
     if (!S.partners || t - S.partners.at >= CHMAP_TTL_MS) tasks.push(getPartners());
-    if (!z.full || z.full.key !== clk.day) tasks.push(refreshFull(clk.day, off));
+    if (!z.full || z.full.key !== clk.day) tasks.push(refreshFull(clk.day, off, pd));
     const pKey = `${clk.day}|${clk.hr}`;
-    if (!z.partial || z.partial.key !== pKey) tasks.push(refreshPartial(pKey, clk, off));
+    if (!z.partial || z.partial.key !== pKey) tasks.push(refreshPartial(pKey, clk, off, pd));
     let forced = false;
     if (force && t - z.lastForce >= FORCE_MIN_MS) { z.lastForce = t; forced = true; }
-    const stale = !z.today || t - z.today.at >= TODAY_TTL_MS;
-    if (!z.today || forced) tasks.push(refreshToday(off));
-    else if (stale) refreshToday(off).catch((e) => { z.err = e.message; log({ level: 'warn', msg: 'realtime: refresco de hoy falló', error: e.message }); });   // en segundo plano
+    const stale = !pd && (!z.today || t - z.today.at >= TODAY_TTL_MS);   // un día cerrado no cambia: no se refresca
+    if (!z.today || (forced && !pd)) tasks.push(refreshToday(off, pd));
+    else if (stale) refreshToday(off, pd).catch((e) => { z.err = e.message; log({ level: 'warn', msg: 'realtime: refresco de hoy falló', error: e.message }); });   // en segundo plano
     await Promise.all(tasks);
   }
 
-  function payload(off) {
-    const clk = clock(now(), off), z = zone(off), T = z.today, F = z.full, P = z.partial;
+  function payload(off, pd) {
+    const clk = clock(now(), off, pd || null), z = zone(off, pd), T = z.today, F = z.full, P = z.partial;
     const gbError = [T, F, P].map((x) => x && x.gbError).find(Boolean) || null;
     const rows = merge({
       today: [...T.att, ...(gbError ? [] : T.gb)],
       full: [...F.att, ...(gbError ? [] : F.gb)],
       partial: [...P.att, ...(gbError ? [] : P.gb)],
-    }, now(), off);
-    return { generatedAt: new Date(T.at).toISOString(), cutAt: clk.cutAt, tz: 'GMT' + off, off, fields: FIELDS, rows, gbError, refreshError: z.err, day: clk.day, partners: (S.partners && S.partners.map) || {} };
+    }, now(), off, pd || null);
+    return { generatedAt: new Date(T.at).toISOString(), cutAt: clk.cutAt, tz: 'GMT' + off, off, past: !!pd, today: clock(now(), off).day, fields: FIELDS, rows, gbError, refreshError: z.err, day: clk.day, partners: (S.partners && S.partners.map) || {} };
   }
 
   async function get(o = {}) {
     const off = OFFSETS.includes(Number(o.off)) ? Number(o.off) : -3;
-    await ensure({ ...o, off });
-    return payload(off);
+    // Día a mirar (YYYY-MM-DD de esa zona): hasta 120 días atrás; hoy o vacío = el día en curso. Se guardan pocos días cerrados.
+    let pd = String(o.day || '');
+    const today = clock(now(), off).day;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(pd) || pd >= today || pd < iso(new Date(now() - 120 * 86400e3))) pd = '';
+    if (pd) {
+      const keys = Object.keys(S.zones).filter((k) => k.endsWith('|' + pd) === false && k.split('|')[1]);
+      if (keys.length >= 8) delete S.zones[keys[0]];
+    }
+    await ensure({ ...o, off, pd });
+    return payload(off, pd);
   }
   return { get, _state: S };
 }
