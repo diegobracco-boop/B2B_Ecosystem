@@ -44,6 +44,19 @@ function chmapSql(nowMs) {
   return `SELECT channel, min(line_of_business_code) AS lob, min(parent_channel) AS parent
 FROM data.analytics.bi_sales_fact_sales_recognition WHERE partition_period > '${since}' GROUP BY channel`;
 }
+// Diccionario de partners (el de la cartera de ComDev, como el Daily): canal → partner homologado. El canal de tracking no trae el partner,
+// así que se toma el partner_data_id con más GB de cada canal en las ventas B2B2C de los últimos 30 días y se cruza con la cartera.
+function partnerSql(nowMs) {
+  const since = iso(new Date(nowMs - 30 * 86400e3));
+  return `WITH s AS (
+  SELECT channel, partner_data_id, SUM(gb_usd) AS g FROM data.analytics.pln_sales_fact_nrt_sales
+  WHERE reservation_date >= DATE '${since}' AND is_confirmed_flg = 1 AND line_of_business = 'B2B2C' AND channel IS NOT NULL GROUP BY 1, 2
+), r AS (SELECT channel, max_by(partner_data_id, g) AS pid FROM s GROUP BY 1)
+SELECT r.channel, c.partner FROM r JOIN (
+  SELECT partner_id, MAX(partner_homologado_2) AS partner FROM raw.comdev_cartera_b2b2c_historic
+  WHERE partner_id IS NOT NULL AND LOWER(is_current) = 'true' GROUP BY 1
+) c ON c.partner_id = r.pid`;
+}
 function chmapCte(map) {
   const vals = (map && map.length ? map : [['', '', '']]).map((r) => `('${q(r[0])}','${q(r[1])}','${q(r[2])}')`).join(',');
   return `chmap AS (SELECT * FROM (VALUES ${vals}) AS t(channel, lob, parent))`;
@@ -187,7 +200,7 @@ function createRealtime(cfg, opts = {}) {
   const now = opts.now || Date.now;
   const log = opts.log || (() => {});
 
-  const S = { chmap: null, full: null, partial: null, today: null, lastForce: 0, err: null };   // cada pieza: { key|at, att, gb, gbError }
+  const S = { chmap: null, partners: null, full: null, partial: null, today: null, lastForce: 0, err: null };   // cada pieza: { key|at, att, gb, gbError }
   // Datalake: pocas consultas a la vez por usuario (si no, "Too many queued queries"); y reintento si igual se llena la cola.
   const MAX_Q = 2, RETRY_MS = opts.retryMs != null ? opts.retryMs : 3000;
   let running = 0; const waiting = [];
@@ -214,6 +227,14 @@ function createRealtime(cfg, opts = {}) {
       return map;
     });
   }
+  // Si falla, las tablas quedan por canal (no se cae nada); se reintenta en el próximo refresco.
+  const getPartners = () => once('partners', async () => {
+    try {
+      const r = await q(partnerSql(now()), conn());
+      const map = {}; r.rows.forEach((x) => { if (x[1]) map[x[0]] = x[1]; });
+      S.partners = { at: now(), map };
+    } catch (e) { log({ level: 'warn', msg: 'realtime: diccionario de partners falló', error: e.message }); }
+  });
   // Intentos y GB por separado: si falla la tabla de ventas, igual se ven bookings y búsquedas (gbError).
   async function loadPiece(part) {
     const map = await getChmap(), t = now(), c = conn();
@@ -233,6 +254,7 @@ function createRealtime(cfg, opts = {}) {
   async function ensure({ force } = {}) {
     const clk = clock(now()), t = now();
     const tasks = [];
+    if (!S.partners || t - S.partners.at >= CHMAP_TTL_MS) tasks.push(getPartners());
     if (!S.full || S.full.key !== clk.day) tasks.push(refreshFull(clk.day));
     const pKey = `${clk.day}|${clk.hr}`;
     if (!S.partial || S.partial.key !== pKey) tasks.push(refreshPartial(pKey, clk));
@@ -252,7 +274,7 @@ function createRealtime(cfg, opts = {}) {
       full: [...F.att, ...(gbError ? [] : F.gb)],
       partial: [...P.att, ...(gbError ? [] : P.gb)],
     }, now());
-    return { generatedAt: new Date(T.at).toISOString(), cutAt: clk.cutAt, tz: 'GMT-3', fields: FIELDS, rows, gbError, refreshError: S.err };
+    return { generatedAt: new Date(T.at).toISOString(), cutAt: clk.cutAt, tz: 'GMT-3', fields: FIELDS, rows, gbError, refreshError: S.err, day: clk.day, partners: (S.partners && S.partners.map) || {} };
   }
 
   async function get(o = {}) {
@@ -262,4 +284,4 @@ function createRealtime(cfg, opts = {}) {
   return { get, _state: S };
 }
 
-module.exports = { createRealtime, trackingSql, gbSql, chmapSql, merge, clock, compact, runTrino };
+module.exports = { createRealtime, trackingSql, gbSql, chmapSql, partnerSql, merge, clock, compact, runTrino };
