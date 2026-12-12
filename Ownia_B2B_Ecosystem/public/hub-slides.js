@@ -148,11 +148,15 @@
   function range(a, b) { var o = []; for (var i = a; i <= b; i++) o.push(i); return o; }
 
   var RR_SEGS = ['min', 'may', 'b2b2c', 'total'];
+  // Flow Run Rate 99%, Main Country/Product Trend (sRrMix): [clave, canal, país(es), producto]
+  var RR_MIX_REQ = [['mx_hbp', 'min', 'brasil', 'packages general'], ['mx_hbh', 'min', 'brasil', 'hotels'], ['mx_hbf', 'min', 'brasil', 'flights'],
+    ['mx_hmx', 'min', 'mexico'], ['mx_hnm', 'min', 'argentina|colombia'], ['mx_abr', 'may', 'brasil'], ['mx_amx', 'may', 'mexico'], ['mx_agl', 'may', 'other countries']];
   function loadAll() {
     var keys = [], list = [];
     Object.keys(SEG).forEach(function (k) { keys.push(k); list.push(params(SEG[k])); });
     if (RR) {
       RR_SEGS.forEach(function (k) { var p = params(SEG[k]); p.rrSource = 'lrr'; keys.push('lrr_' + k); list.push(p); });
+      RR_MIX_REQ.forEach(function (r) { keys.push(r[0]); list.push(params({ lob: 'b2b', canal: r[1], pais: r[2], producto: r[3] })); });
       if (!organicOn()) ['b2b2c', 'may', 'min'].forEach(function (k) { var p = params(SEG[k]); p.organic = 'forecast'; keys.push('org_' + k); list.push(p); });
       return callEvo(list).then(function (res) {
         var d = {};
@@ -983,6 +987,56 @@
         (goal === 'fc' ? ' · Forecast: Bridge to budget (hasta OC)' : ' · LRR = Last Run Rate, la ronda anterior del Run Rate'), true) +
       '<div class="hs-rrs"><div class="hs-res">' + g + '</div><div class="hs-side">' + side + '</div></div>' + foot();
   }
+  // Gap del semestre (deck "RR - Dic Marzo", slide 2; 2026-12-11, Diego): OC total (B2B + B2B2C) del semestre que se proyecta en cuatro
+  // barras, Forecast (FC1 = Bridge to budget) → Run Rate vigente (Conservative RR) → Budget → Last Run Rate, con el salto entre cada una.
+  // La llave arriba parte el gap FC1 → Budget en lo que ya cierra el Run Rate y lo que falta. Comentario con borrador por canal.
+  function sRrGap() {
+    if (closedIdx() >= 11) return head('Run Rate') + '<p class="hs-err">Con el año cerrado no hay Run Rate.</p>' + foot();
+    var h = rrHalf(), P = fyPeriods(), hn = rrHalfTag().slice(0, 2), o = agg(state.data.total.s.oc, h);
+    var fm = function (v) { var x = v / 1e6; return (x < 0 ? '−' : '') + '$' + Math.abs(x).toFixed(1) + 'M'; };
+    var fs = function (v) { var x = v / 1e6; return (x < 0 ? '−' : '+') + '$' + Math.abs(x).toFixed(1) + 'M'; };
+    var bars = [{ v: o.fc, l: hn + ' FC1', s: 'Forecast', c: '#9270f4' }, { v: o.act, l: 'Conservative RR', s: 'Run Rate vigente', c: '#5626e9' },
+      { v: o.bud, l: hn + ' Budget', s: 'goal', c: '#c4b8f7' }, { v: o.lrr, l: 'Last Run Rate', s: 'ronda anterior', c: '#cacad3' }];
+    var Wc = 1180, Hc = 450, bot = 380, top = 190, slot = Wc / 4, bw = slot * 0.42;
+    var hi = Math.max.apply(null, bars.map(function (b) { return Math.max(b.v, 0); })) || 1;
+    var y = function (v) { return bot - Math.max(v, 0) / hi * (bot - top); };
+    var cx = function (i) { return slot * i + slot / 2; };
+    var svg = '<svg viewBox="0 0 ' + Wc + ' ' + Hc + '" class="hs-gps">';
+    bars.forEach(function (b, i) {
+      var x = cx(i) - bw / 2, yy = y(b.v);
+      svg += '<rect x="' + x.toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(2, bot - yy).toFixed(1) + '" rx="3" fill="' + b.c + '"/>' +
+        '<text x="' + cx(i).toFixed(1) + '" y="' + (yy - 10).toFixed(1) + '" class="hs-gpv">' + fm(b.v) + '</text>' +
+        '<text x="' + cx(i).toFixed(1) + '" y="' + (bot + 28) + '" class="hs-gpl">' + esc(b.l) + '</text>' +
+        '<text x="' + cx(i).toFixed(1) + '" y="' + (bot + 48) + '" class="hs-gps2">' + esc(b.s) + '</text>';
+      if (i < 3) {
+        var n = bars[i + 1], d = n.v - b.v, p = b.v ? d / Math.abs(b.v) * 100 : NaN, mx = cx(i) + slot / 2, ly = y(b.v);
+        svg += '<line x1="' + (cx(i) + bw / 2).toFixed(1) + '" x2="' + (cx(i + 1) - bw / 2).toFixed(1) + '" y1="' + ly.toFixed(1) + '" y2="' + ly.toFixed(1) + '" stroke="#b9b9c3" stroke-dasharray="3 3"/>' +
+          '<rect x="' + (mx - 62).toFixed(1) + '" y="' + (Math.min(ly, y(n.v)) - 62).toFixed(1) + '" width="124" height="50" rx="9" class="' + (d >= 0 ? 'hs-gpup' : 'hs-gpdn') + '"/>' +
+          '<text x="' + mx.toFixed(1) + '" y="' + (Math.min(ly, y(n.v)) - 40).toFixed(1) + '" class="hs-gpd ' + (d >= 0 ? 'hs-up' : 'hs-dn') + '">' + fs(d) + '</text>' +
+          '<text x="' + mx.toFixed(1) + '" y="' + (Math.min(ly, y(n.v)) - 21).toFixed(1) + '" class="hs-gpp ' + (d >= 0 ? 'hs-up' : 'hs-dn') + '">' + (isFinite(p) ? pc(p, 1) : '') + '</text>';
+      }
+    });
+    // Llave sobre FC1 … Budget
+    var gap = o.bud - o.fc, gp = o.fc ? gap / Math.abs(o.fc) * 100 : NaN, x1 = cx(0), x2 = cx(2), xm = cx(1), by = 92;
+    svg += '<path d="M' + x1 + ' ' + (by + 16) + ' v-6 q0 -10 10 -10 H' + (xm - 10) + ' q10 0 10 -10 q0 10 10 10 H' + (x2 - 10) + ' q10 0 10 10 v6" fill="none" stroke="#4301d0" stroke-width="3"/>' +
+      '<text x="' + xm + '" y="' + (by - 52) + '" class="hs-gpt">' + hn + ' Budget vs ' + hn + ' FC1: ' + fs(gap) + (isFinite(gp) ? ' (' + pc(gp, 1) + ')' : '') + '</text>' +
+      '<text x="' + xm + '" y="' + (by - 28) + '" class="hs-gpt2">' + hn + ' FC1 ' + fm(o.fc) + ' → ' + hn + ' Budget ' + fm(o.bud) + ' · ' + fm(gap) + ' = ' + fm(o.act - o.fc) + ' + ' + fm(o.bud - o.act) + '</text></svg>';
+    // Borrador del comentario: gap FC1 vs Budget y lo que cierra el Run Rate, por canal
+    var ch = [['may', 'API'], ['b2b2c', 'B2B2C'], ['min', 'HTML']].map(function (c) {
+      var x = agg(state.data[c[0]].s.oc, h); return { n: c[1], gap: x.fc - x.bud, rr: x.act - x.fc };
+    });
+    var byGap = ch.slice().sort(function (a, b) { return Math.abs(b.gap) - Math.abs(a.gap); });
+    var fcVsBud = o.fc - o.bud, pFb = o.bud ? fcVsBud / Math.abs(o.bud) * 100 : NaN, left = o.bud - o.act;
+    var draft = hn + ' FC1 is ' + fm(Math.abs(fcVsBud)) + ' (' + pc(pFb) + ') ' + (fcVsBud < 0 ? 'below' : 'above') + ' ' + hn + ' Budget, mostly ' + byGap[0].n + ' (' + fs(byGap[0].gap) + '); ' +
+      byGap.slice(1).map(function (c) { return c.n + ' ' + fs(c.gap); }).join(', ') + '. The Conservative RR ' + (o.act >= o.fc ? 'already closes ' + fm(o.act - o.fc) + ' of that gap' : 'adds ' + fs(o.act - o.fc) + ' vs FC1') +
+      ' (' + ch.map(function (c) { return c.n + ' ' + fs(c.rr); }).join(', ') + '), ' + (left > 0 ? 'leaving ' + fm(left) + ' to reach Budget.' : 'already above Budget by ' + fm(-left) + '.');
+    var t1 = rrHalfTag() + ' | Conservative Run Rate ' + (o.act >= o.fc ? 'projects to achieve ' + hn + ' FC1 OC' : 'projects ' + fs(o.act - o.fc) + ' vs ' + hn + ' FC1 OC') + ' <small>(total B2B Business).</small>';
+    var t2 = o.act < o.bud ? hn + ' Budget is still the goal in our best guess projection' : 'Conservative Run Rate reaches ' + hn + ' Budget';
+    return head('<span class="hs-gpt1">' + t1 + '</span><span class="hs-gpt3">' + esc(t2) + '</span>',
+        'Operating Contribution ' + monthLabel(P[h[0]]) + ' – ' + monthLabel(P[h[5]]) + ' · real hasta ' + monthLabel(state.month) + ' + Run Rate ' + rrRound() +
+        ' · LRR = ronda anterior del Run Rate · FC1 = Forecast (Bridge to budget)', true) +
+      svg + '<div class="hs-gpn">' + noteBox('rr_gap', '', draft) + '</div>' + foot();
+  }
   // FY por trimestre (NR y OC): LY · real / Run Rate (rayado si el trimestre tiene meses de Run Rate) · Budget, YoY debajo, FY al costado
   function qSeries(arr) {
     return [0, 1, 2, 3].map(function (q) { var o = agg(arr, range(q * 3, q * 3 + 2)); return { act: o.act, bud: o.bud, ly: o.ly, yoyN: o.yoyOk ? o.yoyN : NaN }; });
@@ -1052,27 +1106,75 @@
     var lbl = mk === 'nr' ? 'Net Revenue' : 'FVM', m = rrPartners();
     var t = 'B2B2C ' + fyTag() + ' | Main Partners Trend · ' + lbl;
     if (!m) return head(t, 'P&L Managerial') + '<div class="hs-err">No se pudo leer el P&amp;L Managerial' + (state.mg && state.mg.b2b2c && state.mg.b2b2c.error ? ': ' + esc(state.mg.b2b2c.error) : '') + '.</div>' + foot();
-    var ci = m.ci, Q = [0, 1, 2, 3];
-    var qs = Q.map(function (q) { return q * 3 + 2 <= ci ? 'Actual' : q * 3 > ci ? 'Proy.' : 'Act + Proy.'; });
-    function rows(name, arr, cls) {
-      var cols = Q.map(function (q) { return agg(arr, range(q * 3, q * 3 + 2)); }).concat([agg(arr, range(0, 11))]);
-      var yo = function (o) { return o.ly > 0 && o.yoyOk ? (o.yoyN / o.ly - 1) * 100 : NaN; };
-      var td = function (i, h) { return '<td class="' + (i === 4 ? 'hs-ptf' : qs[i] === 'Proy.' ? 'hs-ptp' : '') + '">' + h + '</td>'; };
-      return '<tr class="hs-pt1' + (cls ? ' ' + cls : '') + '"><td rowspan="3" class="hs-ptn">' + esc(name) + '</td><td class="hs-ptl">Actuals + Proy.</td>' +
-          cols.map(function (o, i) { return td(i, '<b>' + m2s(o.act) + '</b>'); }).join('') + '</tr>' +
-        '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="hs-ptl">Δ Budget</td>' + cols.map(function (o, i) {
-          var dd = o.act - o.bud; return td(i, o.bud || o.act ? '<span class="' + cls2(dd) + '">' + (dd > 0 ? '+' : '') + m2s(dd) + '</span>' : '—'); }).join('') + '</tr>' +
-        '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="hs-ptl">YoY %</td>' + cols.map(function (o, i) {
-          var y = yo(o); return td(i, isFinite(y) && Math.abs(y) < 1000 ? '<span class="' + cls2(y) + '">' + pc(y, 1) + '</span>' : (isFinite(y) ? '<span class="hs-up">&gt;+999%</span>' : '—')); }).join('') + '</tr>';
-    }
-    function cls2(x) { return !isFinite(x) || Math.abs(x) < 1e-9 ? '' : x > 0 ? 'hs-up' : 'hs-dn'; }
-    var body = m.top.map(function (e) { return rows(e.name, e[mk]); }).join('') + rows('Resto', m.resto[mk], 'hs-ptr') + rows('Total B2B2C', m.s[mk], 'hs-ptt');
+    var ci = m.ci;
+    var body = m.top.map(function (e) { return ptRows(e.name, e[mk], '', ci); }).join('') + ptRows('Resto', m.resto[mk], 'hs-ptr', ci) + ptRows('Total B2B2C', m.s[mk], 'hs-ptt', ci);
     return head(t, 'USD M · Δ vs Budget · YoY vs ' + "FY'" + (+fyTag().slice(3) - 1) + (organicOn() ? ' · Organic (TC Budget)' : '') +
         ' · Top 5 partner × país por Net Revenue del FY (real hasta ' + (ci >= 0 ? monthLabel(fyPeriods()[ci]) : '—') + ' + proyección)', true) +
-      '<table class="hs-pt"><thead><tr><th class="hs-ptn">Partner · país</th><th class="hs-ptl">USD M</th>' +
-        Q.map(function (q, i) { return '<th' + (qs[i] === 'Proy.' ? ' class="hs-ptp"' : '') + '>Q' + (q + 1) + '<small>' + qs[i] + '</small></th>'; }).join('') +
-        '<th class="hs-ptf">Total ' + fyTag() + '</th></tr></thead><tbody>' + body + '</tbody></table>' +
+      ptTable('Partner · país', ci, body) +
       '<div class="hs-otn">P&amp;L Managerial (gestional) · B2B2C por fecha de venta · FVM ' + (state.coibr === 'excl' ? 'sin' : 'con') + ' COI Brasil · Resto = total − Top 5 (incluye TBD)</div>' + foot();
+  }
+  // Tabla por trimestre (Main Partners / Main Country Trend): Actuals + Proy. · Δ Budget · YoY % por Q y el total del FY
+  function ptQs(ci) { return [0, 1, 2, 3].map(function (q) { return q * 3 + 2 <= ci ? 'Actual' : q * 3 > ci ? 'Proy.' : 'Act + Proy.'; }); }
+  function ptCls(x) { return !isFinite(x) || Math.abs(x) < 1e-9 ? '' : x > 0 ? 'hs-up' : 'hs-dn'; }
+  // Con LY negativo (pasa en OC por país / producto) el YoY va sobre |LY|, como el Detalle del P&L Managerial: (real − LY) / |LY|
+  function ptYoY(o) { return Math.abs(o.ly) > 1e-9 && o.yoyOk ? (o.yoyN - o.ly) / Math.abs(o.ly) * 100 : NaN; }
+  function ptRows(name, arr, cls, ci) {
+    var qs = ptQs(ci);
+    var cols = [0, 1, 2, 3].map(function (q) { return agg(arr, range(q * 3, q * 3 + 2)); }).concat([agg(arr, range(0, 11))]);
+    var td = function (i, h) { return '<td class="' + (i === 4 ? 'hs-ptf' : qs[i] === 'Proy.' ? 'hs-ptp' : '') + '">' + h + '</td>'; };
+    return '<tr class="hs-pt1' + (cls ? ' ' + cls : '') + '"><td rowspan="3" class="hs-ptn">' + esc(name) + '</td><td class="hs-ptl">Actuals + Proy.</td>' +
+        cols.map(function (o, i) { return td(i, '<b>' + m2s(o.act) + '</b>'); }).join('') + '</tr>' +
+      '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="hs-ptl">Δ Budget</td>' + cols.map(function (o, i) {
+        var dd = o.act - o.bud; return td(i, o.bud || o.act ? '<span class="' + ptCls(dd) + '">' + (dd > 0 ? '+' : '') + m2s(dd) + '</span>' : '—'); }).join('') + '</tr>' +
+      '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="hs-ptl">YoY %</td>' + cols.map(function (o, i) {
+        var y = ptYoY(o); return td(i, isFinite(y) && Math.abs(y) < 1000 ? '<span class="' + ptCls(y) + '">' + pc(y, 1) + '</span>' : (isFinite(y) ? '<span class="' + (y > 0 ? 'hs-up">&gt;+999%' : 'hs-dn">&lt;−999%') + '</span>' : '—')); }).join('') + '</tr>';
+  }
+  function ptTable(first, ci, body) {
+    var qs = ptQs(ci);
+    return '<table class="hs-pt"><thead><tr><th class="hs-ptn">' + esc(first) + '</th><th class="hs-ptl">USD M</th>' +
+        qs.map(function (s, i) { return '<th' + (s === 'Proy.' ? ' class="hs-ptp"' : '') + '>Q' + (i + 1) + '<small>' + s + '</small></th>'; }).join('') +
+        '<th class="hs-ptf">Total ' + fyTag() + '</th></tr></thead><tbody>' + body + '</tbody></table>';
+  }
+  // Main Country / Product Trend (deck "RR - Dic Marzo", slides 23 y 31; 2026-12-11, Diego): OC por trimestre del contable (Hub, real +
+  // Run Rate, mismo número que "FY por trimestre"), por país / producto. Los bloques salen de pedidos con filtro de país × producto
+  // (RR_MIX_REQ, ver loadAll) y el Resto por diferencia con el total del canal. Bloques como la "Tabla ad-hoc" del P&L Managerial:
+  //   HTML: Brasil · Packages, Brasil · Hotels + Flights, México, New Markets (Argentina + Colombia), Resto (otros países, otros productos
+  //         de Brasil y RG = recupero COI Brasil) · API: Brasil, Mexico, Globales (other countries), Resto de países.
+  var RR_MIX = {
+    min: { rest: 'Resto', items: [['Brasil · Packages', ['mx_hbp']], ['Brasil · Hotels + Flights', ['mx_hbh', 'mx_hbf']], ['México', ['mx_hmx']], ['New Markets', ['mx_hnm']]] },
+    may: { rest: 'Resto de países', items: [['Brasil', ['mx_abr']], ['Mexico', ['mx_amx']], ['Globales', ['mx_agl']]] },
+  };
+  // Suma (o resta, sg[j] = −1) mes a mes de series {act, bud, fc, ly, yoyN}; yoyN null si falta en alguna
+  function sumSeries(arrs, sg) {
+    return range(0, 11).map(function (i) {
+      var o = { act: 0, bud: 0, fc: 0, ly: 0, yoyN: 0 };
+      arrs.forEach(function (a, j) {
+        var x = a && a[i], s = sg ? sg[j] : 1; if (!x) return;
+        o.act += s * x.act; o.bud += s * x.bud; o.fc += s * (x.fc || 0); o.ly += s * x.ly;
+        o.yoyN = o.yoyN == null || x.yoyN == null || !isFinite(x.yoyN) ? null : o.yoyN + s * x.yoyN;
+      });
+      return o;
+    });
+  }
+  function sRrMix(c) {
+    var t = (c === 'min' ? 'B2B-MIN' : 'B2B-MAY') + ' ' + fyTag() + ' | Main Country/Product Trend';
+    var def = RR_MIX[c], tot = state.data[c].s.oc, ci = closedIdx();
+    var items = def.items.map(function (e) {
+      return { name: e[0], s: sumSeries(e[1].map(function (k) { return state.data[k] ? state.data[k].s.oc : null; })) };
+    });
+    var rest = sumSeries([tot].concat(items.map(function (e) { return e.s; })), [1].concat(items.map(function () { return -1; })));
+    var body = items.map(function (e) { return ptRows(e.name, e.s, '', ci); }).join('') + ptRows(def.rest, rest, 'hs-ptr', ci) +
+      ptRows('Total B2B ' + (c === 'min' ? 'HTML' : 'API'), tot, 'hs-ptt', ci);
+    // Borrador de comentarios: el último trimestre del semestre que se proyecta (Q4 en H2), por bloque
+    var lq = rrHalf()[5] >= 11 ? 3 : 1, qi = range(lq * 3, lq * 3 + 2);
+    var draft = items.concat([{ name: def.rest, s: rest }]).map(function (e) {
+      var o = agg(e.s, qi), y = ptYoY(o), d = o.act - o.bud;
+      return e.name + ': Q' + (lq + 1) + ' OC ' + (o.act < 0 ? '−' : '') + '$' + m2s(Math.abs(o.act)) + 'M, ' + (d >= 0 ? '+' : '') + m2s(d) + ' vs Budget' + (isFinite(y) && Math.abs(y) < 1000 ? ', ' + pc(y) + ' YoY' : '') + '.';
+    }).join('\n');
+    return head(esc(t), 'Operating Contribution · USD M · Δ vs Budget · YoY vs ' + "FY'" + (+fyTag().slice(3) - 1) + (organicOn() ? ' · Organic (TC Budget)' : '') +
+        ' · real hasta ' + (ci >= 0 ? monthLabel(fyPeriods()[ci]) : '—') + ' + Run Rate', true) +
+      '<div class="hs-mix">' + ptTable(c === 'min' ? 'País · Producto' : 'País', ci, body) + '<div class="hs-side">' + noteBox('rmix_' + c, 'Comentarios', draft) + '</div></div>' +
+      '<div class="hs-otn">Contable (Hub) · Resto = total del canal − los bloques de arriba' + (c === 'min' ? ' (incluye RG = recupero COI Brasil)' : '') + '</div>' + foot();
   }
   // Bridge Run Rate vs Last Run Rate (OC del semestre) por canal: tres iniciativas editables (nombre y USD M) y el Resto por diferencia.
   // Textos en las notas del deck (rb_<canal>_n1..3 / _v1..3); al guardar se rehace la slide.
@@ -1127,6 +1229,7 @@
   function rrSlidesHtml() {
     var list = [
       ['Portada', coverHtml('Run Rate ' + rrRound(), 'B2B · B2B2C · ' + rrHalfTag(), (function () { var p = state.month.split('-'); return MES_EN[+p[1] - 1] + ' ' + p[0] + ' close · vs Forecast, Budget y Last Run Rate'; })())],
+      ['Gap ' + rrHalfTag() + ' FC1 → Budget', sRrGap()],
       ['Resumen ' + rrHalfTag() + ' vs Forecast', sRrSummary('fc')],
       ['Resumen ' + rrHalfTag() + ' vs Budget y Last RR', sRrSummary('bud')],
       ['B2B2C · Carátula', rrCover('B2B2C', 'White Labels'), false, null, true],
@@ -1144,6 +1247,7 @@
       ['HTML MTD vs Budget', sRrMtd('html', 'budget', 'gd', 'HTML'), true],
       ['HTML MTD vs Run Rate', sRrMtd('html', 'runrate', 'gd', 'HTML'), true],
       ['HTML MTD vs Last Run Rate', sRrMtd('html', 'lastrunrate', 'gd', 'HTML'), true],
+      ['HTML Main Country/Product Trend', sRrMix('min')],
       ['HTML bridge Run Rate vs Last RR', sRrBridge('min')],
       ['API · Carátula', rrCover('API', 'B2B MAY'), false, null, true],
       ['API FY por trimestre', sRrQuarter('may')],
@@ -1151,6 +1255,7 @@
       ['API MTD vs Budget (RI)', sRrMtd('api', 'budget', 'ri', 'API'), true],
       ['API MTD vs Run Rate (RI)', sRrMtd('api', 'runrate', 'ri', 'API'), true],
       ['API MTD vs Last Run Rate (RI)', sRrMtd('api', 'lastrunrate', 'ri', 'API'), true],
+      ['API Main Country/Product Trend', sRrMix('may')],
       ['API bridge Run Rate vs Last RR', sRrBridge('may')],
     ];
     return framesHtml(list);
@@ -1389,6 +1494,15 @@
       '#hs .hs-rrs{display:grid;grid-template-columns:1fr 270px;gap:16px;margin-top:2px}#hs .hs-rrs .hs-g{grid-template-columns:128px repeat(4,1fr) !important;gap:8px 10px}' +
         '#hs .hs-rrs .hs-k{padding:7px 6px 6px}#hs .hs-rrs .hs-kv{font-size:25px}#hs .hs-rrs .hs-ky,#hs .hs-rrs .hs-kb{font-size:12.5px;line-height:1.35}#hs .hs-rrs .hs-km{margin-top:3px;padding-top:3px}' +
         '#hs .hs-rrs .hs-gl{font-size:15px}#hs .hs-rrs .hs-gh{font-size:15px;padding:4px}#hs .hs-rrs .hs-gband{font-size:14px;padding:4px 10px}#hs .hs-rrs .hs-side{height:540px}',
+      // Gap del semestre (sRrGap) y Main Country/Product Trend (sRrMix) del Flow Run Rate 99%
+      '#hs .hs-gpt1{display:block;font-size:26px}#hs .hs-gpt1 small{font-size:19px}#hs .hs-gpt3{display:block;font-size:19px}' +
+        '#hs .hs-gps{display:block;width:100%;height:auto}#hs .hs-gpv{font-size:24px;font-weight:700;text-anchor:middle;fill:#1d1d1f}' +
+        '#hs .hs-gpl{font-size:17px;font-weight:600;text-anchor:middle;fill:#1d1d1f}#hs .hs-gps2{font-size:14px;text-anchor:middle;fill:#6e6e73}' +
+        '#hs .hs-gpup{fill:#e7f6ee}#hs .hs-gpdn{fill:#fbe9e9}#hs .hs-gpd{font-size:18px;font-weight:700;text-anchor:middle}#hs .hs-gpp{font-size:13px;text-anchor:middle}' +
+        '#hs .hs-gpd.hs-up,#hs .hs-gpp.hs-up{fill:#1a9e5a}#hs .hs-gpd.hs-dn,#hs .hs-gpp.hs-dn{fill:#d4373a}' +
+        '#hs .hs-gpt{font-family:Rubik,Poppins,sans-serif;font-size:24px;font-weight:700;text-anchor:middle;fill:#4301d0}#hs .hs-gpt2{font-size:14px;text-anchor:middle;fill:#55555c}' +
+        '#hs .hs-gpn{height:76px;display:flex;margin:2px 50px 0}#hs .hs-gpn .hs-nt{display:none}#hs .hs-gpn .hs-nx{border-left:5px solid #4301d0;background:#f6f3fe;box-shadow:none;border-radius:8px;font-style:italic;font-size:14px;padding:8px 14px}' +
+        '#hs .hs-mix{display:grid;grid-template-columns:1fr 300px;gap:16px}#hs .hs-mix .hs-pt .hs-ptn{width:180px}#hs .hs-mix .hs-side{height:520px}#hs .hs-mix .hs-nx{font-size:13px}',
       '#hs .hs-krr{font-size:12px;font-weight:600}#hs .hs-krr.hs-up{color:#1a9e5a}#hs .hs-krr.hs-dn{color:#d4373a}#hs .hs-krr.hs-warn{color:#a8790f}',
       '#hs .hs-pt{width:100%;border-collapse:collapse;font-size:12px;margin-top:2px}#hs .hs-pt th{background:#f4f2fd;color:#1d1d1f;font-weight:700;padding:4px 6px;text-align:right;border-bottom:1.5px solid #d9d2fb}' +
         '#hs .hs-pt th small{display:block;font-size:10px;font-weight:400;color:#6e6e73}#hs .hs-pt td{padding:1.5px 6px;text-align:right;white-space:nowrap}' +
