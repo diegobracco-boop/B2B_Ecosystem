@@ -11,11 +11,17 @@ ENV NODE_ENV=production
 # tzdata: el proceso corre con TZ=America/Argentina/Buenos_Aires (la de los proyectos GAS,
 # ver server/config.js); sin la base de zonas, la imagen caería a UTC.
 # chromium + fuentes: "Capturas semanales" del Tracker (server/capturas-job.js, con playwright-core). Las fuentes web (Poppins, Rubik)
-# las baja el propio Chromium; fonts-liberation / noto-color-emoji cubren el texto de reemplazo y las banderas.
+# las baja el propio Chromium. El Tracker pide 'Segoe UI' (de Windows, no se puede redistribuir): el alias de fontconfig la reemplaza
+# por Open Sans (mismo estilo humanista y ancho parecido; sin el alias Chromium caía a Liberation Sans). fonts-dejavu-core: los ▶ ▲ ▼
+# como texto (sin ella el ▶ salía como emoji naranja de noto-color-emoji); noto-color-emoji: banderas y emojis.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tzdata ca-certificates python3 python3-venv \
-    chromium fonts-liberation fonts-noto-color-emoji \
- && rm -rf /var/lib/apt/lists/*
+    chromium fonts-open-sans fonts-dejavu-core fonts-liberation fonts-noto-color-emoji \
+ && rm -rf /var/lib/apt/lists/* \
+ && printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' '<fontconfig>' \
+    '  <alias binding="same"><family>Segoe UI</family><prefer><family>Open Sans</family></prefer></alias>' \
+    '</fontconfig>' > /etc/fonts/local.conf \
+ && fc-cache -f
 ENV CHROMIUM_PATH=/usr/bin/chromium
 COPY requirements-pipelines.txt ./
 RUN python3 -m venv /opt/py \

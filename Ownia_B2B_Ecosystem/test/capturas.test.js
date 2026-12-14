@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
-const { createCapturasJob, parseAuto, describirAuto, enVentana, nombreArchivo, nombreCarpeta, tituloDe, CAPTURAS, CARPETA_DRIVE } = require('../server/capturas-job');
+const { createCapturasJob, parseAuto, describirAuto, enVentana, semanaCerrada, nombreArchivo, nombreCarpeta, tituloDe, CAPTURAS, CARPETA_DRIVE } = require('../server/capturas-job');
 const { subirCapturas } = require('../server/capturas-drive');
 const { createApp } = require('../server/index');
 
@@ -35,9 +35,27 @@ test('enVentana: el día configurado, desde la hora y durante 2 h (hora de Argen
   assert.deepEqual(enVentana(utc('2026-12-14T01:30:00'), parseAuto('7 22:00'), TZ), { dia: '2026-12-13', delta: 30 });
 });
 
-test('nombres: subcarpeta = fecha de Argentina; archivos numerados y sin acentos ni símbolos', () => {
-  assert.equal(nombreCarpeta(utc('2026-12-15T02:30:00'), TZ), '2026-12-14');   // 23:30 del 14 en Argentina
-  assert.equal(nombreCarpeta(utc('2026-12-14T11:00:00'), TZ), '2026-12-14');
+test('semanaCerrada: la última semana lunes–domingo terminada (día de Argentina), semana ISO y mes del domingo', () => {
+  const sc = (s) => semanaCerrada(utc(s), TZ);
+  // lunes 14/12 08:00 ART → W50 (07–13/12), diciembre
+  assert.deepEqual(sc('2026-12-14T11:00:00'), { anio: 2026, semana: 50, etiqueta: '2026-W50', lunes: '2026-12-07', domingo: '2026-12-13', mes: '2026-12' });
+  // cualquier día hasta el domingo siguiente inclusive: la misma (el domingo la semana en curso todavía no cerró)
+  assert.equal(sc('2026-12-20T20:00:00').etiqueta, '2026-W50');   // domingo 20/12 17:00 ART
+  assert.equal(sc('2026-12-21T02:59:00').etiqueta, '2026-W50');   // domingo 20/12 23:59 ART (ya lunes en UTC)
+  assert.equal(sc('2026-12-21T03:00:00').etiqueta, '2026-W51');   // lunes 21/12 00:00 ART
+  // el mes es el del domingo: semana 30/11–06/12 → diciembre; 23–29/11 → noviembre aunque la corrida sea en diciembre
+  assert.equal(sc('2026-12-07T11:00:00').mes, '2026-12');
+  assert.deepEqual([sc('2026-12-01T11:00:00').etiqueta, sc('2026-12-01T11:00:00').mes], ['2026-W48', '2026-11']);
+  // fin de año: 28/12/2026–03/01/2027 es la W53 de 2026 (año del jueves), mes enero 2027; 29/12/2025–04/01/2026 es 2026-W01
+  assert.deepEqual(sc('2027-01-04T11:00:00'), { anio: 2026, semana: 53, etiqueta: '2026-W53', lunes: '2026-12-28', domingo: '2027-01-03', mes: '2027-01' });
+  assert.deepEqual(sc('2026-01-05T11:00:00'), { anio: 2026, semana: 1, etiqueta: '2026-W01', lunes: '2025-12-29', domingo: '2026-01-04', mes: '2026-01' });
+  assert.equal(sc('2025-12-29T11:00:00').etiqueta, '2025-W52');
+  assert.equal(sc('2021-01-04T11:00:00').etiqueta, '2020-W53');
+});
+
+test('nombres: subcarpeta = fecha de Argentina + semana cerrada; archivos numerados y sin acentos ni símbolos', () => {
+  assert.equal(nombreCarpeta(utc('2026-12-15T02:30:00'), TZ), '2026-12-14 (2026-W50)');   // 23:30 del 14 en Argentina
+  assert.equal(nombreCarpeta(utc('2026-12-14T11:00:00'), TZ), '2026-12-14 (2026-W50)');
   assert.deepEqual(CAPTURAS.map((c, i) => nombreArchivo(i, tituloDe(c))), [
     '01_Status_KRs_H2_HTML.png', '02_Net_Revenue_RI_HTML.png', '03_FVM_RI_HTML.png', '04_Tablas_RI_HTML.png', '05_Weekly_Summary_B2B_HTML_GD.png',
   ]);
@@ -66,16 +84,20 @@ test('corrida manual: captura con la identidad de quien tocó el botón y sube l
   await until(() => job.status().state !== 'running');
   const st = job.status();
   assert.equal(st.state, 'ok', st.error);
-  assert.equal(st.carpeta, '2026-12-14');
+  assert.equal(st.carpeta, '2026-12-14 (2026-W50)');
+  assert.equal(st.semana, '2026-W50');
+  assert.equal(st.mes, '2026-12');
   assert.equal(st.carpetaUrl, 'https://drive.google.com/drive/folders/F1');
   assert.equal(st.hechas, 5);
   const c = calls.capturar[0];
   assert.equal(c.baseUrl, 'http://127.0.0.1:8123/b2b-ecosystem');
   assert.equal(c.header, 'x-test-email');
   assert.equal(c.email, 'ana@despegar.com');
+  assert.deepEqual(c.periodo, { anio: 2026, semana: 50, etiqueta: '2026-W50', lunes: '2026-12-07', domingo: '2026-12-13', mes: '2026-12' });
+  assert.deepEqual(c.capturas[4].weekly, { canal: 'Agencias afiliadas', vista: 'GD', excluir: ['Globales'] });
   const s = calls.subir[0];
   assert.equal(s.carpetaPadre, null);
-  assert.equal(s.nombreCarpeta, '2026-12-14');
+  assert.equal(s.nombreCarpeta, '2026-12-14 (2026-W50)');
   assert.deepEqual(s.archivos.map((a) => a.nombre)[4], '05_Weekly_Summary_B2B_HTML_GD.png');
   assert.equal(s.archivos.length, 5);
 });

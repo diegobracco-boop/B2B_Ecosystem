@@ -512,13 +512,32 @@ En Git Bash, anteponer `MSYS_NO_PATHCONV=1` (si no, convierte `/b2b-ecosystem` e
 Botón **"📸 Capturas semanales"** en el encabezado del Daily B2B Tracker, al lado de "Weekly B2B-MAY" (`public/daily-tracker-capturas.js`,
 solo Ownia y solo `EQUIPO_B2B`: aparece si `GET <base>/capturas` da 200). El servidor (`server/capturas-job.js`) abre un Chromium headless
 (`capturas-browser.js`: `playwright-core` + el `chromium` de Debian del Dockerfile, `CHROMIUM_PATH`) contra `http://127.0.0.1:PORT` con el
-header de identidad, y saca 5 PNG 1920×1080 con los defaults (Organic YES, sin COI Brasil, mes en curso): Status KRs H2 · HTML,
-Net Revenue — RI · HTML, FVM — RI · HTML y Tablas RI · HTML (modo Slides del Tracker, por título de `SLIDE_ORDER`) y el Weekly Summary B2B
-HTML por fecha de gestión (Flow, `?flowdeck=1`). Las sube (`capturas-drive.js`, token de clasp `DRIVE_*` de reales) a la carpeta
-la carpeta "Capturas semanales B2B" (la crea el job y la comparte con EQUIPO_B2B), subcarpeta `AAAA-MM-DD` (Argentina); otra corrida del mismo día reemplaza los archivos por nombre.
+header de identidad, y saca 5 PNG 2560×1440 (escala 2) con Organic YES y sin COI Brasil: Status KRs H2 · HTML, Net Revenue — RI · HTML,
+FVM — RI · HTML y Tablas RI · HTML (modo Slides del Tracker, por título de `SLIDE_ORDER`) y la tabla del Weekly Summary B2B HTML por fecha de
+gestión (solapa Weekly del Daily, `?tab=weekly`, pestaña "B2B HTML", tema claro). Las sube (`capturas-drive.js`, token de clasp `DRIVE_*` de
+reales) a la carpeta "Capturas semanales B2B" (la crea el job y la comparte con EQUIPO_B2B), subcarpeta `AAAA-MM-DD (AAAA-Www)` (fecha de
+Argentina de la corrida + semana cerrada); otra corrida del mismo día reemplaza los archivos por nombre.
+- **Período = la última semana cerrada** (`semanaCerrada`, 2026-12-14): lunes a domingo, la que terminó el domingo anterior al día de la
+  corrida en Argentina (un domingo todavía cuenta la anterior); semana ISO (año del jueves: 28/12/2026–03/01/2027 = 2026-W53) y mes = el
+  de su domingo. El Tracker se filtra en ese mes en `#filterMonth`, `#filterMonthKRs` y `#filterMonthKRsH2` (el MTD puede traer días de la
+  semana en curso: Ownia tiene datos hasta ayer); si el mes no está en el filtro, fallan las 4 del Tracker. El Weekly muestra las 5
+  últimas semanas cerradas + vs L4W; si la última no es la W del período (datos del Daily atrasados), la captura 5 falla con ese mensaje.
+- Weekly sin el bloque Globales (no hay filtro: `capturas-browser.js` filtra esas filas antes de dibujar, como RG en `daily-ceo-weekly.js`;
+  el TOTAL sigue incluyéndolo). Quedan TOTAL, Brasil, México e Hispa con GB, NR, FVM (cada uno con % vs LY) y FVM %GB.
+- Fuentes en Linux: el Tracker pide 'Segoe UI' (no existe en Debian): el Dockerfile instala `fonts-open-sans` con un alias de fontconfig
+  (`/etc/fonts/local.conf`, 'Segoe UI' → Open Sans) y `fonts-dejavu-core` (▶ ▲ ▼ como texto). Sin eso salía en Liberation Sans y los ▶ como
+  emoji naranja (la primera versión, 2026-12-14, "se veían horribles"). El Daily usa Poppins (web font, la baja Chromium).
+- Prueba local (Windows, Chrome instalado): levantar el servidor con `_store` (`FILE_STORE_DIR=_store PORT=8099 BASE_PATH=/b2b-ecosystem
+  TRUSTED_IDENTITY_HEADER=x-test-email node server/index.js`) y llamar a `capturar()` de `capturas-browser.js` con `chromiumPath` = el
+  chrome.exe y `periodo` = `semanaCerrada(new Date())` (desde Git Bash, con `MSYS_NO_PATHCONV=1`: si no, `BASE_PATH` se convierte en una ruta
+  de Windows y todo da 404). En Windows sale con Segoe UI: el alias de Linux no se prueba ahí. El Weekly del servidor usa el reloj real
+  (semanas cerradas a hoy): con un `_store` viejo la captura 5 falla por semana, como en producción con datos atrasados.
+- Tablas RI · HTML: `_fitSlideTables` del Tracker baja la letra hasta 10px; si con eso no entra (p.ej. noviembre 2026: 785px de 720), la
+  slide sale cortada abajo (también en el export de Slides del Tracker). Pasa con meses con todos los productos en todos los países.
 - Automática con `CAPTURAS_AUTO` (p.ej. `1 08:00`): ventana de 2 h, reintento cada 15 min, hasta 3 por día; no en los primeros 5 min del proceso.
 - Una corrida por vez y nunca a la vez que "Actualizar reales" (cada una rechaza a la otra con 409). Si una captura falla, las demás se suben
-  y el botón muestra el error. Si cambia el título de una slide en `tracker.html` o la entrada del Flow, actualizar `CAPTURAS` en `capturas-job.js`.
+  y el botón muestra el error. Si cambia el título de una slide en `tracker.html`, o la solapa Weekly (pestañas de `daily-ceo-weekly.js`,
+  `_wsRenderWeekly`), actualizar `CAPTURAS` en `capturas-job.js` / `capturaWeekly` en `capturas-browser.js`.
 
 ## Flow (módulo `flow`, 2026-10-27)
 

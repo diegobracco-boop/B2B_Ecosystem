@@ -1,14 +1,19 @@
 // Navegador de las capturas semanales (capturas-job.js): Chromium headless (playwright-core + el chromium de Debian, ver Dockerfile) que abre
 // esta misma app en http://127.0.0.1:PORT. El header de identidad va solo en los pedidos a la app (no a los CDN de fuentes / librerías).
+// Período (`periodo`, ver semanaCerrada en capturas-job.js): la última semana cerrada (lunes a domingo) y el mes de su domingo.
 //
-// - Tracker (?view=tracker&organic=1&coibr=excl, los defaults): espera los datos y el Organic, entra al modo Slides, va a cada slide por su
-//   título en SLIDE_ORDER (_goToSlide), reajusta letra / zoom como el export de Slides (_fitSlideTables, _fitKrSlide, _fitBarsPivot) y saca
-//   captura del elemento #slideContent (1280×720 a escala 1,5 = 1920×1080).
-// - Flow (?flowdeck=1, public/daily-flowdeck.js): espera el deck armado con Organic y la tabla semanal llena, deja la .flow-slide de la
-//   entrada pedida de FLOW_DECK sin escalar (1280×720) y la captura.
+// - Tracker (?view=tracker&organic=1&coibr=excl, los defaults): espera los datos y el Organic, elige el mes del período en los filtros de
+//   mes (#filterMonth, #filterMonthKRs y el de KRs H2, #filterMonthKRsH2), entra al modo Slides, va a cada slide por su título en
+//   SLIDE_ORDER (_goToSlide; las "· HTML" fijan el canal), reajusta letra / zoom como el export de Slides (_fitSlideTables, _fitKrSlide,
+//   _fitBarsPivot) y saca captura del elemento #slideContent (1280×720 a escala 2 = 2560×1440).
+// - Weekly (solapa Weekly del Daily, ?tab=weekly, tema claro): pestaña "B2B HTML" (Agencias afiliadas), Gestion Date, Organic; saca los
+//   bloques de `excluir` (Globales) y captura la tabla semanal (5 semanas + vs L4W). Falla si la última semana no es la del período.
 // Una captura que falla no corta las demás: vuelve { error }. El navegador se cierra siempre (también si se aborta por tiempo).
+//
+// Fuentes: el Tracker pide 'Segoe UI' y el Daily Poppins (web font). En Linux no hay Segoe UI: el Dockerfile instala Open Sans con un alias
+// de fontconfig ('Segoe UI' → Open Sans) y DejaVu (▶ ▲ ▼); sin eso Chromium caía a Liberation Sans y los ▶ salían como emoji naranja.
 const VIEW = { width: 1480, height: 790 };   // #slideContent = min((alto - 70) * 16/9, ancho - 20) → 1280 × 720
-const SCALE = 1.5;
+const SCALE = 2;   // 2560×1440: nítido al pegarlo en Slides (con 1,5 se veía borroso)
 const LOAD_MS = 5 * 60 * 1000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -21,7 +26,7 @@ async function esperar(page, fn, arg, what) {
   return v;
 }
 
-async function abrirTracker(ctx, baseUrl, log) {
+async function abrirTracker(ctx, baseUrl, periodo, log) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => log({ level: 'warn', msg: 'capturas: error en el Tracker', error: errMsg(e) }));
   await page.goto(`${baseUrl}/daily?view=tracker&organic=1&coibr=excl`, { waitUntil: 'load', timeout: LOAD_MS });
@@ -36,6 +41,15 @@ async function abrirTracker(ctx, baseUrl, log) {
   }, null, 'el Tracker');
   // KRs H2: su JSON llega aparte (si no llega, el Tracker usa el principal).
   await page.waitForFunction(() => typeof okrH2Data !== 'undefined' && okrH2Data !== null, null, { timeout: 30000, polling: 500 }).catch(() => {});
+  // Mes del período en los tres filtros de mes (Tracker, KRs H1 y KRs H2); cada slide lo lee al dibujarse (_goToSlide → render).
+  await page.evaluate((mes) => {
+    ['filterMonth', 'filterMonthKRs', 'filterMonthKRsH2'].forEach((id) => {
+      const sel = document.getElementById(id);
+      if (!sel) return;
+      if (![...sel.options].some((o) => o.value === mes)) throw new Error(`el Tracker no tiene datos de ${mes} (filtro ${id})`);
+      sel.value = mes;
+    });
+  }, periodo.mes);
   await page.addStyleTag({ content: '#slideContent{box-shadow:none!important;border-radius:0!important}#slideCover{border-radius:0!important}' });
   await page.evaluate(async () => {
     if (window.Chart) Chart.defaults.animation = false;
@@ -65,41 +79,79 @@ async function capturaTracker(page, title) {
   return page.locator('#slideContent').screenshot({ type: 'png', animations: 'disabled', timeout: 60000 });
 }
 
-async function capturaFlow(ctx, baseUrl, deck, log) {
+// Solapa Weekly del Daily (dashboard.html + public/daily-ceo-weekly.js, que agrega las pestañas "B2B API" / "B2B HTML"), en tema claro.
+// `w` = { canal, vista, excluir }: canal del Weekly ('Agencias afiliadas' = pestaña B2B HTML), vista 'GD' | 'RI', bloques de país a sacar.
+async function capturaWeekly(ctx, baseUrl, w, periodo, log) {
   const page = await ctx.newPage();
   try {
-    page.on('pageerror', (e) => log({ level: 'warn', msg: 'capturas: error en el Flow', error: errMsg(e) }));
-    await page.setViewportSize({ width: 1480, height: 880 });
-    await page.goto(`${baseUrl}/daily?flowdeck=1`, { waitUntil: 'load', timeout: LOAD_MS });
-    /* global _flowBuilt, _dlOrganic, _fxTbl, _orgError_, _flowWeeklyReadyFor, _orgTargetFlow_, FLOW_DECK */
-    const v = await esperar(page, (d) => {
-      if (typeof _flowBuilt === 'undefined' || !_flowBuilt) return false;
+    page.on('pageerror', (e) => log({ level: 'warn', msg: 'capturas: error en el Weekly', error: errMsg(e) }));
+    await page.addInitScript(() => { try { localStorage.setItem('dash-theme', 'light'); } catch (e) { /* sin storage */ } });
+    await page.goto(`${baseUrl}/daily?tab=weekly`, { waitUntil: 'load', timeout: LOAD_MS });
+    /* global _dlOrganic, _fxTbl, _orgError_, _wsLoadData, _wsSwitchLob, _wsSwitchView, _wsRender, _wsCache, _wsKey_, _orgTargetWeekly_,
+       _exCoiBr, applyTheme */
+    // Organic YES (el Daily lo prende al cargar): sin la tabla de TC, el Weekly saldría nominal.
+    await esperar(page, () => {
       if (typeof _orgError_ !== 'undefined' && _orgError_) return 'error:Organic: ' + _orgError_;
-      if (!_dlOrganic || !_fxTbl || _flowWeeklyReadyFor !== _orgTargetFlow_()) return false;
-      const i = FLOW_DECK.findIndex((x) => x.kind === d.kind && x.lob === d.lob && x.view === d.view && (x.ch || '') === (d.ch || ''));
-      if (i < 0) return 'error:el Flow no tiene la slide';
-      const tb = document.getElementById('flws-tbody-' + i);
-      return tb && tb.children.length ? 'ok:' + i : false;
-    }, deck, 'el Flow semanal');
-    const idx = Number(String(v).slice(3));
-    await sleep(2000);   // fuentes, eventos de la tabla (daily-ceo-weekly.js)
-    const sel = `#flow-track .flow-frame[data-idx="${idx}"]`;
-    // Arriba de todo, fija y sin escalar (con !important: flowScale_ vuelve a poner su transform en cada resize). Si no, la barra del Flow
-    // (mes / goal / Organic, fija arriba) le tapa el encabezado.
-    await page.addStyleTag({ content: `${sel}{position:fixed!important;top:0!important;left:0!important;width:1280px!important;height:720px!important;` +
-      `margin:0!important;z-index:2147483647!important}${sel} .flow-slide{transform:none!important;border-radius:0!important}` });
-    await sleep(800);
-    return await page.locator(`${sel} .flow-slide`).screenshot({ type: 'png', animations: 'disabled', timeout: 60000 });
+      if (typeof _wsSwitchLob !== 'function' || !document.getElementById('ws-tab-html')) return false;
+      return _dlOrganic && _fxTbl ? 'ok' : false;
+    }, null, 'el Daily');
+    // Saca los bloques de `excluir` de la tabla semanal (Globales no tiene filtro: se filtran las filas antes de dibujar, como RG en
+    // daily-ceo-weekly.js; el TOTAL los sigue incluyendo).
+    await page.evaluate((excluir) => {
+      const fuera = new Set(excluir.map((g) => g.toLowerCase()));
+      const orig = window._wsRenderWeekly;
+      window._wsRenderWeekly = function (d, theadId, tbodyId) {
+        if (d && d.rows) d = Object.assign({}, d, { rows: d.rows.filter((r) => !fuera.has(String(r.group).toLowerCase())) });
+        return orig.call(this, d, theadId, tbodyId);
+      };
+      if (document.documentElement.getAttribute('data-theme') !== 'light') applyTheme('light');
+      if (window.Chart) window.Chart.defaults.animation = false;
+    }, w.excluir || []);
+    // Pestaña del canal (B2B HTML / B2B API) y vista; cada cambio pide los datos de nuevo (_wsLoadData, con caché por clave).
+    const key = await page.evaluate((x) => {
+      const tab = { 'Agencias afiliadas': 'ws-tab-html', API: 'ws-tab-api' }[x.canal];
+      if (!tab) throw new Error(`canal del Weekly desconocido: ${x.canal}`);
+      document.getElementById(tab).click();
+      if (x.vista && x.vista !== window._wsView) _wsSwitchView(x.vista);
+      return _wsKey_('B2B', x.vista || 'GD', _orgTargetWeekly_(), x.canal);
+    }, w);
+    await esperar(page, (k) => {
+      const eb = document.getElementById('ws-error-box');
+      if (eb && eb.style.display === 'block') return 'error:' + eb.textContent;
+      return _wsCache[k] ? 'ok' : false;
+    }, key, 'el Weekly');
+    await sleep(1500);   // otro pedido del Weekly (el de antes del canal) que llegue tarde redibuja: se vuelve a dibujar el pedido
+    const r = await page.evaluate((k) => {
+      _wsRender(_wsCache[k]);
+      const ths = [...document.querySelectorAll('#ws-thead th')].map((th) => th.textContent.trim());
+      const grupos = [...document.querySelectorAll('#ws-tbody .ws-country-label')].map((e) => e.textContent.trim());
+      return { ths, grupos, titulo: document.getElementById('ws-weekly-title').textContent };
+    }, key);
+    const semanas = r.ths.filter((t) => /^W\d+$/.test(t));
+    const ultima = semanas.length ? Number(semanas[semanas.length - 1].slice(1)) : null;
+    if (ultima !== periodo.semana) {
+      throw new Error(`la última semana del Weekly es ${semanas[semanas.length - 1] || '(ninguna)'} y la semana cerrada es W${periodo.semana} ` +
+        `(${periodo.lunes} a ${periodo.domingo})` + (ultima !== null && ultima < periodo.semana ? ': los datos del Daily no llegan a ese domingo' : ''));
+    }
+    const sobran = r.grupos.filter((g) => (w.excluir || []).some((x) => x.toLowerCase() === g.toLowerCase()));
+    if (sobran.length) throw new Error(`el Weekly sigue mostrando ${sobran.join(', ')}`);
+    log({ level: 'info', msg: 'capturas: weekly', titulo: r.titulo, semanas: semanas.join(' '), grupos: r.grupos.join(' · ') });
+    // El contenedor de la tabla ocupa todo el ancho de la solapa: se ajusta a la tabla para que la captura no tenga un margen enorme.
+    await page.addStyleTag({ content: '#view-weekly .ws-panel-weekly .ws-table-wrap{width:max-content!important;overflow:visible!important}' });
+    await sleep(800);   // banderas (imágenes) y fuentes
+    await page.evaluate(() => document.fonts && document.fonts.ready);
+    return await page.locator('#view-weekly .ws-panel-weekly .ws-table-wrap').screenshot({ type: 'png', animations: 'disabled', timeout: 60000 });
   } finally {
     await page.close().catch(() => {});
   }
 }
 
 /**
- * @param {object} o { baseUrl, header, email, chromiumPath, tz, capturas, signal, log, onPaso, onCaptura }
+ * @param {object} o { baseUrl, header, email, chromiumPath, tz, capturas, periodo, signal, log, onPaso, onCaptura }
+ *   periodo = semanaCerrada() de capturas-job.js ({ semana, lunes, domingo, mes, ... })
  * @returns {Promise<Array<{ png: Buffer } | { error: string }>>} en el orden de `capturas`
  */
-async function capturar({ baseUrl, header, email, chromiumPath, tz, capturas, signal, log = () => {}, onPaso = () => {}, onCaptura = () => {} }) {
+async function capturar({ baseUrl, header, email, chromiumPath, tz, capturas, periodo, signal, log = () => {}, onPaso = () => {}, onCaptura = () => {} }) {
   const { chromium } = require('playwright-core');
   const browser = await chromium.launch({
     executablePath: chromiumPath, headless: true,
@@ -124,7 +176,7 @@ async function capturar({ baseUrl, header, email, chromiumPath, tz, capturas, si
       onPaso('Abriendo el Tracker');
       let page = null;
       try {
-        page = await abrirTracker(ctx, baseUrl, log);
+        page = await abrirTracker(ctx, baseUrl, periodo, log);
         for (const [c, i] of trk) {
           if (signal && signal.aborted) break;
           onPaso(`Capturando "${c.slide}"`);
@@ -136,10 +188,10 @@ async function capturar({ baseUrl, header, email, chromiumPath, tz, capturas, si
         if (page) await page.close().catch(() => {});
       }
     }
-    for (const [c, i] of capturas.map((x, k) => [x, k]).filter(([x]) => x.fuente === 'flow')) {
+    for (const [c, i] of capturas.map((x, k) => [x, k]).filter(([x]) => x.fuente === 'weekly')) {
       if (signal && signal.aborted) break;
       onPaso(`Capturando "${c.titulo}"`);
-      try { out[i] = { png: await capturaFlow(ctx, baseUrl, c.deck, log) }; onCaptura(); } catch (e) { out[i] = { error: errMsg(e) }; }
+      try { out[i] = { png: await capturaWeekly(ctx, baseUrl, c.weekly, periodo, log) }; onCaptura(); } catch (e) { out[i] = { error: errMsg(e) }; }
     }
   } finally {
     await cerrar();
