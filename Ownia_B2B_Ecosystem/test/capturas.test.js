@@ -42,7 +42,7 @@ test('nombres: subcarpeta = fecha de Argentina; archivos numerados y sin acentos
     '01_Status_KRs_H2_HTML.png', '02_Net_Revenue_RI_HTML.png', '03_FVM_RI_HTML.png', '04_Tablas_RI_HTML.png', '05_Weekly_Summary_B2B_HTML_GD.png',
   ]);
   assert.equal(nombreArchivo(9, 'Año — Ñandú / ¿qué?'), '10_Ano_Nandu_que.png');
-  assert.equal(CARPETA_DRIVE, '1COq7YO47iL6zPnp1OWl2OIiBWSXY_uHv');
+  assert.equal(CARPETA_DRIVE, '');
 });
 
 // Job con capturar / subir falsos. `fallan`: índices de capturas que vuelven error.
@@ -74,7 +74,7 @@ test('corrida manual: captura con la identidad de quien tocó el botón y sube l
   assert.equal(c.header, 'x-test-email');
   assert.equal(c.email, 'ana@despegar.com');
   const s = calls.subir[0];
-  assert.equal(s.carpetaPadre, CARPETA_DRIVE);
+  assert.equal(s.carpetaPadre, null);
   assert.equal(s.nombreCarpeta, '2026-12-14');
   assert.deepEqual(s.archivos.map((a) => a.nombre)[4], '05_Weekly_Summary_B2B_HTML_GD.png');
   assert.equal(s.archivos.length, 5);

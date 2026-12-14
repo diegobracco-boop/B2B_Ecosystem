@@ -52,8 +52,25 @@ function multipart(meta, data, mime) {
  * @param {object} o { secrets, carpetaPadre, nombreCarpeta, archivos: [{ nombre, data: Buffer }], fetchFn }
  * @returns {Promise<{ carpetaId, carpetaUrl, archivos: [{ nombre, id }] }>}
  */
-async function subirCapturas({ secrets, carpetaPadre, nombreCarpeta, archivos, fetchFn = fetch }) {
+async function raizPropia(fetchFn, token, nombre, compartir) {
+  const prev = await buscar(fetchFn, token, 'root', nombre, FOLDER);
+  if (prev) return prev.id;
+  const f = await call(fetchFn, token, `${FILES}?${ALL}&fields=id`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: nombre, mimeType: FOLDER }),
+  });
+  for (const email of compartir || []) {
+    await call(fetchFn, token, `${FILES}/${f.id}/permissions?${ALL}&sendNotificationEmail=false`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'user', role: 'writer', emailAddress: email }),
+    }).catch(() => {});   // un mail que no se puede compartir no frena la subida
+  }
+  return f.id;
+}
+
+async function subirCapturas({ secrets, carpetaPadre, raiz = 'Capturas semanales B2B', compartir = [], nombreCarpeta, archivos, fetchFn = fetch }) {
   const token = await accessToken(secrets || {}, fetchFn);
+  if (!carpetaPadre) carpetaPadre = await raizPropia(fetchFn, token, raiz, compartir);
   let carpeta = await buscar(fetchFn, token, carpetaPadre, nombreCarpeta, FOLDER);
   if (!carpeta) {
     carpeta = await call(fetchFn, token, `${FILES}?${ALL}&fields=id`, {

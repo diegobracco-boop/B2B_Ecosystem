@@ -299,7 +299,7 @@ del ALB no es alcanzable desde la red de usuarios. Por eso `TRUSTED_IDENTITY_HEA
 | `REALES_AUTO_HORA` | opcional, "HH:MM" (hora de Argentina): activa la actualización automática diaria de reales (daily + managerial); ver "Actualización automática diaria". Sin él no hace nada. **No cargarlo hasta que se cierre la recarga del Run Rate** (bloque "En curso" de `CLAUDE.md`) |
 | `CAPTURAS_AUTO` | opcional, "D HH:MM" (0/7 = domingo, 1 = lunes…; hora de Argentina): capturas semanales automáticas, p.ej. `1 08:00`. Ver "Capturas semanales del Tracker". Sin él, solo el botón |
 | `CAPTURAS_USER_EMAIL` | opcional: identidad con la que la automática abre el Tracker (default `capturas-automaticas@despegar.com`) |
-| `CAPTURAS_FOLDER_ID` / `CAPTURAS_MIN_MEMORY_MB` | opcionales: otra carpeta de Drive (default `1COq7YO47iL6zPnp1OWl2OIiBWSXY_uHv`) / memoria libre mínima (default 1536, 0 = no chequear) |
+| `CAPTURAS_FOLDER_ID` / `CAPTURAS_MIN_MEMORY_MB` | opcionales: otra carpeta de Drive (default: carpeta propia "Capturas semanales B2B", creada por el job y compartida con EQUIPO_B2B; el token drive.file no ve carpetas creadas a mano) / memoria libre mínima (default 1536, 0 = no chequear) |
 | `REALES_AUTO_ENTRADA` | `no` apaga solo la recuperación al entrar a la portada (queda la de la hora). Opcional; requiere `REALES_AUTO_HORA` |
 
 `BASE_PATH` y `PORT` los inyecta Ownia. Nada de credenciales en el código. Ownia también inyecta, por la base Aurora de la
@@ -515,7 +515,7 @@ solo Ownia y solo `EQUIPO_B2B`: aparece si `GET <base>/capturas` da 200). El ser
 header de identidad, y saca 5 PNG 1920×1080 con los defaults (Organic YES, sin COI Brasil, mes en curso): Status KRs H2 · HTML,
 Net Revenue — RI · HTML, FVM — RI · HTML y Tablas RI · HTML (modo Slides del Tracker, por título de `SLIDE_ORDER`) y el Weekly Summary B2B
 HTML por fecha de gestión (Flow, `?flowdeck=1`). Las sube (`capturas-drive.js`, token de clasp `DRIVE_*` de reales) a la carpeta
-`1COq7YO47iL6zPnp1OWl2OIiBWSXY_uHv`, subcarpeta `AAAA-MM-DD` (Argentina); otra corrida del mismo día reemplaza los archivos por nombre.
+la carpeta "Capturas semanales B2B" (la crea el job y la comparte con EQUIPO_B2B), subcarpeta `AAAA-MM-DD` (Argentina); otra corrida del mismo día reemplaza los archivos por nombre.
 - Automática con `CAPTURAS_AUTO` (p.ej. `1 08:00`): ventana de 2 h, reintento cada 15 min, hasta 3 por día; no en los primeros 5 min del proceso.
 - Una corrida por vez y nunca a la vez que "Actualizar reales" (cada una rechaza a la otra con 409). Si una captura falla, las demás se suben
   y el botón muestra el error. Si cambia el título de una slide en `tracker.html` o la entrada del Flow, actualizar `CAPTURAS` en `capturas-job.js`.

@@ -13,7 +13,10 @@
 const fs = require('fs');
 const { containerMemoryMb } = require('./reales-job');
 
-const CARPETA_DRIVE = '1COq7YO47iL6zPnp1OWl2OIiBWSXY_uHv';
+// Sin carpeta fija: el token de Drive (scope drive.file) solo ve lo que creó la app, así que la carpeta raíz "Capturas semanales B2B"
+// la crea el job la primera vez (en el Drive de la cuenta del token) y la comparte con EQUIPO_B2B. CAPTURAS_FOLDER_ID la pisa.
+const CARPETA_DRIVE = '';
+const CARPETA_RAIZ = 'Capturas semanales B2B';
 const TZ_DEFAULT = 'America/Argentina/Buenos_Aires';
 const TIMEOUT_MS = 20 * 60 * 1000;
 // Chromium con el Tracker y el Daily cargados (los datos del Daily pesan decenas de MB de JSON). Estimado, no medido: se puede pisar con
@@ -83,7 +86,7 @@ function createCapturasJob(cfg, opts = {}) {
   const subir = opts.subir || ((o) => require('./capturas-drive').subirCapturas(o));
   const memoryMb = opts.memoryMb !== undefined ? opts.memoryMb : containerMemoryMb();
   const minMemoryMb = cfgVal('CAPTURAS_MIN_MEMORY_MB') !== '' ? Number(cfgVal('CAPTURAS_MIN_MEMORY_MB')) : MIN_MEMORY_MB;
-  const carpetaPadre = cfgVal('CAPTURAS_FOLDER_ID') || CARPETA_DRIVE;
+  const carpetaPadre = cfgVal('CAPTURAS_FOLDER_ID') || CARPETA_DRIVE || null;
   const graceMs = opts.graceMs !== undefined ? opts.graceMs : 5 * 60 * 1000;   // arranque / rolling deploy
   const creadoMs = now().getTime();
   const run = { state: 'idle', by: null, auto: false, startedAt: null, finishedAt: null, paso: '', hechas: 0, total: CAPTURAS.length,
@@ -152,7 +155,7 @@ function createCapturasJob(cfg, opts = {}) {
         });
         if (!archivos.length) throw new Error('No salió ninguna captura: ' + run.fallidas.map((f) => f.error).join(' · '));
         paso('Subiendo a Drive');
-        const up = await subir({ secrets, carpetaPadre, nombreCarpeta: carpeta, archivos });
+        const up = await subir({ secrets, carpetaPadre, raiz: CARPETA_RAIZ, compartir: require('./modules').EQUIPO_B2B, nombreCarpeta: carpeta, archivos });
         run.carpetaUrl = up.carpetaUrl;
         if (run.fallidas.length) throw new Error(`Faltaron ${run.fallidas.length} de ${CAPTURAS.length}: ` + run.fallidas.map((f) => `${f.nombre} (${f.error})`).join(' · '));
         Object.assign(run, { state: 'ok', paso: 'Listo' });
