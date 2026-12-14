@@ -23,7 +23,7 @@
   var W = window;
   if (W.OwniaFilterBox) return;
   var HISPA = ['Argentina', 'Chile', 'Colombia', 'Peru', 'Ecuador'];
-  var DIM = { pais: 'País', paisNot: 'Sin', lob: 'Negocio', canal: 'Canal', producto: 'Producto' };
+  var DIM = { pais: 'País', paisNot: 'Sin', lob: 'Negocio', canal: 'Canal', producto: 'Producto', partner: 'Partner', comp: 'Proyección', gran: 'Período gráficos', tbl: 'Período tablas' };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function norm(s) { return W.OwniaFilters ? W.OwniaFilters.normalize(s) : String(s || '').toLowerCase().trim(); }
@@ -78,14 +78,14 @@
     });
     return sel;
   }
-  function hasAny(sel) { return !!(sel.lob || sel.canal || sel.paises.length || sel.paisNot.length || sel.producto || sel.clear); }
+  function hasAny(sel) { return !!(sel.lob || sel.canal || sel.paises.length || sel.paisNot.length || sel.producto || sel.clear || (sel.extra && Object.keys(sel.extra).length)); }
 
-  function preview(text, examples) {
+  function preview(text, examples, parseFn, help) {
     if (!norm(text)) {
-      return '<div>Escribí país, negocio (B2B, B2B2C, API, HTML) o producto.</div>' +
+      return '<div>' + esc(help || 'Escribí país, negocio (B2B, B2B2C, API, HTML) o producto.') + '</div>' +
         '<div class="ofb-hint">Probá: ' + (examples || []).map(function (e) { return '<span class="ofb-ex">' + esc(e) + '</span>'; }).join('') + '</div>';
     }
-    var sel = parse(text), seen = {};
+    var sel = (parseFn || parse)(text), seen = {};
     var chips = sel.items.filter(function (it) { var k = it.dim + '|' + it.label; if (seen[k]) return false; return (seen[k] = true); })
       .map(function (it) { return it.dim === 'accion' ? '<span class="ofb-chip">' + esc(it.label) + '</span>' : '<span class="ofb-chip"><i>' + esc(DIM[it.dim] || it.dim) + '</i>' + esc(it.label) + '</span>'; }).join('');
     return (chips ? '<div class="ofb-chips">' + chips + '</div>' : sel.away ? '' : '<div>No reconocí ningún filtro.</div>') +
@@ -130,9 +130,16 @@
     box.innerHTML = '<input type="search" autocomplete="off" spellcheck="false" aria-label="Filtrar escribiendo" placeholder="' +
       esc(o.placeholder || 'Filtrar… brasil hoteles api') + '"><div class="ofb-pop" role="status" aria-live="polite"></div>';
     var input = box.querySelector('input'), pop = box.querySelector('.ofb-pop');
-    var show = function () { pop.innerHTML = preview(input.value, o.examples || ['brasil hoteles', 'api', 'html sin brasil', 'globales', 'limpiar']); box.classList.add('open'); };
+    // o.pre(texto) → { text, items, extra }: el tablero saca del texto lo suyo (partner, período, proyección) antes del diccionario compartido
+    function parseX(text) {
+      var x = o.pre ? o.pre(text) : null;
+      var sel = parse(x ? x.text : text);
+      if (x) { sel.extra = x.extra; sel.items = sel.items.concat(x.items); }
+      return sel;
+    }
+    var show = function () { pop.innerHTML = preview(input.value, o.examples || ['brasil hoteles', 'api', 'html sin brasil', 'globales', 'limpiar'], parseX, o.help); box.classList.add('open'); };
     function run() {
-      var sel = parse(input.value);
+      var sel = parseX(input.value);
       if (!hasAny(sel)) return show();
       input.value = '';
       input.blur();
@@ -162,7 +169,7 @@
     var q = null;
     try { q = new URLSearchParams(W.location.search).get('q'); } catch (e) { q = null; }
     if (q) when(function () { return !o.ready || o.ready(); }, function () {
-      var sel = parse(q);
+      var sel = parseX(q);
       if (hasAny(sel)) { try { o.apply(sel); } catch (e) { if (W.console) console.error('[filtrar ?q]', e); } }
     });
     return box;

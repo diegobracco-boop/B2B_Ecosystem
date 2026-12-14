@@ -266,6 +266,11 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); font
 .bk-name { font-weight: 600; color: var(--text); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bk-name.bk-group { font-weight: 700; }
 .bk-name.bk-child { font-weight: 500; color: var(--text-2); padding-left: 14px; max-width: 96px; }
+.bk-clickable { cursor: pointer; }
+.bk-clickable:hover td { background: var(--elevated); }
+.bk-focus td { background: rgba(86,38,233,.14) !important; box-shadow: inset 3px 0 0 #5626e9; }
+#chart-focus-chip { display:none; align-items:center; gap:6px; font-size:11px; font-weight:600; color:#4c1d95; background:#f1ecff; border-radius:999px; padding:3px 6px 3px 10px; }
+#chart-focus-chip button { border:0; background:transparent; cursor:pointer; color:#4c1d95; font-size:11px; padding:0 4px; }
 .bk-val  { text-align: right; font-family: var(--mono); font-weight: 600; color: var(--text); }
 .bk-yoy  { text-align: right; font-size: 11px; font-weight: 600; }
 .bar-wrap { display: flex; align-items: center; gap: 4px; }
@@ -1050,11 +1055,12 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
       <span class="dm-group-lbl">Goal</span>
       <div class="dm-toggle">
         <button class="dm-btn active" id="btn-b2bc-comp-bud" onclick="switchComparison('b2bc','budget')">Budget</button>
-        <button class="dm-btn" id="btn-b2bc-comp-rr" onclick="switchComparison('b2bc','runrate')">Run Rate</button>
         <button class="dm-btn" id="btn-b2bc-comp-fc" onclick="switchComparison('b2bc','forecast')">Forecast</button>
         <button class="dm-btn" id="btn-b2bc-comp-lrr" onclick="switchComparison('b2bc','lastrunrate')" title="Last Run Rate: la ronda anterior del Run Rate (raw.b2blrr_gd)">Last RR</button>
+        <button class="dm-btn" id="btn-b2bc-comp-rr" onclick="switchComparison('b2bc','runrate')">Run Rate</button>
       </div>
     </div>
+    <div id="chart-focus-chip"></div>
     <div style="min-width:80px"></div>
   </div>
 
@@ -1360,9 +1366,9 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
       <span class="dm-group-lbl">Goal</span>
       <div class="dm-toggle">
         <button class="dm-btn active" id="btn-b2b-comp-bud" onclick="switchComparison('b2b','budget')">Budget</button>
-        <button class="dm-btn" id="btn-b2b-comp-rr" onclick="switchComparison('b2b','runrate')">Run Rate</button>
         <button class="dm-btn" id="btn-b2b-comp-fc" onclick="switchComparison('b2b','forecast')">Forecast</button>
         <button class="dm-btn" id="btn-b2b-comp-lrr" onclick="switchComparison('b2b','lastrunrate')" title="Last Run Rate: la ronda anterior del Run Rate (raw.b2blrr_gd / raw.b2blrr_ri)">Last RR</button>
+        <button class="dm-btn" id="btn-b2b-comp-rr" onclick="switchComparison('b2b','runrate')">Run Rate</button>
       </div>
     </div>
     <div style="min-width:80px"></div>
@@ -3011,6 +3017,14 @@ function recomputeB2BC_() {
   _b2bcArgs = { raw: raw, vDate: state.viewDate, pai: gl_pai, par: gl_par, pro: gl_pro, at: gl_at, comp: compSrc };
   state.data       = compute_(raw, 'nr', state.viewDate, gl_pai, gl_par, gl_pro, gl_at, 'daily', compSrc);
   state.allMetrics = computeAll_(raw, state.viewDate, gl_pai, gl_par, gl_pro, gl_at, gran, _partnerTab, compSrc);
+  // Partner elegido con un clic en las tablas: KPIs y gráficos de arriba muestran solo ese partner (las tablas siguen completas).
+  state.focusMetrics = null;
+  if (_chartFocus_) {
+    var fpar = [_chartFocus_.partner], fpai = _chartFocus_.pais ? [_chartFocus_.pais] : gl_pai;
+    _b2bcArgs.par = fpar; _b2bcArgs.pai = fpai;
+    state.focusMetrics = computeAll_(raw, state.viewDate, fpai, fpar, gl_pro, gl_at, gran, _partnerTab, compSrc);
+  }
+  renderChartFocusChip_();
   // KRs: con ORGANIC YES los actuals van a TC Budget (los KRs se miden vs Budget), igual que el resto del Daily
   if(_b2bcKrHalf===null && state.viewDate){ setB2BCKrHalf(state.viewDate.substring(0,7) >= '2026-10' ? 'h2' : 'h1'); }
   else { renderB2CKrH2_(state.viewDate); renderB2BCKrsH1Table_(); }
@@ -3233,13 +3247,39 @@ function toggleB2C(view) {
 // Temporalidad por gráfico (B2B2C): cada barra de GB / NR / FVM tiene su selector. KPIs y tablas siguen MTD.
 var _chartGran_ = { gb: 'daily', nr: 'daily', fvm: 'daily' };
 var _b2bcArgs = null;
+var _chartFocus_ = null;   // { partner, pais } del partner clickeado en las tablas; null = sin foco
+function chartFocusSet_(partner, pais) {
+  var same = _chartFocus_ && _chartFocus_.partner === partner && _chartFocus_.pais === pais;
+  _chartFocus_ = same || !partner ? null : { partner: partner, pais: pais || null };
+  recomputeB2BC_();
+}
+function chartFocusClear_() { if (_chartFocus_) chartFocusSet_(null); }
+function renderChartFocusChip_() {
+  var el = document.getElementById('chart-focus-chip'); if (!el) return;
+  if (!_chartFocus_) { el.style.display = 'none'; el.textContent = ''; return; }
+  el.style.display = '';
+  el.textContent = '';
+  var t = document.createElement('span');
+  t.textContent = 'Gráficos: ' + _chartFocus_.partner + (_chartFocus_.pais ? ' · ' + _chartFocus_.pais : '');
+  var x = document.createElement('button');
+  x.type = 'button'; x.textContent = '✕'; x.title = 'Volver a ver todos los partners en los gráficos';
+  x.onclick = chartFocusClear_;
+  el.appendChild(t); el.appendChild(x);
+}
+document.addEventListener('click', function(e) {
+  var tr = e.target.closest && e.target.closest('tr[data-fp]');
+  if (!tr || e.target.closest('button')) return;
+  chartFocusSet_(decodeURIComponent(tr.getAttribute('data-fp')), decodeURIComponent(tr.getAttribute('data-fpais') || ''));
+});
 function b2bcSeries_(key, g, all) {
   if (g === 'daily' || !_b2bcArgs) return all[key].daily;
   var a = _b2bcArgs;
   return compute_(a.raw, key, a.vDate, a.pai, a.par, a.pro, a.at, g, a.comp).daily;
 }
 function setChartGran_(key, g) {
-  _chartGran_[key] = g || 'daily';
+  g = g || 'daily';
+  // Los tres gráficos (GB / NR / FVM) comparten temporalidad: cambiar uno cambia los otros dos.
+  ['gb','nr','fvm'].forEach(function(k){ _chartGran_[k] = g; var s = document.getElementById('gran-'+k); if (s) s.value = g; });
   if (state.allMetrics) renderMetrics(state.allMetrics);
 }
 function renderMetrics(all) {
@@ -3257,8 +3297,10 @@ function renderMetrics(all) {
       mcMtd: 'mc-fvm-mtd', mcVly: 'mc-fvm-vly', mcBud: 'mc-fvm-bud', chartId: 'mc-chart-fvm', tblId: 'tbl-fvm' }
   ];
 
+  var foc = state.focusMetrics || null;
   DEFS.forEach(function(def) {
-    var d = all[def.key];
+    var dTbl = all[def.key];
+    var d = (foc && foc[def.key]) || dTbl;   // KPIs y gráficos: del partner elegido (si hay); tablas: siempre la selección completa
     if (!d) return;
 
     var vbdg = deltaPct(d.mtd, d.budget);
@@ -3287,13 +3329,14 @@ function renderMetrics(all) {
     mcBudEl.className   = 'mc-kpi-delta ' + (vbdg !== null ? (vbdg >= 0 ? 'delta-g' : 'delta-r') : '');
 
     var gran = _chartGran_[def.key] || 'daily';
-    var chartDaily = b2bcSeries_(def.key, gran, all);
+    var cAll = foc || all;
+    var chartDaily = b2bcSeries_(def.key, gran, cAll);
     var isPct = def.key !== 'gb' && _b2bcMarginMode === 'pct';
-    if (isPct && all.gb) chartDaily = toPctDaily_(chartDaily, b2bcSeries_('gb', gran, all));
-    var b2cSeries = (_showB2C_b2bc && !isPct) ? computeB2C_(_rawB2BC, def.key, d.viewDate, gran, _orgTargetB2BC_()) : null;
+    if (isPct && cAll.gb) chartDaily = toPctDaily_(chartDaily, b2bcSeries_('gb', gran, cAll));
+    var b2cSeries = (_showB2C_b2bc && !isPct && !foc) ? computeB2C_(_rawB2BC, def.key, d.viewDate, gran, _orgTargetB2BC_()) : null;
     renderChart(def.key, def.chartId, chartDaily, d.viewDate, def.color, gran, undefined, {pctMode:isPct, b2c:b2cSeries});
-    var tblGroups = (gl_tbl_period === 'ytd' && d.groups_ytd) ? d.groups_ytd : d.groups;
-    renderGroupedTable3(def.tblId, tblGroups, {newFlagKey:'isNew'});
+    var tblGroups = (gl_tbl_period === 'ytd' && dTbl.groups_ytd) ? dTbl.groups_ytd : dTbl.groups;
+    renderGroupedTable3(def.tblId, tblGroups, {newFlagKey:'isNew', focusable:true});
     var periodLbl = gl_tbl_period === 'ytd' ? ('YTD' + (d.ytd_from ? ' ('+d.ytd_from+')' : '')) : 'MTD';
     var tcard = document.getElementById(def.tblId).closest('.tcard');
     if (tcard) tcard.querySelector('.card-ttl').textContent = ({gb:'Gross Bookings',nr:'Net Revenues',fvm:fvmLabel_()}[def.key]) + ' — ' + periodLbl;
@@ -3619,7 +3662,13 @@ function renderGroupedTable3(tbodyId, groups, opts) {
         var cumpl2 = (p.budget > 0) ? Math.round(p.value / p.budget * 100) : null;
         var delta2 = p.value - (p.budget || 0);
         var pct2 = totV > 0 ? Math.round(p.value / totV * 1000) / 10 : null;
-        html += '<tr class="bk-row-child" data-grp="'+cId+'">'
+        var fAttr = '', fCls = '';
+        if (opts.focusable) {
+          fAttr = ' data-fp="'+encodeURIComponent(p.name)+'" data-fpais="'+encodeURIComponent(g.name)+'" title="Clic: ver solo este partner en los gráficos de arriba"';
+          if (_chartFocus_ && _chartFocus_.partner === p.name && (_chartFocus_.pais || '') === g.name) fCls = ' bk-focus';
+          fCls += ' bk-clickable';
+        }
+        html += '<tr class="bk-row-child'+fCls+'" data-grp="'+cId+'"'+fAttr+'>'
           + '<td><div class="bar-wrap" style="padding-left:24px">'
           + '<div class="bk-name bk-child" title="'+p.name+'">'+p.name+'</div>'
           + '</div></td>'
@@ -4480,7 +4529,8 @@ function b2bSeries_(key, g, all) {
   return computeB2B_(a.raw, key, a.dm, a.vDate, a.pai, a.pro, a.ch, a.mkt, g, a.comp).daily;
 }
 function setB2BChartGran_(key, g) {
-  _b2bChartGran_[key] = g || 'daily';
+  g = g || 'daily';
+  ['gb','nr','fvm'].forEach(function(k){ _b2bChartGran_[k] = g; var s = document.getElementById('gran-b2b-'+k); if (s) s.value = g; });
   if (state_b2b.allMetrics) renderB2BMetrics(state_b2b.allMetrics);
 }
 function reloadB2BMetrics() { if (!state_b2b.viewDate) return; recomputeB2B_(); }
