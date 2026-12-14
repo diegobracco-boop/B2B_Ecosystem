@@ -182,7 +182,7 @@ test('Drive: crea la subcarpeta si no existe, sube con multipart y reemplaza el 
     if (url.includes('/drive/v3/files?') && (!init.method || init.method === 'GET')) {
       const q = decodeURIComponent(url.split('q=')[1]);
       if (q.includes("mimeType = 'application/vnd.google-apps.folder'")) return ok({ files: [] });
-      return ok({ files: q.includes("name = '02_b.png'") ? [{ id: 'VIEJO' }] : [] });
+      return ok({ files: [{ id: 'VIEJO', name: '02_b.png' }] });
     }
     if (url.includes('/upload/') && init.method === 'POST') return ok({ id: 'NUEVO' });
     if (url.includes('/drive/v3/files?') && init.method === 'POST') return ok({ id: 'CARP' });
@@ -200,6 +200,19 @@ test('Drive: crea la subcarpeta si no existe, sube con multipart y reemplaza el 
   assert.match(up.init.body.toString(), /"name":"01_a\.png","parents":\["CARP"\]/);
   assert.equal(up.init.headers.Authorization, 'Bearer tok');
   await assert.rejects(subirCapturas({ secrets: {}, carpetaPadre: 'P', nombreCarpeta: 'x', archivos: [], fetchFn }), /DRIVE_CLIENT_ID/);
+});
+
+test('Drive: ante 403 de cupo espera y reintenta; otros errores no', async () => {
+  const { call } = require('../server/capturas-drive');
+  let n = 0;
+  const cupo = async () => (++n < 3
+    ? { ok: false, status: 403, json: async () => ({ error: { message: "Quota exceeded for quota metric 'Total Query Cost'" } }) }
+    : { ok: true, status: 200, json: async () => ({ id: 'X' }) });
+  const esperas = [];
+  assert.deepEqual(await call(cupo, 't', 'u', {}, [1, 2, 3], async (ms) => { esperas.push(ms); }), { id: 'X' });
+  assert.deepEqual(esperas, [1, 2]);
+  const prohibido = async () => ({ ok: false, status: 403, json: async () => ({ error: { message: 'Forbidden' } }) });
+  await assert.rejects(call(prohibido, 't', 'u', {}, [1], async () => {}), /403: Forbidden/);
 });
 
 function listen(handler) {

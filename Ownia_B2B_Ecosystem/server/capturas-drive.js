@@ -24,11 +24,19 @@ async function accessToken(secrets, fetchFn) {
 
 const qStr = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
-async function call(fetchFn, token, url, init = {}) {
-  const r = await fetchFn(url, { ...init, headers: { ...(init.headers || {}), Authorization: 'Bearer ' + token } });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`Drive respondió ${r.status}: ${(j.error && j.error.message) || 'sin detalle'}`);
-  return j;
+// El cliente OAuth de clasp comparte cupo por minuto ("Total Query Cost"): ante 429 / 403 de cupo se espera y se reintenta.
+const ESPERAS_MS = [20000, 40000, 60000];
+const esCupo = (status, msg) => status === 429 || (status === 403 && /quota|rate ?limit/i.test(msg || ''));
+
+async function call(fetchFn, token, url, init = {}, esperas = ESPERAS_MS, dormir = (ms) => new Promise((ok) => setTimeout(ok, ms))) {
+  for (let i = 0; ; i++) {
+    const r = await fetchFn(url, { ...init, headers: { ...(init.headers || {}), Authorization: 'Bearer ' + token } });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) return j;
+    const msg = (j.error && j.error.message) || 'sin detalle';
+    if (esCupo(r.status, msg) && i < esperas.length) { await dormir(esperas[i]); continue; }
+    throw new Error(`Drive respondió ${r.status}: ${msg}`);
+  }
 }
 
 async function buscar(fetchFn, token, parent, name, mime) {
@@ -78,9 +86,13 @@ async function subirCapturas({ secrets, carpetaPadre, raiz = 'Capturas semanales
       body: JSON.stringify({ name: nombreCarpeta, mimeType: FOLDER, parents: [carpetaPadre] }),
     });
   }
+  // Una sola consulta por los archivos que ya hay en la subcarpeta (antes era una por archivo y agotaba el cupo).
+  const q = `${qStr(carpeta.id)} in parents and trashed = false`;
+  const ya = await call(fetchFn, token, `${FILES}?${ALL}&includeItemsFromAllDrives=true&pageSize=100&fields=files(id,name)&q=${encodeURIComponent(q)}`);
+  const porNombre = new Map((ya.files || []).map((f) => [f.name, f]));
   const out = [];
   for (const a of archivos) {
-    const prev = await buscar(fetchFn, token, carpeta.id, a.nombre);
+    const prev = porNombre.get(a.nombre) || null;
     const f = prev
       ? await call(fetchFn, token, `${UPLOAD}/${prev.id}?uploadType=media&${ALL}&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'image/png' }, body: a.data })
       : await (async () => {
@@ -92,4 +104,4 @@ async function subirCapturas({ secrets, carpetaPadre, raiz = 'Capturas semanales
   return { carpetaId: carpeta.id, carpetaUrl: `https://drive.google.com/drive/folders/${carpeta.id}`, archivos: out };
 }
 
-module.exports = { subirCapturas, multipart };
+module.exports = { subirCapturas, multipart, call };
