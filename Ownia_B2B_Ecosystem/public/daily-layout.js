@@ -1091,8 +1091,7 @@
     b: 'Bookings = intentos de compra (thanks, checkout-recovery y checkout-cancel con transactionheader), contados una vez por transaction_id. No es el estado final de la reserva.',
     s: 'Búsquedas = flow search de USER_TRACKING. Las de B2B API casi no pasan por el sitio.',
     g: 'GB = gb_usd de las ventas confirmadas (pln_sales_fact_nrt_sales) por hora de reserva; no es lo mismo que los intentos de Bookings. Target: el objetivo del día (Budget, Run Rate, Last Run Rate o Forecast, de los datos que carga el Daily) dividido en 24 partes iguales; "a la fecha" lo prorratea hasta el corte.',
-    c: 'Conversión = Bookings / Búsquedas. El baseline promedia la tasa de cada una de las 4 semanas.',
-    tbl: 'Grupos como en el Daily: B2B2C región > país > partner; B2B país > producto. El partner sale del diccionario de la cartera de ComDev (el partner con más GB de cada canal en los últimos 30 días); los canales que no están ahí se muestran por canal. Comparan hasta el mismo minuto, con las horas sin datos como 0.'
+    c: 'Conversión = Bookings / Búsquedas. El baseline promedia la tasa de cada una de las 4 semanas.'
   };
   function info(k) { return '<button type="button" class="rt-i" data-info="' + k + '" aria-label="Más información">i</button>'; }
   function hideInfo() { var o = document.getElementById('rt-pop'); if (o) o.remove(); }
@@ -1227,6 +1226,7 @@
       '<button class="lob-btn' + (S.data.past ? '' : ' active') + '" data-dayjump="0" title="Volver a hoy (en vivo)">Hoy</button></div>' +
       chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + chip(IC_CANAL, 'canal', canalList, 'Todos los canales') +
       '<button class="lob-btn' + (S.tzOpen ? ' active' : '') + '" data-act="tz" style="margin-left:10px" title="Zona horaria de las 24 barras, el corte y el día">Zona horaria · GMT' + (S.off > 0 ? '+' : '') + S.off + ' ' + (S.tzOpen ? '▴' : '▾') + '</button>' +
+      '<button class="lob-btn' + (S.tgt === 'b2cl4w' ? ' active' : '') + '" data-tgt="' + (S.tgt === 'b2cl4w' ? 'budget' : 'b2cl4w') + '" style="margin-left:6px" title="Target B2C L4W: superpone el B2C promedio de las 4 semanas anteriores (eje derecho) en todos los gráficos">B2C L4W</button>' +
       '<span class="bench-sub" style="margin-left:auto">Datos de las ' + new Date(S.data.generatedAt).toLocaleTimeString() + (S.data.past ? ' · día completo ' + esc(S.data.day) : ' · "a la fecha" hasta las ' + esc(S.data.cutAt)) + ' (' + esc(S.data.tz) + ')' + (S.error || S.data.refreshError ? ' · el último refresco falló: ' + esc(S.error || S.data.refreshError) : '') + '</span>' +
       '<button class="lob-btn" data-act="refresh"' + (S.busy ? ' disabled' : '') + ' title="Vuelve a consultar solo los datos de hoy al Datalake (no toca el Actualizar reales)">' + (S.busy ? 'Actualizando…' : 'Actualizar') + '</button>';
 
@@ -1241,7 +1241,7 @@
     var gt = hasGb && !isRef ? goalDay() : null, gtCut = gt != null ? gt * dayFrac() : null, vgt = gt != null ? pctOf(T.g[0], gtCut) : null, tshort = (TGTS.filter(function (t) { return t[0] === S.tgt; })[0] || [])[1];
     // Como el Daily: Actual (barras) + Budget (barras al lado) + línea de comparación (acá el baseline L4W) + B2C en línea punteada, eje derecho.
     var budArr = hasGb && !isRef && gt != null ? new Array(24).fill(gt / 24) : null;
-    var tgtBtns = '<div class="lob-toggle" title="Target del GB: el objetivo del día repartido en partes iguales por hora" style="margin-left:auto">' + TGTS.map(function (t) { return '<button class="lob-btn' + (t[0] === S.tgt ? ' active' : '') + '" data-tgt="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    var tgtBtns = '<div class="lob-toggle" title="Target del GB: el objetivo del día repartido en partes iguales por hora" style="margin-left:auto">' + TGTS.filter(function (t) { return t[0] !== 'b2cl4w'; }).map(function (t) { return '<button class="lob-btn' + (t[0] === S.tgt ? ' active' : '') + '" data-tgt="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     var legOf = function (withBud) {
       var l = [['#5626e9', 'Actual']]; if (!(withBud && budArr)) l.push(['#16a34a', 'Baseline L4W (prom. 4 sem.)']);   // GB con target: sin baseline, el target ya es la referencia
       if (withBud && budArr) l.push(['var(--text-3)', TGT_LBL[S.tgt] + ' / 24 (día ' + usd(gt) + ')']);
@@ -1257,9 +1257,7 @@
       : kpiCard('GB — hoy a la fecha', usd(T.g[0]), vg, 'Baseline ' + usd(T.g[1]) + noTgt, 'accent-purple');
     hideInfo();
     Object.keys(charts).forEach(function (k) { try { charts[k].destroy(); } catch (e) {} delete charts[k]; });
-    body.innerHTML = '<div class="content">' +
-      '<div class="bench-sub" style="margin:14px 0 0;padding:8px 12px;border-radius:8px;background:var(--elevated);border-left:3px solid var(--primary)"><b>WIP</b> · en desarrollo: datos reales del Datalake, todavía sin validar contra Metabase ni contra el Daily.</div>' +
-      '</div>' + tzPanel() + '<div class="content">' +
+    body.innerHTML = tzPanel() + '<div class="content">' +
       '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights</span>' + info('gen') + '<div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div style="min-width:80px"></div></div>' +
       '<div class="kpi-row" style="grid-template-columns:repeat(' + (hasGb ? 4 : 3) + ',1fr)">' +
       kpiCard('Bookings — hoy a la fecha', nf(T.b[0]), vb, 'Baseline ' + nf(T.b[1]), 'accent-blue') +
@@ -1271,7 +1269,7 @@
       mcCard('rt-c-b', 'Bookings por hora' + info('b'), nf(T.b[0]), vb, nf(T.b[1]), rb, null, legOf(false)) +
       mcCard('rt-c-s', 'Búsquedas por hora' + info('s'), nf(T.s[0]), vs, nf(T.s[1]), rsr, null, legOf(false)) +
       mcCard('rt-c-c', 'Conversión por hora' + info('c'), cvTxt(cvT), vc, cvTxt(cvB), rc, null, legOf(false)) + '</div>' +
-      '<div class="section-hdr-row"><span class="section-hdr">Breakdown</span>' + info('tbl') + '<div style="min-width:80px"></div></div>' +
+      '<div class="section-hdr-row"><span class="section-hdr">Breakdown</span><div style="min-width:80px"></div></div>' +
       '<div class="tbl-ctrl-bar"><div class="tbl-ctrl-group" style="margin-left:auto"><button class="bk-exp-btn" onclick="expandAllTables([\'rt-tbl-b\',\'rt-tbl-s\',\'rt-tbl-g\'],true)">Expand all</button><button class="bk-exp-btn" onclick="expandAllTables([\'rt-tbl-b\',\'rt-tbl-s\',\'rt-tbl-g\'],false)">Collapse all</button></div></div>' +
       '<div class="tables-row">' + sheet('Bookings', 'b', false) + sheet('Búsquedas', 's', false) + (hasGb ? sheet('GB', 'g', true) : '') + '</div>' +
       '</div>';
@@ -1327,8 +1325,7 @@
     var nav = document.querySelector('.view-nav');
     if (nav && !el('vnav-realtime')) {
       var btn = document.createElement('button');
-      btn.className = 'vnav-btn'; btn.id = 'vnav-realtime'; btn.textContent = 'Real Time'; btn.title = 'En desarrollo (WIP): datos reales del Datalake, todavía sin validar contra Metabase ni el Daily';
-      var wip = document.createElement('span'); wip.textContent = 'WIP'; wip.style.cssText = 'margin-left:5px;font-size:9px;font-weight:700;padding:1px 5px;border-radius:999px;background:var(--primary-d);color:var(--secondary)'; btn.appendChild(wip);
+      btn.className = 'vnav-btn'; btn.id = 'vnav-realtime'; btn.textContent = 'Real Time';
       btn.addEventListener('click', function () { window.switchMainView('realtime'); });
       var ind = el('vnav-industry');
       nav.insertBefore(btn, ind ? ind.nextSibling : null);
