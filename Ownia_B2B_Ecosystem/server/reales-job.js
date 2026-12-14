@@ -128,7 +128,7 @@ function sameSecret(a, b) {
 
 /**
  * @param {object} cfg  config de la app (secrets, PORT, INGEST_TOKEN, APP_ROOT, TIME_ZONE)
- * @param {object} opts { log, spawn, python, pipelinesDir, now, dataUpdatedAt } — spawn/python/pipelinesDir/now se pisan en los tests;
+ * @param {object} opts { log, spawn, python, pipelinesDir, now, dataUpdatedAt, ocupado } — spawn/python/pipelinesDir/now se pisan en los tests;
  * dataUpdatedAt(nombreJson) = fecha de ese JSON en el almacén (para saber si ya corrió hoy tras un reinicio)
  */
 function createRealesJob(cfg, opts = {}) {
@@ -240,6 +240,9 @@ function createRealesJob(cfg, opts = {}) {
     const faltan = missing(kind);
     if (faltan.length) return { ok: false, code: 503, error: `Falta configurar en Ownia: ${faltan.join(', ')}` };
     if (run.state === 'running') return { ok: false, code: 409, error: `Ya hay una actualización corriendo (${JOBS[run.kind].label}, la lanzó ${run.by}). Las dos no pueden correr a la vez.` };
+    // Otra tarea pesada del servidor (las capturas semanales, capturas-job.js): 409, la automática reintenta.
+    const otro = opts.ocupado ? opts.ocupado() : null;
+    if (otro) return { ok: false, code: 409, error: `${otro}. Probá cuando termine.` };
     const memo = memoryProblem();
     if (memo) {
       log({ level: 'warn', msg: 'reales: no arranca por memoria', memoryMb, minMemoryMb, by: email });
@@ -445,4 +448,4 @@ function createRealesJob(cfg, opts = {}) {
   return { start, status, missing, programar, alEntrar, revisarHora };
 }
 
-module.exports = { createRealesJob, resolvePipelinesDir, newProgress, advance, EXPECTED_QUERIES, MANAGERIAL_QUERIES, JOBS };
+module.exports = { createRealesJob, resolvePipelinesDir, newProgress, advance, containerMemoryMb, EXPECTED_QUERIES, MANAGERIAL_QUERIES, JOBS };

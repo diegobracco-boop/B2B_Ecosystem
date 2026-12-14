@@ -16,6 +16,8 @@
 //   GET  <base>/api/acciones-comerciales  calendario de acciones comerciales B2B2C (Drive) para el Resumen semanal
 //   GET  <base>/reales               estado de "Actualizar reales" (solo el equipo B2B, ver reales-job.js)
 //   POST <base>/reales               lanza la actualización: { password, kind: 'daily' | 'managerial' }
+//   GET  <base>/capturas             estado de las capturas semanales del Tracker (solo el equipo B2B, ver capturas-job.js)
+//   POST <base>/capturas             saca las 5 capturas y las sube a Drive (botón "📸 Capturas semanales" del Tracker)
 //   GET  <base>/consolidador/<consulta>  lee compartido.app_b2b_ecosystem a demanda: versiones | resumen (solo el equipo B2B, ver consolidador.js)
 //   GET  <base>/_portal/ask.js       buscador de la portada (filter-aliases.js + portal-ask.js)
 //   POST <base>/preguntas            registra una pregunta del buscador (ver portal-ask-data.js)
@@ -58,6 +60,7 @@ const { ingestAllowlist, loadManifest } = require('./drive-manifest');
 const { createNotesStore } = require('./notes-store');
 const { ApiCache } = require('./api-cache');
 const { createRealesJob } = require('./reales-job');
+const { createCapturasJob } = require('./capturas-job');
 const { createRealtime } = require('./realtime-data');
 const { createConsolidador } = require('./consolidador');
 const { driveDimensiones } = require('./pnl-drive-dimensiones');
@@ -104,8 +107,11 @@ function createApp(opts = {}) {
     secrets: () => cfg.secrets, fetchFn: opts.fetchFn, log,
     fetchData: async (p) => { const d = findModule('daily'); return getProject(d).call('getResumenSemanal', JSON.stringify([p]), { user: {}, userAgent: 'resumen-agent', moduleUrl: '' }); },
   });
+  // "Capturas semanales" del Tracker (capturas-job.js): nunca a la vez que "Actualizar reales" (las dos usan mucha memoria).
+  let capturas = null;
   const reales = opts.reales !== undefined ? opts.reales : createRealesJob(cfg, {
     log,
+    ocupado: () => (capturas && capturas.running() ? 'Se están sacando las capturas semanales del Tracker' : null),
     // Para la automática: cuándo se publicó por última vez cada JSON de reales (persiste entre reinicios; el job no guarda historial).
     // undefined = no se sabe (almacén sin cargar todavía tras un reinicio): el job no lanza nada hasta que cargue.
     dataUpdatedAt: (name) => {
@@ -116,6 +122,10 @@ function createApp(opts = {}) {
   });
   // Solapa "Real Time" del Daily: horas de hoy vs el promedio de las 4 semanas anteriores, directo del Datalake (realtime-data.js).
   const realtime = opts.realtime !== undefined ? opts.realtime : createRealtime(cfg, { fetchFn: opts.trinoFetchFn, log });
+  capturas = opts.capturas !== undefined ? opts.capturas : createCapturasJob(cfg, {
+    log,
+    ocupado: () => (reales && reales.status().state === 'running' ? 'Hay una actualización de reales corriendo' : null),
+  });
   const realesUsers = (opts.realesUsers || EQUIPO_B2B).map((x) => x.toLowerCase());
   const mayRunReales = (identity) => !!reales && !!identity.email && realesUsers.includes(String(identity.email).toLowerCase());
   // Preguntas del buscador de la portada: las registra cualquiera; las lee solo el equipo B2B (misma lista que "Actualizar reales").
@@ -562,6 +572,23 @@ function createApp(opts = {}) {
       return sendJson(res, 202, { ...r.status, dataUpdatedAt, managerialUpdatedAt });
     }
 
+    // Capturas semanales del Tracker (botón "📸 Capturas semanales", public/daily-tracker-capturas.js): solo el equipo B2B. GET = estado
+    // (el botón solo aparece si responde 200); POST = lanzar. Ver capturas-job.js.
+    if (route === '/capturas') {
+      if (!identity.email) return unauthorized(res);
+      if (!isTeam(identity) || !capturas) return sendJson(res, 403, { error: 'Solo el equipo B2B puede sacar las capturas semanales', name: 'Forbidden' });
+      if (req.method === 'GET') return sendJson(res, 200, capturas.status());
+      if (req.method !== 'POST') return sendJson(res, 405, { error: 'Método no permitido' });
+      const ctype = String(req.headers['content-type'] || '');
+      const site = req.headers['sec-fetch-site'];
+      if (!/^application\/json\s*(;|$)/i.test(ctype) || req.headers['x-requested-with'] !== 'google.script.run' || (site && site !== 'same-origin')) {
+        return sendJson(res, 403, { error: 'Llamada rechazada', name: 'Forbidden' });
+      }
+      const r = capturas.start(identity.email);
+      if (!r.ok) return sendJson(res, r.code, { error: r.error });
+      return sendJson(res, 202, r.status);
+    }
+
     // Consolidador del P&L: GET solo lectura, solo el equipo B2B. /versiones dice si la tabla está publicada; /resumen
     // devuelve valor sumado por país y mes (el resto de la lectura se va sumando cuando una pantalla la use).
     if (route.startsWith('/consolidador/')) {
@@ -897,7 +924,7 @@ function createApp(opts = {}) {
     fileStore.startPolling(cfg.FILE_STORE_POLL_MS);
   }
 
-  return { handler, warmUp, startData, fileStore, usageLog, reales };
+  return { handler, warmUp, startData, fileStore, usageLog, reales, capturas };
 }
 
 if (require.main === module) {
@@ -910,6 +937,7 @@ if (require.main === module) {
   });
   app.startData().then(() => app.warmUp());
   if (app.reales) app.reales.programar();   // actualización diaria automática si está REALES_AUTO_HORA (no hace nada sin ella)
+  if (app.capturas) app.capturas.programar();   // capturas semanales automáticas si está CAPTURAS_AUTO (no hace nada sin ella)
   http.createServer(app.handler).listen(config.PORT, () => {
     log({ level: 'info', msg: 'b2b-ecosystem escuchando', port: config.PORT, basePath: config.BASE_PATH, gasRoot: config.GAS_ROOT, tz: process.env.TZ, tzOffsetMin: new Date().getTimezoneOffset() });
   });

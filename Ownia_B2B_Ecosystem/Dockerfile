@@ -10,9 +10,13 @@ WORKDIR /app
 ENV NODE_ENV=production
 # tzdata: el proceso corre con TZ=America/Argentina/Buenos_Aires (la de los proyectos GAS,
 # ver server/config.js); sin la base de zonas, la imagen caería a UTC.
+# chromium + fuentes: "Capturas semanales" del Tracker (server/capturas-job.js, con playwright-core). Las fuentes web (Poppins, Rubik)
+# las baja el propio Chromium; fonts-liberation / noto-color-emoji cubren el texto de reemplazo y las banderas.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tzdata ca-certificates python3 python3-venv \
+    chromium fonts-liberation fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
+ENV CHROMIUM_PATH=/usr/bin/chromium
 COPY requirements-pipelines.txt ./
 RUN python3 -m venv /opt/py \
  && /opt/py/bin/pip install --no-cache-dir -r requirements-pipelines.txt

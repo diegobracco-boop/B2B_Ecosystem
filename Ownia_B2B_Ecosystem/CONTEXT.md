@@ -297,6 +297,9 @@ del ALB no es alcanzable desde la red de usuarios. Por eso `TRUSTED_IDENTITY_HEA
 | `PNL_ULTIMO_CERRADO` | último mes con actuals cerrados (AAAA-MM-01, default `2026-10-01`) para el P&L desde el consolidador: **moverlo en cada cierre** |
 | `PNL_LRR_HASTA` | opcional (AAAA-MM-01): hasta qué mes el Last RR es actual; por defecto el mes anterior a `PNL_ULTIMO_CERRADO` (el mes recién cerrado compara contra lo que proyectaba el LRR). Solo si conso carga un LRR con otro corte |
 | `REALES_AUTO_HORA` | opcional, "HH:MM" (hora de Argentina): activa la actualización automática diaria de reales (daily + managerial); ver "Actualización automática diaria". Sin él no hace nada. **No cargarlo hasta que se cierre la recarga del Run Rate** (bloque "En curso" de `CLAUDE.md`) |
+| `CAPTURAS_AUTO` | opcional, "D HH:MM" (0/7 = domingo, 1 = lunes…; hora de Argentina): capturas semanales automáticas, p.ej. `1 08:00`. Ver "Capturas semanales del Tracker". Sin él, solo el botón |
+| `CAPTURAS_USER_EMAIL` | opcional: identidad con la que la automática abre el Tracker (default `capturas-automaticas@despegar.com`) |
+| `CAPTURAS_FOLDER_ID` / `CAPTURAS_MIN_MEMORY_MB` | opcionales: otra carpeta de Drive (default `1COq7YO47iL6zPnp1OWl2OIiBWSXY_uHv`) / memoria libre mínima (default 1536, 0 = no chequear) |
 | `REALES_AUTO_ENTRADA` | `no` apaga solo la recuperación al entrar a la portada (queda la de la hora). Opcional; requiere `REALES_AUTO_HORA` |
 
 `BASE_PATH` y `PORT` los inyecta Ownia. Nada de credenciales en el código. Ownia también inyecta, por la base Aurora de la
@@ -503,6 +506,19 @@ En Git Bash, anteponer `MSYS_NO_PATHCONV=1` (si no, convierte `/b2b-ecosystem` e
 - `google.script.run` serializa con JSON: un `Date` devuelto llega como string ISO (en GAS, las fechas de retorno no
   están permitidas igual).
 
+
+## Capturas semanales del Tracker (2026-12-14)
+
+Botón **"📸 Capturas semanales"** en el encabezado del Daily B2B Tracker, al lado de "Weekly B2B-MAY" (`public/daily-tracker-capturas.js`,
+solo Ownia y solo `EQUIPO_B2B`: aparece si `GET <base>/capturas` da 200). El servidor (`server/capturas-job.js`) abre un Chromium headless
+(`capturas-browser.js`: `playwright-core` + el `chromium` de Debian del Dockerfile, `CHROMIUM_PATH`) contra `http://127.0.0.1:PORT` con el
+header de identidad, y saca 5 PNG 1920×1080 con los defaults (Organic YES, sin COI Brasil, mes en curso): Status KRs H2 · HTML,
+Net Revenue — RI · HTML, FVM — RI · HTML y Tablas RI · HTML (modo Slides del Tracker, por título de `SLIDE_ORDER`) y el Weekly Summary B2B
+HTML por fecha de gestión (Flow, `?flowdeck=1`). Las sube (`capturas-drive.js`, token de clasp `DRIVE_*` de reales) a la carpeta
+`1COq7YO47iL6zPnp1OWl2OIiBWSXY_uHv`, subcarpeta `AAAA-MM-DD` (Argentina); otra corrida del mismo día reemplaza los archivos por nombre.
+- Automática con `CAPTURAS_AUTO` (p.ej. `1 08:00`): ventana de 2 h, reintento cada 15 min, hasta 3 por día; no en los primeros 5 min del proceso.
+- Una corrida por vez y nunca a la vez que "Actualizar reales" (cada una rechaza a la otra con 409). Si una captura falla, las demás se suben
+  y el botón muestra el error. Si cambia el título de una slide en `tracker.html` o la entrada del Flow, actualizar `CAPTURAS` en `capturas-job.js`.
 
 ## Flow (módulo `flow`, 2026-10-27)
 
