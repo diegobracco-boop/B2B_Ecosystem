@@ -1077,20 +1077,36 @@
       var off = new Intl.DateTimeFormat('en-US', { timeZone: z[1], timeZoneName: 'shortOffset' }).formatToParts(inst).filter(function (x) { return x.type === 'timeZoneName'; })[0];
       return '<span style="margin-right:14px"><b>' + z[0] + '</b> ' + t + ' <span style="color:var(--text-3)">(' + esc(off ? off.value : '') + ')</span></span>';
     }).join('');
-    return '<div class="bench-sub" style="margin:10px 0 0;padding:8px 12px;border-radius:8px;background:var(--elevated)"><b>Horario</b> · ' + (d.past ? 'día completo ' + esc(d.day) + ' (cerrado). Hoy en cada país: ' : 'corte "a la fecha" hoy: ') + cells +
+    return '<div class="bench-sub" style="margin:10px 0 0;padding:8px 12px;border-radius:8px;background:var(--elevated)"><b>Horario</b> · ' + (d.past ? 'día completo ' + esc(d.day) + ' (cerrado). Hoy en cada país: ' : 'corte hoy: ') + cells +
       '<div style="margin-top:3px;color:var(--text-3)">Las 24 barras, el corte y el "hoy" están en la zona elegida (' + esc(d.tz) + '): el día empieza a la medianoche de esa zona, y el baseline son los mismos días de la semana de las 4 semanas anteriores en la misma zona.</div></div>';
   }
-  // Panel desplegable del botón "Zona horaria": elección de zona + corte en cada país + explicación (no se ve en la pantalla inicial)
-  function tzPanel() {
-    if (!S.tzOpen) return '';
-    return '<div class="content" style="padding-bottom:0"><div class="tcard" style="margin-top:14px;padding:12px 14px"><div class="lob-toggle">' + ZONAS.map(function (z) { return '<button class="lob-btn' + (z[0] === S.off ? ' active' : '') + '" data-off="' + z[0] + '">' + esc(z[1]) + '</button>'; }).join('') + '</div>' + tzStrip() + '</div></div>';
+  // Zona horaria: recuadro flotante (no ocupa lugar en la pantalla): elección de zona + corte en cada país + explicación
+  function hideTz() { var o = el('rt-tz'); if (o) o.remove(); }
+  function changeZone(n) { S.off = n; S.data = null; S.state = 'loading'; S.goalTries = 0; render(); load(); }
+  function showTz() {
+    if (!S.data) return;   // cargando: el recuadro que ya está abierto se queda
+    hideTz();
+    var btn = document.querySelector('#rt-fbar button[data-act="tz"]'); if (!btn) return;
+    var pop = document.createElement('div'); pop.id = 'rt-tz';
+    pop.style.cssText = 'position:fixed;z-index:9998;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 80px);overflow:auto;padding:12px 14px;border-radius:10px;background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:0 8px 28px rgba(0,0,0,.22)';
+    pop.innerHTML = '<div class="lob-toggle">' + ZONAS.map(function (z) { return '<button class="lob-btn' + (z[0] === S.off ? ' active' : '') + '" data-off="' + z[0] + '">' + esc(z[1]) + '</button>'; }).join('') + '</div>' + tzStrip();
+    pop.addEventListener('click', function (e) { var zb = e.target.closest('button[data-off]'); if (zb) changeZone(+zb.getAttribute('data-off')); });
+    document.body.appendChild(pop);
+    var r = btn.getBoundingClientRect(), w = pop.offsetWidth;
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+    pop.style.top = (r.bottom + 6) + 'px';
   }
   // Botones "i": las definiciones y notas metodológicas van en un popover, no escritas en la pantalla
   var INFO = {
     gen: 'Hoy vs baseline: promedio de los mismos días de la semana de las 4 semanas anteriores. Bookings, Búsquedas y Conversión no tienen target: se miden contra el baseline. NR y FVM no están disponibles casi en tiempo real. LoB según el canal (B2B2C; B2B = MIN, Agencias afiliadas y API; B2C), con la tabla de reconocimiento. B2C es la referencia: su variación contra su propio baseline; respeta país y producto, no el canal. La hora en curso viene parcial (barra más clara).',
+    upd: function () {
+      var d = S.data || {};
+      if (d.past) return 'Día cerrado (' + d.day + '): se muestra el día completo, sin actualización.';
+      return 'Se actualiza solo cada minuto con el último dato disponible del Datalake (el botón Actualizar fuerza la consulta). Las barras por hora incluyen la hora en curso, parcial (barra más clara). Los KPIs y las tablas comparan hoy contra el baseline hasta el último corte de 10 minutos cerrado: ahora ' + (d.cutAt || '—') + ' (' + (d.tz || '') + '), o sea, entran los datos hasta ese minuto y los posteriores se suman en el próximo corte.';
+    },
     b: 'Bookings = intentos de compra (thanks, checkout-recovery y checkout-cancel con transactionheader), contados una vez por transaction_id. No es el estado final de la reserva.',
     s: 'Búsquedas = flow search de USER_TRACKING. Las de B2B API casi no pasan por el sitio.',
-    g: 'GB = gb_usd de las ventas confirmadas (pln_sales_fact_nrt_sales) por hora de reserva; no es lo mismo que los intentos de Bookings. Target: el objetivo del día (Budget, Run Rate, Last Run Rate o Forecast, de los datos que carga el Daily) dividido en 24 partes iguales; "a la fecha" lo prorratea hasta el corte.',
+    g: 'GB = gb_usd de las ventas confirmadas (pln_sales_fact_nrt_sales) por hora de reserva; no es lo mismo que los intentos de Bookings. Target: el objetivo del día (Budget, Run Rate, Last Run Rate o Forecast, de los datos que carga el Daily) dividido en 24 partes iguales; lo prorratea hasta el corte.',
     c: 'Conversión = Bookings / Búsquedas. El baseline promedia la tasa de cada una de las 4 semanas.'
   };
   function info(k) { return '<button type="button" class="rt-i" data-info="' + k + '" aria-label="Más información">i</button>'; }
@@ -1099,7 +1115,7 @@
     var o = document.getElementById('rt-pop'), same = o && o._for === btn.getAttribute('data-info') + (btn.id || '');
     hideInfo(); if (same) return;
     var pop = document.createElement('div'); pop.id = 'rt-pop'; pop._for = btn.getAttribute('data-info') + (btn.id || '');
-    pop.textContent = INFO[btn.getAttribute('data-info')] || '';
+    var tx = INFO[btn.getAttribute('data-info')]; pop.textContent = (typeof tx === 'function' ? tx() : tx) || '';
     pop.style.cssText = 'position:fixed;z-index:9999;max-width:340px;padding:10px 12px;border-radius:8px;font-size:11.5px;line-height:1.5;background:var(--surface);color:var(--text);border:1px solid var(--border);box-shadow:0 6px 24px rgba(0,0,0,.18);text-transform:none;font-weight:400;letter-spacing:0';
     document.body.appendChild(pop);
     var r = btn.getBoundingClientRect(), w = pop.offsetWidth;
@@ -1193,7 +1209,7 @@
         ks.forEach(function (k) { h += tr(k, pg.kids[k].v, 'bk-row-child', 'bk-child', 24, ' data-grp="' + gid + '"'); });
       });
     }
-    return '<div class="tcard"><div class="card-hdr"><span class="card-ttl">' + title + ' — a la fecha</span></div>' +
+    return '<div class="tcard"><div class="card-hdr"><span class="card-ttl">' + title + '</span></div>' +
       '<table class="bk-table"><thead><tr><th>' + (b2c ? 'Región / País / Partner' : 'País / Producto') + '</th><th style="text-align:right">Actuals</th><th style="text-align:right">Baseline</th><th style="text-align:right">Delta</th><th style="text-align:right">Var.</th></tr></thead><tbody id="rt-tbl-' + m + '" data-rt-tb="1">' + h + '</tbody></table></div>';
   }
   // Total de una métrica de un conjunto de filas: [hoy a la fecha, baseline al mismo minuto]
@@ -1227,7 +1243,7 @@
       chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + chip(IC_CANAL, 'canal', canalList, 'Todos los canales') +
       '<button class="lob-btn' + (S.tzOpen ? ' active' : '') + '" data-act="tz" style="margin-left:10px" title="Zona horaria de las 24 barras, el corte y el día">Zona horaria · GMT' + (S.off > 0 ? '+' : '') + S.off + ' ' + (S.tzOpen ? '▴' : '▾') + '</button>' +
       '<button class="lob-btn' + (S.tgt === 'b2cl4w' ? ' active' : '') + '" data-tgt="' + (S.tgt === 'b2cl4w' ? 'budget' : 'b2cl4w') + '" style="margin-left:6px" title="Target B2C L4W: superpone el B2C promedio de las 4 semanas anteriores (eje derecho) en todos los gráficos">B2C L4W</button>' +
-      '<span class="bench-sub" style="margin-left:auto">Datos de las ' + new Date(S.data.generatedAt).toLocaleTimeString() + (S.data.past ? ' · día completo ' + esc(S.data.day) : ' · "a la fecha" hasta las ' + esc(S.data.cutAt)) + ' (' + esc(S.data.tz) + ')' + (S.error || S.data.refreshError ? ' · el último refresco falló: ' + esc(S.error || S.data.refreshError) : '') + '</span>' +
+      '<span class="bench-sub" style="margin-left:auto">Actualizado ' + new Date(S.data.generatedAt).toLocaleTimeString() + (S.data.past ? ' · día completo ' + esc(S.data.day) : ' · corte ' + esc(S.data.cutAt)) + ' (' + esc(S.data.tz) + ')' + (S.error || S.data.refreshError ? ' · el último refresco falló: ' + esc(S.error || S.data.refreshError) : '') + info('upd') + '</span>' +
       '<button class="lob-btn" data-act="refresh"' + (S.busy ? ' disabled' : '') + ' title="Vuelve a consultar solo los datos de hoy al Datalake (no toca el Actualizar reales)">' + (S.busy ? 'Actualizando…' : 'Actualizar') + '</button>';
 
     var rs = rows(), h = hourly(rs), sr = series(h), rsr2 = series(hourly(refRows())), T = totals(rs), R = totals(refRows()), hasGb = !S.data.gbError;
@@ -1248,22 +1264,22 @@
       if (isRef) l.push(['#f59e0b', 'B2C L4W (eje der.)']);
       return l;
     };
-    var tgInfo = gt != null ? { lbl: TGT_LBL[S.tgt] + ' a la fecha', txt: usd(gtCut), short: tshort, delta: vgt } : null;
+    var tgInfo = gt != null ? { lbl: TGT_LBL[S.tgt], txt: usd(gtCut), short: tshort, delta: vgt } : null;
     var noTgt = hasGb && gt == null && !isRef ? (S.canal ? ' · sin target: los objetivos no tienen canal' : (goalSrc() ? ' · sin ' + TGT_LBL[S.tgt] + ' para este filtro' : ' · target cargando (el Daily todavía lee sus datos)')) : '';
     if (hasGb && !isRef && !goalSrc() && !S.canal && (S.goalTries = (S.goalTries || 0) + 1) < 40) setTimeout(function () { if (active) render(); }, 3000);
-    if (isRef && hasGb) tgInfo = { lbl: 'B2C L4W a la fecha', txt: usd(R.g[1]), short: 'B2C', delta: null, legend: '', noDelta: true };
+    if (isRef && hasGb) tgInfo = { lbl: 'B2C L4W', txt: usd(R.g[1]), short: 'B2C', delta: null, legend: '', noDelta: true };
     var gbKpi = !hasGb ? '' : gt != null
-      ? kpiCard('GB — hoy a la fecha', usd(T.g[0]), vgt, TGT_LBL[S.tgt] + ' a la fecha ' + usd(gtCut), 'accent-purple', '', 'vs ' + tshort)
-      : kpiCard('GB — hoy a la fecha', usd(T.g[0]), vg, 'Baseline ' + usd(T.g[1]) + noTgt, 'accent-purple');
+      ? kpiCard('GB', usd(T.g[0]), vgt, TGT_LBL[S.tgt] + ' ' + usd(gtCut), 'accent-purple', '', 'vs ' + tshort)
+      : kpiCard('GB', usd(T.g[0]), vg, 'Baseline ' + usd(T.g[1]) + noTgt, 'accent-purple');
     hideInfo();
     Object.keys(charts).forEach(function (k) { try { charts[k].destroy(); } catch (e) {} delete charts[k]; });
-    body.innerHTML = tzPanel() + '<div class="content">' +
-      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights</span>' + info('gen') + '<div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div style="min-width:80px"></div></div>' +
+    body.innerHTML = '<div class="content">' +
+      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights' + info('gen') + '</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div style="min-width:80px"></div></div>' +
       '<div class="kpi-row" style="grid-template-columns:repeat(' + (hasGb ? 4 : 3) + ',1fr)">' +
-      kpiCard('Bookings — hoy a la fecha', nf(T.b[0]), vb, 'Baseline ' + nf(T.b[1]), 'accent-blue') +
-      kpiCard('Búsquedas — hoy a la fecha', nf(T.s[0]), vs, 'Baseline ' + nf(T.s[1]), 'accent-blue') +
+      kpiCard('Bookings', nf(T.b[0]), vb, 'Baseline ' + nf(T.b[1]), 'accent-blue') +
+      kpiCard('Búsquedas', nf(T.s[0]), vs, 'Baseline ' + nf(T.s[1]), 'accent-blue') +
       gbKpi +
-      kpiCard('Conversión — hoy a la fecha', cvTxt(cvT), vc, 'Baseline ' + cvTxt(cvB), 'accent-green') + '</div>' +
+      kpiCard('Conversión', cvTxt(cvT), vc, 'Baseline ' + cvTxt(cvB), 'accent-green') + '</div>' +
       '<div class="metric-charts">' +
       (hasGb ? mcCard('rt-c-g', 'GB por hora (USD)' + info('g'), usd(T.g[0]), vg, usd(T.g[1]), rg, tgInfo, legOf(true), tgtBtns) : '<div class="mc-card"><span class="bench-sub">GB no disponible: ' + esc(S.data.gbError) + '</span></div>') +
       mcCard('rt-c-b', 'Bookings por hora' + info('b'), nf(T.b[0]), vb, nf(T.b[1]), rb, null, legOf(false)) +
@@ -1278,6 +1294,7 @@
     if (hasGb) drawChart('rt-c-g', sr.g.tgt, budArr ? sr.g.base.map(function () { return null; }) : sr.g.base, budArr, isRef ? rsr2.g.base : null, false, '#5626e9');
     if (typeof window.bkApply_ === 'function') body.querySelectorAll('tbody[data-rt-tb]').forEach(window.bkApply_);
     drawChart('rt-c-c', sr.c.tgt, sr.c.base, null, isRef ? rsr2.c.base : null, true, '#8e5ff3');
+    if (S.tzOpen) showTz(); else hideTz();
   }
 
   // Cambia el día que se mira ('' = hoy en vivo). Cada día cerrado se consulta una vez y queda en caché en el servidor.
@@ -1292,6 +1309,7 @@
     if (!anchor) return;
     var v = document.createElement('div');
     v.id = 'view-realtime'; v.style.display = 'none';
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { hideInfo(); if (S.tzOpen) { S.tzOpen = false; hideTz(); render(); } } });
     var st = document.createElement('style'); st.textContent = '.rt-i{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-left:6px;border-radius:50%;border:1px solid var(--text-3);background:transparent;color:var(--text-3);font:italic 700 10px/1 serif;cursor:pointer;padding:0;text-transform:none;vertical-align:middle}.rt-i:hover{background:var(--primary-d);color:var(--secondary);border-color:var(--secondary)}'; document.head.appendChild(st);
     v.innerHTML = '<div class="fbar" id="rt-fbar"></div><div id="rt-body"></div>';
     anchor.parentNode.insertBefore(v, anchor.nextSibling);
@@ -1306,6 +1324,7 @@
     v.addEventListener('click', function (e) {
       var ib = e.target.closest('button[data-info]'); if (ib) { showInfo(ib); return; } hideInfo();
       if (e.target.closest('button[data-act="tz"]')) { S.tzOpen = !S.tzOpen; render(); return; }
+      if (S.tzOpen) { S.tzOpen = false; hideTz(); render(); }
       var rf = e.target.closest('button[data-act="refresh"]');
       if (rf) { load(true); return; }
       var dj = e.target.closest('button[data-dayjump]');
@@ -1315,8 +1334,6 @@
         var cur = S.data && S.data.day; if (!cur) return;
         setDay(new Date(Date.parse(cur + 'T00:00:00Z') + j * 86400e3).toISOString().slice(0, 10)); return;
       }
-      var zb = e.target.closest('button[data-off]');
-      if (zb) { S.off = +zb.getAttribute('data-off'); S.data = null; S.state = 'loading'; S.goalTries = 0; render(); load(); return; }
       var tb = e.target.closest('button[data-tgt]');
       if (tb) { S.tgt = tb.getAttribute('data-tgt'); render(); return; }
       var b = e.target.closest('button[data-lob]'); if (!b) return;
@@ -1338,7 +1355,7 @@
     var wrapped = function (view) {
       var v = el('view-realtime'), b = el('vnav-realtime');
       if (view !== 'realtime') {
-        active = false; clearInterval(timer); timer = null;
+        active = false; clearInterval(timer); timer = null; S.tzOpen = false; hideTz(); hideInfo();
         if (v) v.style.display = 'none';
         if (b) b.classList.remove('active');
         return orig.apply(this, arguments);
