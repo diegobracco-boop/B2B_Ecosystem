@@ -1010,9 +1010,11 @@
 
   // Filas [m, k, hr, cut, country, product, channel, n, seg] (m: b bookings, s búsquedas, g GB) del filtro actual
   function inLob(r) { return LOB_SEGS[S.lob].indexOf(r[8]) >= 0; }
+  // Canal = partner homologado (diccionario de la cartera de ComDev, como el Daily). Solo B2B2C; en B2B / API / HTML no hay filtro de canal.
+  function canalName(r) { var P = (S.data && S.data.partners) || {}; return P[r[6]] || ''; }
   function rows(skip) {
     return S.data.rows.filter(function (r) {
-      return inLob(r) && (skip === 'pais' || !S.pais || r[4] === S.pais) && (skip === 'prod' || !S.prod || r[5] === S.prod) && (skip === 'canal' || !S.canal || r[6] === S.canal);
+      return inLob(r) && (skip === 'pais' || !S.pais || r[4] === S.pais) && (skip === 'prod' || !S.prod || r[5] === S.prod) && (skip === 'canal' || !S.canal || canalName(r) === S.canal);
     });
   }
   // B2C es la vara (como en el Benchmark): mismos país y producto, sin el filtro de canal (los canales son de la LoB elegida)
@@ -1161,13 +1163,14 @@
     var gap = d != null && dRef != null ? d - dRef : null;
     return '<div class="kpi-ly" style="margin-top:5px">' + (pre || '') + 'B2C <span style="color:' + col(dRef) + '">' + pctTxt(dRef) + '</span> · brecha <span style="color:' + col(gap) + '">' + (gap == null ? '—' : (gap > 0 ? '+' : gap < 0 ? '−' : '') + Math.abs(gap).toFixed(1) + ' pp') + '</span></div>';
   }
+  // Solo lo que muestra el gráfico: Actuals + (con target elegido: el target y la variación contra él; si no: el baseline y su variación).
   function mcCard(id, title, today, delta, baseTxt, dRef, tg, leg, extra) {   // leg: [[color, texto], ...]
     return '<div class="mc-card"><div class="mc-hdr"><span class="mc-title" style="color:var(--secondary)">' + title + '</span><div class="mc-kpis">' +
       '<div class="mc-kpi"><span class="mc-kpi-lbl">Actuals</span><span class="mc-kpi-val">' + today + '</span></div>' +
-      '<div class="mc-kpi"><span class="mc-kpi-lbl">Baseline</span><span class="mc-kpi-val">' + baseTxt + '</span></div>' +
-      '<div class="mc-kpi"><span class="mc-kpi-lbl">Var.</span><span class="mc-kpi-delta" style="color:' + col(delta) + '">' + pctTxt(delta) + '</span></div>' +
-      (tg ? '<div class="mc-kpi"><span class="mc-kpi-lbl">' + esc(tg.lbl) + '</span><span class="mc-kpi-val">' + tg.txt + '</span></div>' + (tg.noDelta ? '' : '<div class="mc-kpi"><span class="mc-kpi-lbl">Var. vs ' + esc(tg.short) + '</span><span class="mc-kpi-delta" style="color:' + col(tg.delta) + '">' + pctTxt(tg.delta) + '</span></div>') : '') +
-      '<div class="mc-kpi"><span class="mc-kpi-lbl">B2C</span><span class="mc-kpi-delta" style="color:' + col(dRef) + '">' + pctTxt(dRef) + '</span></div></div>' +
+      (tg
+        ? '<div class="mc-kpi"><span class="mc-kpi-lbl">' + esc(tg.lbl) + '</span><span class="mc-kpi-val">' + tg.txt + '</span></div>' + (tg.noDelta ? '' : '<div class="mc-kpi"><span class="mc-kpi-lbl">Var. vs ' + esc(tg.short) + '</span><span class="mc-kpi-delta" style="color:' + col(tg.delta) + '">' + pctTxt(tg.delta) + '</span></div>')
+        : '<div class="mc-kpi"><span class="mc-kpi-lbl">Baseline</span><span class="mc-kpi-val">' + baseTxt + '</span></div>' +
+          '<div class="mc-kpi"><span class="mc-kpi-lbl">Var.</span><span class="mc-kpi-delta" style="color:' + col(delta) + '">' + pctTxt(delta) + '</span></div>') + '</div>' +
       '<div class="mc-leg">' + leg.map(function (l) { return '<span><span class="leg-dot" style="background:' + l[0] + '"></span>' + esc(l[1]) + '</span>'; }).join('') + '</div>' + (extra || '') + '</div>' +
       '<canvas id="' + id + '" height="60"></canvas></div>';
   }
@@ -1270,16 +1273,16 @@
     var body = el('rt-body'); if (!body) return;
     if (S.state === 'error') { body.innerHTML = '<div class="content"><div class="bench-sub" style="padding:48px 0;text-align:center">No se pudo leer el Datalake: ' + esc(S.error) + '</div></div>'; return; }
     if (!S.data) { body.innerHTML = '<div class="content"><div class="bench-sub" style="padding:48px 0;text-align:center">Consultando el Datalake…</div></div>'; return; }
-    var canales = {}; S.data.rows.forEach(function (r) { if (r[6] && inLob(r)) canales[r[6]] = 1; });
+    var canales = {}; if (S.lob === 'b2b2c') S.data.rows.forEach(function (r) { var n = canalName(r); if (n && inLob(r)) canales[n] = 1; });
     var canalList = Object.keys(canales).sort().map(function (c) { return [c, c]; });
+    var lobCtl = '<div class="lob-toggle">' + LOBS.map(function (l) { return '<button class="lob-btn' + (l[0] === S.lob ? ' active' : '') + '" data-lob="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>';
+    var dayCtl = '<span class="fbar-label" title="Mirar otro día (en la zona elegida): el baseline son los mismos días de la semana de las 4 semanas anteriores">Día</span>' + +
+      '<div class="lob-toggle"><button class="lob-btn" data-dayjump="-1" title="Día anterior">◀</button>' + +
+      '<input type="date" data-dayinput="1" value="' + esc(S.data.day || '') + '" max="' + esc(S.data.today || '') + '" style="background:var(--elevated);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 6px;font:inherit;font-size:12px">' + +
+      '<button class="lob-btn" data-dayjump="1" title="Día siguiente"' + (S.data.past ? '' : ' disabled') + '>▶</button>' + +
+      '<button class="lob-btn' + (S.data.past ? '' : ' active') + '" data-dayjump="0" title="Volver a hoy (en vivo)">Hoy</button></div>';
     el('rt-fbar').innerHTML = '<span class="fbar-label">Filtros</span>' +
-      '<div class="lob-toggle">' + LOBS.map(function (l) { return '<button class="lob-btn' + (l[0] === S.lob ? ' active' : '') + '" data-lob="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>' +
-      '<span class="fbar-label" title="Mirar otro día (en la zona elegida): el baseline son los mismos días de la semana de las 4 semanas anteriores">Día</span>' +
-      '<div class="lob-toggle"><button class="lob-btn" data-dayjump="-1" title="Día anterior">◀</button>' +
-      '<input type="date" data-dayinput="1" value="' + esc(S.data.day || '') + '" max="' + esc(S.data.today || '') + '" style="background:var(--elevated);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 6px;font:inherit;font-size:12px">' +
-      '<button class="lob-btn" data-dayjump="1" title="Día siguiente"' + (S.data.past ? '' : ' disabled') + '>▶</button>' +
-      '<button class="lob-btn' + (S.data.past ? '' : ' active') + '" data-dayjump="0" title="Volver a hoy (en vivo)">Hoy</button></div>' +
-      chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + chip(IC_CANAL, 'canal', canalList, 'Todos los canales') +
+      chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + (S.lob === 'b2b2c' ? chip(IC_CANAL, 'canal', canalList, 'Todos los partners') : '') +
       '<button class="lob-btn' + (S.tzOpen ? ' active' : '') + '" data-act="tz" style="margin-left:10px" title="Zona horaria de las 24 barras, el corte y el día">Zona horaria · GMT' + (S.off > 0 ? '+' : '') + S.off + ' ' + (S.tzOpen ? '▴' : '▾') + '</button>' +
       '<span class="bench-sub" style="margin-left:auto">Actualizado ' + new Date(S.data.generatedAt).toLocaleTimeString() + (S.data.past ? ' · día completo ' + esc(S.data.day) : ' · corte ' + esc(S.data.cutAt)) + ' (' + esc(S.data.tz) + ')' + (S.error || S.data.refreshError ? ' · el último refresco falló: ' + esc(S.error || S.data.refreshError) : '') + info('upd') + '</span>' +
       '<button class="lob-btn" data-act="refresh"' + (S.busy ? ' disabled' : '') + ' title="Vuelve a consultar solo los datos de hoy al Datalake (no toca el Actualizar reales)">' + (S.busy ? 'Actualizando…' : 'Actualizar') + '</button>';
@@ -1317,11 +1320,11 @@
     hideInfo();
     Object.keys(charts).forEach(function (k) { try { charts[k].destroy(); } catch (e) {} delete charts[k]; });
     body.innerHTML = '<div class="content">' +
-      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights' + info('gen') + '</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div style="min-width:80px"></div></div>' +
+      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights' + info('gen') + '</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div class="dm-group" style="margin-left:auto">' + lobCtl + '</div><div class="dm-group" style="margin-left:12px">' + dayCtl + '</div></div>' +
       '<div class="kpi-row" style="grid-template-columns:repeat(' + (hasGb ? 4 : 3) + ',1fr)">' +
+      gbKpi +
       kpiCard('Bookings', nf(T.b[0]), vb, 'Baseline ' + nf(T.b[1]), 'accent-blue') +
       kpiCard('Búsquedas', nf(T.s[0]), vs, 'Baseline ' + nf(T.s[1]), 'accent-blue') +
-      gbKpi +
       kpiCard('Conversión', cvTxt(cvT), vc, 'Baseline ' + cvTxt(cvB), 'accent-green') + '</div>' +
       (hasGb ? '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:2px 0 10px"><div style="grid-column:3">' + tgtBtns + '</div></div>' : '') +
       '<div class="metric-charts">' +
