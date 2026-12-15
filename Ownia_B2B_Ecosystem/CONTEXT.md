@@ -299,6 +299,7 @@ del ALB no es alcanzable desde la red de usuarios. Por eso `TRUSTED_IDENTITY_HEA
 | `REALES_AUTO_HORA` | opcional, "HH:MM" (hora de Argentina): activa la actualización automática diaria de reales (daily + managerial); ver "Actualización automática diaria". Sin él no hace nada. **No cargarlo hasta que se cierre la recarga del Run Rate** (bloque "En curso" de `CLAUDE.md`) |
 | `CAPTURAS_AUTO` | opcional, "D HH:MM" (0/7 = domingo, 1 = lunes…; hora de Argentina): capturas semanales automáticas, p.ej. `1 08:00`. Ver "Capturas semanales del Tracker". Sin él, solo el botón |
 | `CAPTURAS_USER_EMAIL` | opcional: identidad con la que la automática abre el Tracker (default `capturas-automaticas@despegar.com`) |
+| `CAPTURAS_WEBHOOK_URL` / `CAPTURAS_WEBHOOK_SECRET` | opcionales: al terminar bien, POST JSON (semana, mes, carpeta y archivos de Drive) a esa URL con el header `X-Webhook-Secret`; si el webhook falla la corrida queda en error (las fotos ya están en Drive) |
 | `CAPTURAS_FOLDER_ID` / `CAPTURAS_MIN_MEMORY_MB` | opcionales: otra carpeta de Drive (default: carpeta propia "Capturas semanales B2B", creada por el job y compartida con EQUIPO_B2B; el token drive.file no ve carpetas creadas a mano) / memoria libre mínima (default 1536, 0 = no chequear) |
 | `REALES_AUTO_ENTRADA` | `no` apaga solo la recuperación al entrar a la portada (queda la de la hora). Opcional; requiere `REALES_AUTO_HORA` |
 

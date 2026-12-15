@@ -108,6 +108,16 @@ function createCapturasJob(cfg, opts = {}) {
   const chromiumPath = opts.chromiumPath || cfgVal('CHROMIUM_PATH') || '/usr/bin/chromium';
   const capturar = opts.capturar || ((o) => require('./capturas-browser').capturar(o));   // lazy: playwright-core solo cuando se usa
   const subir = opts.subir || ((o) => require('./capturas-drive').subirCapturas(o));
+  const fetchFn = opts.fetch || fetch;
+  // Webhook al terminar bien (CAPTURAS_WEBHOOK_URL + CAPTURAS_WEBHOOK_SECRET, que va en el header X-Webhook-Secret). Sin URL, no avisa.
+  async function avisarWebhook(datos) {
+    const url = cfgVal('CAPTURAS_WEBHOOK_URL');
+    if (!url) return;
+    const headers = { 'Content-Type': 'application/json' };
+    if (cfgVal('CAPTURAS_WEBHOOK_SECRET')) headers['X-Webhook-Secret'] = cfgVal('CAPTURAS_WEBHOOK_SECRET');
+    const r = await fetchFn(url, { method: 'POST', headers, body: JSON.stringify(datos), signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error(`El webhook respondió ${r.status}.`);
+  }
   const memoryMb = opts.memoryMb !== undefined ? opts.memoryMb : containerMemoryMb();
   const minMemoryMb = cfgVal('CAPTURAS_MIN_MEMORY_MB') !== '' ? Number(cfgVal('CAPTURAS_MIN_MEMORY_MB')) : MIN_MEMORY_MB;
   const carpetaPadre = cfgVal('CAPTURAS_FOLDER_ID') || CARPETA_DRIVE || null;
@@ -183,6 +193,14 @@ function createCapturasJob(cfg, opts = {}) {
         const up = await subir({ secrets, carpetaPadre, raiz: CARPETA_RAIZ, compartir: require('./modules').EQUIPO_B2B, nombreCarpeta: carpeta, archivos });
         run.carpetaUrl = up.carpetaUrl;
         if (run.fallidas.length) throw new Error(`Faltaron ${run.fallidas.length} de ${CAPTURAS.length}: ` + run.fallidas.map((f) => `${f.nombre} (${f.error})`).join(' · '));
+        paso('Avisando al webhook');
+        try {
+          await avisarWebhook({ evento: 'capturas_semanales', semana: periodo.etiqueta, mes: periodo.mes, carpeta, carpetaUrl: up.carpetaUrl,
+            carpetaId: up.carpetaId, archivos: (up.archivos || []).map((f) => ({ nombre: f.nombre, id: f.id, url: `https://drive.google.com/file/d/${f.id}/view` })),
+            auto, por: run.by });
+        } catch (e) {
+          throw new Error('Las capturas se subieron a Drive pero falló el aviso al webhook: ' + ((e && e.message) || e));
+        }
         Object.assign(run, { state: 'ok', paso: 'Listo' });
         ultimaOk = { dia: diaEn(t0, tz), min: minEn(t0, tz) };
       } catch (e) {
