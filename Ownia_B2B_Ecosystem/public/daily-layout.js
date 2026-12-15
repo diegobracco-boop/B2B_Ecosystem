@@ -1281,6 +1281,7 @@
       '<input type="date" data-dayinput="1" value="' + esc(S.data.day || '') + '" max="' + esc(S.data.today || '') + '" style="background:var(--elevated);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 6px;font:inherit;font-size:12px">' +
       '<button class="lob-btn" data-dayjump="1" title="Día siguiente"' + (S.data.past ? '' : ' disabled') + '>▶</button>' +
       '<button class="lob-btn' + (S.data.past ? '' : ' active') + '" data-dayjump="0" title="Volver a hoy (en vivo)">Hoy</button></div>';
+    var tc = el('rt-topctl'); if (tc) tc.innerHTML = '<div class="dm-group">' + lobCtl + '</div><div class="dm-group" style="margin-left:10px">' + dayCtl + '</div>';
     el('rt-fbar').innerHTML = '<span class="fbar-label">Filtros</span>' +
       chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + (S.lob === 'b2b2c' ? chip(IC_CANAL, 'canal', canalList, 'Todos los partners') : '') +
       '<button class="lob-btn' + (S.tzOpen ? ' active' : '') + '" data-act="tz" style="margin-left:10px" title="Zona horaria de las 24 barras, el corte y el día">Zona horaria · GMT' + (S.off > 0 ? '+' : '') + S.off + ' ' + (S.tzOpen ? '▴' : '▾') + '</button>' +
@@ -1320,7 +1321,7 @@
     hideInfo();
     Object.keys(charts).forEach(function (k) { try { charts[k].destroy(); } catch (e) {} delete charts[k]; });
     body.innerHTML = '<div class="content">' +
-      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights' + info('gen') + '</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div class="dm-group" style="margin-left:auto">' + lobCtl + '</div><div class="dm-group" style="margin-left:12px">' + dayCtl + '</div></div>' +
+      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights' + info('gen') + '</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div></div>' +
       '<div class="kpi-row" style="grid-template-columns:repeat(' + (hasGb ? 4 : 3) + ',1fr)">' +
       gbKpi +
       kpiCard('Bookings', nf(T.b[0]), vb, 'Baseline ' + nf(T.b[1]), 'accent-blue') +
@@ -1386,6 +1387,25 @@
       var b = e.target.closest('button[data-lob]'); if (!b) return;
       S.lob = b.getAttribute('data-lob'); S.canal = ''; render();
     });
+    // LoB y día van arriba, en la barra superior (solo se ven en Real Time); los eventos se atienden acá porque quedan fuera de la vista.
+    var th = el('theme-btn');
+    if (th && !el('rt-topctl')) {
+      var tcx = document.createElement('div');
+      tcx.id = 'rt-topctl'; tcx.style.cssText = 'display:none;align-items:center;margin-left:auto;flex-shrink:0';
+      th.parentNode.insertBefore(tcx, th);
+      tcx.addEventListener('change', function (e) { var di = e.target.closest('input[data-dayinput]'); if (di) setDay(di.value); });
+      tcx.addEventListener('click', function (e) {
+        var dj = e.target.closest('button[data-dayjump]');
+        if (dj && !dj.disabled) {
+          var j = +dj.getAttribute('data-dayjump');
+          if (j === 0) { setDay(''); return; }
+          var cur = S.data && S.data.day; if (!cur) return;
+          setDay(new Date(Date.parse(cur + 'T00:00:00Z') + j * 86400e3).toISOString().slice(0, 10)); return;
+        }
+        var b = e.target.closest('button[data-lob]'); if (!b) return;
+        S.lob = b.getAttribute('data-lob'); S.canal = ''; render();
+      });
+    }
     var nav = document.querySelector('.view-nav');
     if (nav && !el('vnav-realtime')) {
       var btn = document.createElement('button');
@@ -1404,6 +1424,7 @@
       // En Real Time no hay filtros ni half ni solapas de la derecha: se ocultan y se devuelven al salir (antes de que orig los reacomode).
       var RT_HIDE = ['ow-flt', 'b2bc-top-ctls', 'ow-nav-right'];
       if (view !== 'realtime') RT_HIDE.forEach(function (id) { var n = el(id); if (n) n.style.display = ''; });
+      var rtc = el('rt-topctl'); if (rtc) rtc.style.display = view === 'realtime' ? 'flex' : 'none';
       if (view !== 'realtime') {
         active = false; clearInterval(timer); timer = null; S.tzOpen = false; hideTz(); hideInfo();
         if (v) v.style.display = 'none';
