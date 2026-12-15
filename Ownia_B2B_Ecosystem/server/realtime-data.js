@@ -40,7 +40,8 @@ function clock(nowMs, off = -3, pastDay = null) {
   const hr = loc.getUTCHours(), slot = Math.floor(loc.getUTCMinutes() / 10);
   return { loc, off, day: iso(loc), hr, slot, cutAt: `${pad(hr)}:${pad(slot * 10)}` };
 }
-const dayOf = (clk, k) => iso(new Date(clk.loc.getTime() - 7 * k * 86400e3));
+// k = 1..4: mismo día de la semana de las 4 semanas anteriores (L4W); k = 5: el mismo día de la semana del año anterior (364 días atrás, YoY).
+const dayOf = (clk, k) => iso(new Date(clk.loc.getTime() - (k === 5 ? 364 : 7 * k) * 86400e3));
 const nextDay = (d) => iso(new Date(new Date(d + 'T00:00:00Z').getTime() + 86400e3));
 
 // canal → línea de negocio (B2B2C, B2B MIN = Agencias afiliadas, B2B API, B2C) como el Daily: tabla de reconocimiento, últimos 90 días.
@@ -75,7 +76,7 @@ function hrCut(part, clk, ts) {
   if (part === 'partial') return { hr: '-1', cut: `CAST(minute(${ts}) / 10 AS integer)` };
   return { hr: `hour(${ts})`, cut: part === 'today' ? `date_format(${ts}, '%H:%i') < '${clk.cutAt}'` : 'true' };
 }
-const ksOf = (part) => (part === 'today' ? [0] : [1, 2, 3, 4]);
+const ksOf = (part) => (part === 'today' ? [0] : [1, 2, 3, 4, 5]);
 
 function trackingSql(nowMs, chmap, part, off = -3, pastDay = null) {
   const clk = clock(nowMs, off, pastDay), ks = ksOf(part), hc = hrCut(part, clk, 'ts');
