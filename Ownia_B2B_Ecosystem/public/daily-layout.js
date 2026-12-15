@@ -1191,13 +1191,13 @@
   // Hoy a la fecha vs baseline al mismo minuto. B2B2C: región > país > partner (diccionario de partners de la cartera de ComDev);
   // B2B: país > producto.
   function sheet(title, m, isUsd) {
-    var conv = m === 'c', f = conv ? function (x) { return (x * 100).toFixed(2) + '%'; } : isUsd ? usd : nf, P = S.data.partners || {}, b2c = S.lob === 'b2b2c';
+    var yoy = S.cmp[m] === 'yoy', conv = m === 'c', f = conv ? function (x) { return (x * 100).toFixed(2) + '%'; } : isUsd ? usd : nf, P = S.data.partners || {}, b2c = S.lob === 'b2b2c';
     var root = { v: [0, 0, 0, 0], kids: {} }, tot = [0, 0, 0, 0];   // conversión: [bookings hoy, bookings L4W, búsquedas hoy, búsquedas L4W]
     var gp = m === 'g' ? goalByPais() : null, frac = S.gFrac != null ? S.gFrac : dayFrac();   // GB con target elegido: la 2ª columna es el target al corte, no el baseline
     function add(o, key, i, val) { var a = o[key] || (o[key] = { v: [0, 0, 0, 0], kids: {} }); a.v[i] += val; return a; }
-    rows().forEach(function (r) {
+    rows(null, yoy).forEach(function (r) {
       if (!r[3] || (conv ? r[0] !== 'b' && r[0] !== 's' : r[0] !== m)) return;
-      var i = (r[1] === 0 ? 0 : 1) + (conv && r[0] === 's' ? 2 : 0), val = i % 2 === 0 ? r[7] : r[7] / 4;
+      var i = (r[1] === 0 ? 0 : 1) + (conv && r[0] === 's' ? 2 : 0), val = i % 2 === 0 || yoy ? r[7] : r[7] / 4;
       if (gp && i === 1) return;
       tot[i] += val;
       if (b2c) {
@@ -1266,7 +1266,7 @@
       });
     }
     return '<div class="tcard"><div class="card-hdr"><span class="card-ttl">' + title + '</span></div>' +
-      '<table class="bk-table"><thead><tr><th>' + (b2c ? 'Región / País / Partner' : 'País / Producto') + '</th><th style="text-align:right">Actuals</th><th style="text-align:right">' + (gp ? esc(TGT_LBL[S.tgt]) : 'L4W') + '</th><th style="text-align:right">Delta</th><th style="text-align:right">Var.</th></tr></thead><tbody id="rt-tbl-' + m + '" data-rt-tb="1">' + h + '</tbody></table></div>';
+      '<table class="bk-table"><thead><tr><th>' + (b2c ? 'Región / País / Partner' : 'País / Producto') + '</th><th style="text-align:right">Actuals</th><th style="text-align:right">' + (gp ? esc(TGT_LBL[S.tgt]) : yoy ? 'YoY' : 'L4W') + '</th><th style="text-align:right">Delta</th><th style="text-align:right">Var.</th></tr></thead><tbody id="rt-tbl-' + m + '" data-rt-tb="1">' + h + '</tbody></table></div>';
   }
   // Total de una métrica de un conjunto de filas: [hoy a la fecha, baseline al mismo minuto]
   function agg(rs, m) {
