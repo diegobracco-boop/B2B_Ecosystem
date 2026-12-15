@@ -64,12 +64,11 @@ test('nombres: subcarpeta = fecha de Argentina + semana cerrada; archivos numera
 });
 
 // Job con capturar / subir falsos. `fallan`: índices de capturas que vuelven error.
-function mk({ secrets = SECRETS, at = '2026-12-14T12:00:00', fallan = [], ocupado = null, graceMs = 0, subirFalla = null, webhookStatus = 200 } = {}) {
+function mk({ secrets = SECRETS, at = '2026-12-14T12:00:00', fallan = [], ocupado = null, graceMs = 0, subirFalla = null } = {}) {
   const clock = { t: utc(at) };
-  const calls = { capturar: [], subir: [], webhook: [] };
+  const calls = { capturar: [], subir: [] };
   const job = createCapturasJob({ secrets, PORT: 8123, BASE_PATH: '/b2b-ecosystem', TRUSTED_IDENTITY_HEADER: 'x-test-email', TIME_ZONE: TZ }, {
     now: () => new Date(clock.t), memoryMb: null, graceMs, ocupado: () => ocupado,
-    fetch: async (url, init) => { calls.webhook.push({ url, init }); return { ok: webhookStatus < 400, status: webhookStatus }; },
     capturar: async (o) => { calls.capturar.push(o); return o.capturas.map((c, i) => { o.onCaptura(); return fallan.includes(i) ? { error: 'sin datos' } : { png: Buffer.from('png' + i) }; }); },
     subir: async (o) => { calls.subir.push(o); if (subirFalla) throw new Error(subirFalla); return { carpetaId: 'F1', carpetaUrl: 'https://drive.google.com/drive/folders/F1' }; },
   });
@@ -101,29 +100,6 @@ test('corrida manual: captura con la identidad de quien tocó el botón y sube l
   assert.equal(s.nombreCarpeta, '2026-12-14 (2026-W50)');
   assert.deepEqual(s.archivos.map((a) => a.nombre)[4], '05_Weekly_Summary_B2B_HTML_GD.png');
   assert.equal(s.archivos.length, 5);
-});
-
-test('webhook: al terminar bien avisa con X-Webhook-Secret; si falla, queda en error; sin URL no llama', async () => {
-  const conHook = { ...SECRETS, CAPTURAS_WEBHOOK_URL: 'https://hook.test/x', CAPTURAS_WEBHOOK_SECRET: 's3cr3t' };
-  let m = mk({ secrets: conHook });
-  m.job.start('ana@despegar.com');
-  await until(() => m.job.status().state !== 'running');
-  assert.equal(m.job.status().state, 'ok', m.job.status().error);
-  const w = m.calls.webhook[0];
-  assert.equal(w.url, 'https://hook.test/x');
-  assert.equal(w.init.headers['X-Webhook-Secret'], 's3cr3t');
-  const body = JSON.parse(w.init.body);
-  assert.equal(body.semana, '2026-W50');
-  assert.equal(body.carpetaUrl, 'https://drive.google.com/drive/folders/F1');
-  m = mk({ secrets: conHook, webhookStatus: 500 });
-  m.job.start('ana@despegar.com');
-  await until(() => m.job.status().state !== 'running');
-  assert.equal(m.job.status().state, 'error');
-  assert.match(m.job.status().error, /webhook respondió 500/);
-  m = mk();
-  m.job.start('ana@despegar.com');
-  await until(() => m.job.status().state !== 'running');
-  assert.equal(m.calls.webhook.length, 0);
 });
 
 test('si una captura falla, sube las demás y queda en error con el detalle (y el link a la carpeta)', async () => {
