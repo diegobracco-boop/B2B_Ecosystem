@@ -386,7 +386,7 @@ test('Real Time del Daily (en desarrollo): solo el equipo B2B ve el botón y los
   assert.match(eq.text, /daily-layout\.js[^>]*data-equipo="1"/);
   const srv = await listen(createApp({ BASE_PATH: BASE, TRUSTED_IDENTITY_HEADER: 'x-test-email', fileStore: null, realtime: { get: async () => ({ ok: 1 }) } }));
   try {
-    assert.equal((await request(srv, 'GET', `${BASE}/realtime/data`, { headers: { 'x-test-email': 'chief@despegar.com' } })).status, 403);
+    assert.equal((await request(srv, 'GET', `${BASE}/realtime/data`, { headers: { 'x-test-email': 'chief@despegar.com' } })).status, 200);
     const d = await request(srv, 'GET', `${BASE}/realtime/data`, { headers: { 'x-test-email': EQUIPO_B2B[0] } });
     assert.equal(d.status, 200);
     assert.deepEqual(JSON.parse(d.text), { ok: 1 });

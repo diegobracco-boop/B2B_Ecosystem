@@ -954,10 +954,7 @@
  */
 (function () {
   'use strict';
-  // Solo para el equipo que la desarrolla (2026-12-05, Diego): el servidor marca el <script> con data-equipo="1" (EQUIPO_B2B de
-  // server/modules.js) y /realtime/data responde 403 al resto. Sin la marca no se arma ni el botón ni la vista.
-  var RT_OK = !!(document.currentScript && document.currentScript.getAttribute('data-equipo') === '1');
-  if (!RT_OK) return;
+  // Visible para todos los que abren el Daily (desde 2026-12-15; antes solo el equipo B2B, data-equipo="1").
   var PAISES = [['BR', 'Brasil'], ['MX', 'México'], ['AR', 'Argentina'], ['CO', 'Colombia'], ['CL', 'Chile'], ['PE', 'Perú'], ['OT', 'Otros']];
   var PRODS = [['flights', 'Flights'], ['hotels', 'Hotels'], ['combinedproducts', 'Packs'], ['activities', 'Activities'], ['transfers', 'Transfers'], ['insurance', 'Insurance'], ['cart', 'Cart'], ['other', 'Otros']];
   var SEGS = [['b2b2c', 'B2B2C'], ['min', 'B2B MIN · Agencias'], ['api', 'B2B API'], ['b2c', 'B2C'], ['otro', 'Sin clasificar']];

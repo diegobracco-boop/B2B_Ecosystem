@@ -532,8 +532,7 @@ function createApp(opts = {}) {
       if (!identity.email) return unauthorized(res);
       const dmod = findModule('daily');
       if (!dmod || !mayOpen(dmod, identity)) return forbidden(res);
-      // En desarrollo (2026-12-05, Diego): solo el equipo que lo desarrolla (EQUIPO_B2B). El botón tampoco aparece para el resto.
-      if (!isTeam(identity)) return sendJson(res, 403, { error: 'Real Time está en desarrollo: solo lo ve el equipo B2B', name: 'Forbidden' });
+      // Abierto a todos los que pueden abrir el Daily (2026-12-15).
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
       if (!realtime) return sendJson(res, 404, { error: 'No encontrado' });
       try {
