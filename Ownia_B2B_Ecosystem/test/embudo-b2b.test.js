@@ -74,6 +74,18 @@ test('filtros por canal y país', () => {
   assert.strictEqual(api('pais=Narnia').q.pais, '');   // un valor que no está en los datos se ignora
 });
 
+test('productos: los del canal elegido, sin "Otros" (abiertos por producto)', () => {
+  const j = JSON.parse(JSON.stringify(JSON_));
+  j.cohortes.rows = j.cohortes.rows.map((r) => r.slice(0, 5).concat([r[5] * 1e4, r[6] * 1e4]));   // a escala real (el piso es US$ 100 k)
+  j.cohortes.rows.push(['2026-10', 'HTML', 'Brasil', 'Autos', 'Reconocido', 3e5, 2e5], ['2026-10', 'HTML', 'Brasil', 'Actividades', 'Reconocido', 7e5, 5e5],
+    ['2026-10', 'API', 'Argentina', 'Autos', 'Cancelado', 5e4, 0]);
+  const get = (qs) => { _reset(); return embudoApi(store(j), new URLSearchParams(qs)); };
+  assert.deepStrictEqual(get('canal=HTML').options.productos, ['Vuelos', 'Actividades', 'Autos']);   // fijos primero, el resto por vendido
+  assert.deepStrictEqual(get('canal=API').options.productos, ['Hoteles']);                           // API Autos con US$ 50 k: debajo del piso
+  assert.strictEqual(get('canal=HTML&producto=Autos').embudo[0].gb, 3e5);
+  assert.strictEqual(get('canal=API&producto=Autos').q.producto, '');                                 // producto que el canal no vende: se ignora
+});
+
 test('puente: GD y RI del mes, y el RI abierto por mes de venta', () => {
   const p = api('mes=2026-10').puente;
   assert.strictEqual(p.vendido, 200);
@@ -85,6 +97,11 @@ test('puente: GD y RI del mes, y el RI abierto por mes de venta', () => {
   assert.strictEqual(o['Vendido 2 meses antes'], 30);
   assert.strictEqual(o['Vendido 6 meses antes o más'], 20);
   assert.strictEqual(p.origen.reduce((a, x) => a + x.gb, 0), p.ri);
+  // Vendido del mes: lo reconocido se parte en "en el mes" (cosecha venta = reconocimiento) y "después"; suma el vendido
+  const v = Object.fromEntries(p.vendidoPor.map((x) => [x.lbl, x.gb]));
+  assert.strictEqual(v['Reconocido en el mes'], 95);
+  assert.strictEqual(v['Reconocido después'], 20);
+  assert.strictEqual(p.vendidoPor.reduce((a, x) => a + x.gb, 0), p.vendido);
 });
 
 test('paises: total al final y suma de los países', () => {
@@ -108,17 +125,35 @@ test('sin archivo: error claro', () => {
   assert.throws(() => embudoApi({ findByName: () => [] }, new URLSearchParams()), /embudo_b2b\.json/);
 });
 
-test('gradiente: cancelado real vs lo que descuenta el gradiente, en US$, y meses maduros', () => {
+test('gradiente: archivo sin viajo -> compara sobre todo lo vendido del mes', () => {
   const g = api('').gradiente;
+  assert.strictEqual(g.conCheckin, false);
   const oct = g.rows.find((r) => r.mes === '2026-10');
+  assert.strictEqual(oct.base, 200);
   assert.strictEqual(oct.canc, 60);           // 50 API + 10 HTML
   assert.strictEqual(oct.cancGrad, 200 - 133);
   assert.strictEqual(oct.dif, 60 - 67);
-  assert.strictEqual(oct.madura, false);      // 20 a reconocer + 5 pendiente = 12,5% abierto
-  const nov = g.rows.find((r) => r.mes === '2026-11');
-  assert.strictEqual(nov.madura, true);       // todo reconocido
-  assert.strictEqual(g.maduros.meses, 1);
-  assert.strictEqual(g.maduros.canc, 0);
+  assert.strictEqual(g.resumen.meses, 1);   // solo nov (oct no está completo: 25 de 200 sin viajar)
+});
+
+test('gradiente: real y gradiente sobre lo que ya hizo check-in (viajo = S)', () => {
+  const j = JSON.parse(JSON.stringify(JSON_));
+  j.cohortes = { cols: ['mes_venta', 'canal', 'pais', 'producto', 'etapa', 'viajo', 'gb_bruto', 'gb_gd'], rows: [
+    ['2026-10', 'API', 'Argentina', 'Hoteles', 'Cancelado', 'S', 30, 18],
+    ['2026-10', 'API', 'Argentina', 'Hoteles', 'Cancelado', 'N', 20, 11],   // canceló pero su check-in no pasó: afuera
+    ['2026-10', 'API', 'Argentina', 'Hoteles', 'Reconocido', 'S', 70, 52],
+    ['2026-10', 'API', 'Argentina', 'Hoteles', 'A reconocer', 'N', 80, 50],
+  ] };
+  const g = (_reset(), embudoApi(store(j), new URLSearchParams(''))).gradiente;
+  assert.strictEqual(g.conCheckin, true);
+  const oct = g.rows.find((r) => r.mes === '2026-10');
+  assert.strictEqual(oct.vendido, 200);
+  assert.strictEqual(oct.base, 100);          // solo lo que ya viajó
+  assert.strictEqual(oct.canc, 30);
+  assert.strictEqual(oct.cancGrad, 100 - 70); // base − GD de esa base
+  assert.strictEqual(oct.viajo, 50);
+  assert.strictEqual(oct.completo, false);
+  assert.strictEqual(g.resumen, null);   // ningún mes completo
 });
 
 test('cosecha: lag entre venta y reconocimiento, acumulado y meses futuros', () => {
@@ -160,4 +195,35 @@ test('conciliacion: de GD a RI del mes cierra exacto', () => {
   assert.strictEqual(p.ri, 160);
   assert.strictEqual(c.mes.cierre, 0);
   assert.ok(c.serie.length >= 1);
+});
+
+test('activos, agencias y resumen regional (tablas de 2026-12-15)', () => {
+  const j = JSON.parse(JSON.stringify(JSON_));
+  j.activos = { cols: ['canal', 'pais', 'producto', 'agencia', 'ventana', 'mes_checkin', 'gb', 'reservas'], rows: [
+    ['HTML', 'Brasil', 'Hoteles', 'AG1', '01-07', '2026-11', 10, 2],
+    ['HTML', 'Brasil', 'Hoteles', 'AG1', '90+', '2027-03', 30, 3],
+    ['HTML', 'Brasil', 'Hoteles', 'AG2', 'vencido', '2026-10', 5, 1],
+    ['API', 'Argentina', 'Hoteles', 'AG3', '16-30', '2026-12', 7, 1],
+  ] };
+  j.agencias = { cols: ['canal', 'pais', 'producto', 'agencia', 'gb_base', 'gb_canc', 'gb_gd', 'reservas', 'reservas_canc'], rows: [
+    ['HTML', 'Brasil', 'Hoteles', 'AG1', 100000, 60000, 70000, 10, 6],
+    ['HTML', 'Brasil', 'Vuelos', 'AG1', 20000, 0, 18000, 4, 0],
+    ['HTML', 'Brasil', 'Hoteles', 'AG2', 200000, 40000, 150000, 20, 4],
+    ['HTML', 'Brasil', 'Hoteles', 'AG4', 10000, 10000, 5000, 1, 1],
+  ] };
+  j.agencias_dim = { cols: ['agencia', 'nombre', 'grupo', 'kam', 'director'], rows: [['AG1', 'Agencia Uno', '', 'kam1', 'dir1']] };
+  const r = (_reset(), embudoApi(store(j), new URLSearchParams('canal=HTML')));
+  const a = r.activos;
+  assert.strictEqual(a.gb, 45);
+  assert.strictEqual(a.prox, 10);                       // solo la ventana 01-07 (el API queda afuera por el canal)
+  assert.strictEqual(a.agencias.length, 1);
+  assert.strictEqual(a.agencias[0].nombre, 'Agencia Uno');
+  const g = r.agencias;
+  assert.strictEqual(g.porRatio.length, 2);             // AG4 no llega al mínimo de volumen
+  assert.strictEqual(g.porRatio[0].agencia, 'AG1');     // 60 / 120 = 50% > 20%
+  assert.strictEqual(g.porRatio[0].exceso, 60000 - (120000 - 88000));
+  assert.strictEqual(g.porRatio[1].enCartera, false);
+  assert.ok(r.regional.rows.length >= 1);
+  assert.strictEqual(r.regional.total.pais, 'Total');
+  assert.strictEqual((_reset(), embudoApi(store(j), new URLSearchParams('pais=Brasil'))).regional, null);
 });

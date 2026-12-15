@@ -4,8 +4,9 @@
 // (server/embudo-b2b-page.js) solo dibuja.
 //
 // Fuente: embudo_b2b.json en la carpeta del Daily (Daily_Dashboard/embudo_b2b_sync.py, con las reglas B2B GD / RI de daily_sync.py):
-//   - cohortes [mes_venta, canal, pais, producto, etapa, gb_bruto, gb_gd]: lo vendido por mes de venta y su estado de HOY
-//     (Cancelado / Pendiente / Reconocido / A reconocer), en bruto y × gradiente (= el GD del Daily).
+//   - cohortes [mes_venta, canal, pais, producto, etapa, viajo, gb_bruto, gb_gd]: lo vendido por mes de venta y su estado de HOY
+//     (Cancelado / Pendiente / Reconocido / A reconocer), en bruto y × gradiente (= el GD del Daily). viajo = 'S' si el
+//     check-in ya pasó (cancelada o no); falta en los archivos anteriores al 2026-12-15.
 //   - ri [mes_ri, canal, pais, producto, mes_venta, gb_ri]: el RI del Daily por mes de reconocimiento y mes de venta.
 //   - cosecha [mes_venta, mes_ri, canal, pais, producto, gb_bruto]: lo confirmado por mes de venta y mes de reconocimiento,
 //     incluidos los meses futuros (viajes ya programados).
@@ -16,9 +17,9 @@
 //   - embudo (árbol en la página): lo vendido entre desde y hasta (meses de venta) por etapa, y el GD del Daily.
 //   - puente: un mes: lo vendido ese mes y qué pasó con eso, el GD y el RI, y el RI abierto por cuántos meses antes se vendió.
 //   - paises: por país, vendido del período con su estado, y el GD y el RI del Daily en esos mismos meses.
-//   - gradiente: por mes de venta, en US$: lo que se canceló de verdad contra lo que el GD da por cancelado (vendido − GD).
-//     Un mes es "maduro" cuando lo que todavía se puede cancelar (pendiente + confirmado sin viajar) es <= MADURO_PCT de lo
-//     vendido; el resumen compara solo esos meses (en los recientes la cancelación real todavía sube).
+//   - gradiente: por mes de venta, en US$, sobre lo que YA HIZO CHECK-IN: lo que se canceló de verdad contra lo que el GD da
+//     por cancelado (vendido − GD), los dos sobre esa misma base. Un mes es "completo" cuando ya viajó >= 100 − MADURO_PCT %
+//     de lo vendido; el resto se muestra como parcial. El resumen suma solo los meses completos.
 //   - cosecha: aging entre la venta y el reconocimiento: por mes de venta, qué parte de lo confirmado se reconoce en el mismo
 //     mes (M0), al mes siguiente (M1)... hasta M6, y después M7-12 y M13+. Las celdas posteriores al último día con datos son viajes programados.
 //   - pagos: HTML por medio de pago (agrupado): vendido, % cancelado y pendiente, y el descuento del gradiente.
@@ -26,7 +27,9 @@ const DAILY_FOLDER_ID = '1lWzfqweyV6Kz1ERkL85ikFcmzmKwGwwh';
 const FILE_NAME = 'embudo_b2b.json';
 const ETAPAS = ['Cancelado', 'Pendiente', 'Reconocido', 'A reconocer'];
 const CANALES = ['HTML', 'API'];
-const PRODUCTOS = ['Hoteles', 'Vuelos', 'Paquetes', 'Otros'];
+// Productos: los tres grandes primero; el resto (antes "Otros") viene abierto por buy_type_code y va ordenado por lo vendido.
+const PRODUCTOS_FIJOS = ['Hoteles', 'Vuelos', 'Paquetes'];
+const MIN_GB_PRODUCTO = 100000;   // US$ vendidos en todo el archivo para aparecer en la lista de un canal (saca los restos casi en cero)
 // RI de un mes según cuántos meses antes se vendió
 const ORIGEN = [[0, 'Vendido ese mes'], [1, 'Vendido 1 mes antes'], [2, 'Vendido 2 meses antes'], [5, 'Vendido 3 a 5 meses antes'], [Infinity, 'Vendido 6 meses antes o más']];
 
@@ -68,7 +71,22 @@ function parse(json) {
   const cos = json.cosecha ? table(json.cosecha) : [], pag = json.pagos ? table(json.pagos) : [];
   const meses = [...new Set(coh.map((r) => r.mes_venta))].sort();
   const paises = [...new Set(coh.map((r) => r.pais).concat(ri.map((r) => r.pais)))].filter(Boolean).sort();
-  return { coh, ri, cos, pag, meses, paises, hasta: json.hasta || '', desde: json.desde || '', actualizado: json.actualizado || '', memo: new Map() };
+  // Productos con venta, por canal ('' = los dos): API vende casi solo Hoteles y no tiene sentido ofrecerle el resto.
+  const productos = {};
+  ['', ...CANALES].forEach((canal) => {
+    const gb = new Map();
+    coh.forEach((r) => { if (r.producto && (!canal || r.canal === canal)) gb.set(r.producto, (gb.get(r.producto) || 0) + (+r.gb_bruto || 0)); });
+    const con = [...gb.keys()].filter((p) => gb.get(p) >= MIN_GB_PRODUCTO);
+    productos[canal] = PRODUCTOS_FIJOS.filter((p) => con.includes(p))
+      .concat(con.filter((p) => !PRODUCTOS_FIJOS.includes(p)).sort((a, b) => gb.get(b) - gb.get(a)));
+  });
+  const act = json.activos ? table(json.activos) : [], ag = json.agencias ? table(json.agencias) : [];
+  const dim = new Map((json.agencias_dim ? table(json.agencias_dim) : []).map((r) => [r.agencia, r]));
+  // Países ordenados por lo vendido (para los selectores); "Other Countries" siempre al final
+  const gbPais = new Map();
+  coh.forEach((r) => gbPais.set(r.pais, (gbPais.get(r.pais) || 0) + (+r.gb_bruto || 0)));
+  paises.sort((a, b) => (a === 'Other Countries') - (b === 'Other Countries') || (gbPais.get(b) || 0) - (gbPais.get(a) || 0));
+  return { coh, ri, cos, pag, act, ag, dim, meses, paises, productos, hasta: json.hasta || '', desde: json.desde || '', actualizado: json.actualizado || '', memo: new Map() };
 }
 
 function filtro(q) {
@@ -113,9 +131,16 @@ function puente(data, q) {
     origen[i < 0 ? ORIGEN.length - 1 : i].gb += r.gb_ri;
   });
   origen.forEach((o) => { o.pct = pct(o.gb, v.ri); });
+  // Lo reconocido se parte en "en el mes" (vendido y reconocido en el mismo mes, de la cosecha: es lo que el vendido y el RI
+  // del mes tienen en común) y "después". Tope en lo reconocido: en el mes en curso la cosecha incluye días que todavía no pasaron.
+  let recMes = 0;
+  (data.cos || []).forEach((r) => { if (r.mes_venta === mes && r.mes_ri === mes && ok(r)) recMes += r.gb_bruto; });
+  recMes = Math.max(0, Math.min(recMes, v.Reconocido));
+  const partes = [['Reconocido en el mes', recMes], ['Reconocido después', v.Reconocido - recMes], ['A reconocer', v['A reconocer']],
+    ['Pendiente', v.Pendiente], ['Cancelado', v.Cancelado]];
   return {
     mes, vendido: v.vendido, gd: v.gd, ri: v.ri, riVsGd: v.gd ? (v.ri / v.gd - 1) * 100 : null,
-    vendidoPor: ETAPAS.map((e) => ({ lbl: e, gb: v[e], pct: pct(v[e], v.vendido) })),
+    vendidoPor: partes.map(([lbl, gb]) => ({ lbl, gb, pct: pct(gb, v.vendido) })),
     origen,
   };
 }
@@ -149,31 +174,41 @@ function paises(data, q) {
     }));
 }
 
+// Gradiente contra cancelación real, sobre el universo que YA HIZO CHECK-IN (viajo = 'S'): esas ventas tienen estado final,
+// así que el cancelado real ya no sube. Real y gradiente se miden sobre esa misma base (vendido y GD de lo que ya viajó).
+// Un mes es "completo" cuando lo que ya viajó es >= 100 − MADURO_PCT % de lo vendido; los demás se muestran como parciales
+// (lo que ya viajó de un mes reciente son sobre todo reservas de poca anticipación). Con un embudo_b2b.json viejo, sin la
+// columna viajo, toma todo lo vendido del mes (comparación anterior).
 function gradiente(data, q) {
-  const ok = filtro(q), g = new Map();
+  const ok = filtro(q), g = new Map(), conCheckin = data.coh.some((r) => r.viajo != null && r.viajo !== '');
   data.coh.forEach((r) => {
     if (!ok(r)) return;
     let a = g.get(r.mes_venta);
-    if (!a) g.set(r.mes_venta, (a = { mes: r.mes_venta, vendido: 0, gd: 0, canc: 0, pend: 0, fut: 0 }));
-    a.vendido += r.gb_bruto; a.gd += r.gb_gd;
+    if (!a) g.set(r.mes_venta, (a = { mes: r.mes_venta, vendido: 0, base: 0, gd: 0, canc: 0, abierto: 0 }));
+    a.vendido += r.gb_bruto;
+    if (r.etapa === 'Pendiente' || r.etapa === 'A reconocer') a.abierto += r.gb_bruto;
+    if (conCheckin && r.viajo !== 'S') return;
+    a.base += r.gb_bruto; a.gd += r.gb_gd;
     if (r.etapa === 'Cancelado') a.canc += r.gb_bruto;
-    else if (r.etapa === 'Pendiente') a.pend += r.gb_bruto;
-    else if (r.etapa === 'A reconocer') a.fut += r.gb_bruto;
   });
   const rows = [...g.values()].filter((a) => a.vendido > 0).sort((a, b) => a.mes.localeCompare(b.mes)).map((a) => {
-    const cancGrad = a.vendido - a.gd, abierto = pct(a.pend + a.fut, a.vendido);
+    const cancGrad = a.base - a.gd, viajo = pct(a.base, a.vendido);
+    // Sin viajo (archivo viejo) la base es todo lo vendido: completo = lo que todavía se puede cancelar <= MADURO_PCT
+    const cerrado = conCheckin ? viajo : 100 - pct(a.abierto, a.vendido);
     return {
-      mes: a.mes, vendido: a.vendido, gd: a.gd, canc: a.canc, cancGrad, dif: a.canc - cancGrad,
-      pctCanc: pct(a.canc, a.vendido), pctGrad: pct(cancGrad, a.vendido), abierto, madura: abierto != null && abierto <= MADURO_PCT,
+      mes: a.mes, vendido: a.vendido, base: a.base, gd: a.gd, canc: a.canc, cancGrad, dif: a.canc - cancGrad,
+      pctCanc: pct(a.canc, a.base), pctGrad: pct(cancGrad, a.base), viajo, completo: cerrado != null && cerrado >= 100 - MADURO_PCT,
     };
   });
-  const m = rows.filter((r) => r.madura);
-  const sum = (k) => m.reduce((s, r) => s + r[k], 0);
-  const vend = sum('vendido'), canc = sum('canc'), cg = sum('cancGrad');
+  // Resumen: solo meses completos. En los parciales lo ya viajado son reservas de poca anticipación, que cancelan menos
+  // (con datos reales: ~14-27% contra ~37% de los completos), y bajarían el promedio.
+  const m = rows.filter((r) => r.completo && r.base > 0);
+  const sum = (k) => m.reduce((t, r) => t + r[k], 0);
+  const base = sum('base'), canc = sum('canc'), cg = sum('cancGrad');
   return {
-    maduroPct: MADURO_PCT, rows,
-    maduros: m.length ? { desde: m[0].mes, hasta: m[m.length - 1].mes, meses: m.length, vendido: vend, canc, cancGrad: cg, dif: canc - cg,
-      pctCanc: pct(canc, vend), pctGrad: pct(cg, vend) } : null,
+    maduroPct: MADURO_PCT, conCheckin, rows,
+    resumen: m.length ? { desde: m[0].mes, hasta: m[m.length - 1].mes, meses: m.length, base, vendido: sum('vendido'), canc, cancGrad: cg, dif: canc - cg,
+      pctCanc: pct(canc, base), pctGrad: pct(cg, base), pctViajo: pct(base, sum('vendido')) } : null,
   };
 }
 
@@ -265,7 +300,7 @@ function conciliacionMes(data, q, mes) {
     if (r.mes_venta === mes) riMismo += r.gb_ri;
   });
   const pasos = [
-    { k: 'gd', lbl: 'GB GD del Daily (× gradiente)', v: v.gd, tipo: 'total' },
+    { k: 'gd', lbl: 'GD del Daily (× gradiente)', v: v.gd, tipo: 'total' },
     { k: 'grad', lbl: '+ Lo que descuenta el gradiente', v: v.vendido - v.gd, tipo: 'mas' },
     { k: 'vendido', lbl: '= Vendido bruto del mes', v: v.vendido, tipo: 'sub' },
     { k: 'canc', lbl: '− Cancelado', v: -v.canc, tipo: 'menos' },
@@ -298,26 +333,107 @@ function finDeMes(ds) {
   return d.getUTCDate() === 1;
 }
 
+// Activos (reservado, sin confirmar) por ventana de check-in, contada desde el último día con datos: lo que se puede gestionar
+// para que confirme. Foto de hoy: no usa el período de venta. Top de agencias por lo que hace check-in en los próximos 30 días.
+const VENTANAS = [['vencido', 'Check-in ya pasado'], ['01-07', 'Próximos 7 días'], ['08-15', '8 a 15 días'], ['16-30', '16 a 30 días'],
+  ['31-60', '31 a 60 días'], ['61-90', '61 a 90 días'], ['90+', 'Más de 90 días'], ['sin fecha', 'Sin fecha de check-in']];
+const PROX30 = ['01-07', '08-15', '16-30'];
+function agDim(data, id) {
+  const d = data.dim.get(id) || {};
+  return { agencia: id, nombre: d.nombre || id || 'Sin agencia', enCartera: !!d.nombre, grupo: d.grupo || '', kam: d.kam || '', director: d.director || '' };
+}
+function activos(data, q) {
+  if (!data.act.length) return { aplica: false };
+  const ok = filtro(q), v = new Map(VENTANAS.map(([k]) => [k, { gb: 0, n: 0 }])), ag = new Map();
+  let gb = 0, n = 0;
+  data.act.forEach((r) => {
+    if (!ok(r)) return;
+    const b = v.get(r.ventana) || v.get('sin fecha');
+    b.gb += r.gb; b.n += r.reservas; gb += r.gb; n += r.reservas;
+    let a = ag.get(r.agencia);
+    if (!a) ag.set(r.agencia, (a = { id: r.agencia, gb: 0, n: 0, prox: 0, nProx: 0, venc: 0, pais: new Map() }));
+    a.gb += r.gb; a.n += r.reservas; a.pais.set(r.pais, (a.pais.get(r.pais) || 0) + r.gb);
+    if (PROX30.includes(r.ventana)) { a.prox += r.gb; a.nProx += r.reservas; }
+    if (r.ventana === 'vencido') a.venc += r.gb;
+  });
+  const top = [...ag.values()].filter((a) => a.prox > 0).sort((a, b) => b.prox - a.prox).slice(0, 25).map((a) => Object.assign(agDim(data, a.id), {
+    pais: [...a.pais.entries()].sort((x, y) => y[1] - x[1])[0][0], gb: a.gb, n: a.n, prox: a.prox, nProx: a.nProx, venc: a.venc,
+  }));
+  const prox = PROX30.reduce((t, k) => t + v.get(k).gb, 0);
+  return { aplica: true, gb, n, prox, ventanas: VENTANAS.map(([k, lbl]) => ({ k, lbl, gb: v.get(k).gb, n: v.get(k).n, pct: pct(v.get(k).gb, gb) })), agencias: top };
+}
+
+// Cancelación por agencia: ventas con check-in en los últimos 12 meses (estado final), real contra gradiente sobre esa base.
+// Dos rankings: % de cancelación (solo agencias con >= MIN_AG_GB, para que no las domine una reserva suelta) y exceso en US$
+// (lo cancelado por encima de lo que descuenta el gradiente: dónde está la plata).
+const MIN_AG_GB = 50000;
+function agencias(data, q) {
+  if (!data.ag.length) return { aplica: false };
+  const ok = filtro(q), g = new Map(), t = { base: 0, canc: 0, gd: 0 };
+  data.ag.forEach((r) => {
+    if (!ok(r)) return;
+    let a = g.get(r.agencia);
+    if (!a) g.set(r.agencia, (a = { id: r.agencia, base: 0, canc: 0, gd: 0, n: 0, nc: 0, pais: new Map() }));
+    a.base += r.gb_base; a.canc += r.gb_canc; a.gd += r.gb_gd; a.n += r.reservas; a.nc += r.reservas_canc;
+    a.pais.set(r.pais, (a.pais.get(r.pais) || 0) + r.gb_base);
+    t.base += r.gb_base; t.canc += r.gb_canc; t.gd += r.gb_gd;
+  });
+  const rows = [...g.values()].map((a) => Object.assign(agDim(data, a.id), {
+    pais: [...a.pais.entries()].sort((x, y) => y[1] - x[1])[0][0], base: a.base, canc: a.canc, n: a.n, nc: a.nc,
+    pctCanc: pct(a.canc, a.base), pctGrad: pct(a.base - a.gd, a.base), exceso: a.canc - (a.base - a.gd),
+  }));
+  const conVol = rows.filter((r) => r.base >= MIN_AG_GB);
+  return {
+    aplica: true, minGb: MIN_AG_GB, agencias: rows.length, conVolumen: conVol.length,
+    total: { base: t.base, canc: t.canc, pctCanc: pct(t.canc, t.base), pctGrad: pct(t.base - t.gd, t.base), exceso: t.canc - (t.base - t.gd) },
+    porRatio: conVol.slice().sort((a, b) => b.pctCanc - a.pctCanc || b.base - a.base).slice(0, 25),
+    porExceso: rows.slice().sort((a, b) => b.exceso - a.exceso).slice(0, 25),
+  };
+}
+
+// Resumen regional (vista Total, para los VP): por mercado, cancelación real contra gradiente (meses completos, sobre lo que ya
+// hizo check-in), cosecha de reconocimiento del período (M0, M1, M3 acumulado y demora promedio) y activos a gestionar.
+function regional(data, q) {
+  if (q.pais) return null;
+  const fila = (pais) => {
+    const qq = Object.assign({}, q, { pais });
+    const e = embudo(data, qq), g = gradiente(data, qq).resumen, c = cosecha(data, qq).total, a = activos(data, qq);
+    const get = (k) => (e.find((x) => x.k === k) || {}).gb || 0;
+    const ac = (i) => (c.cells[i] ? c.cells[i].acum : null);
+    return {
+      pais: pais || 'Total', vendido: get('vendido'), pctCancHoy: pct(get('cancelado'), get('vendido')),
+      pctCanc: g ? g.pctCanc : null, pctGrad: g ? g.pctGrad : null, dif: g ? g.dif : null, ppGap: g ? g.pctCanc - g.pctGrad : null,
+      m0: c.total ? ac(0) : null, m1: c.total ? ac(1) : null, m3: c.total ? ac(3) : null, mesesProm: c.mesesProm,
+      activos: a.aplica ? a.gb : null, activosProx: a.aplica ? a.prox : null,
+    };
+  };
+  const rows = data.paises.map(fila).filter((r) => r.vendido > 0);
+  return { rows, total: fila('') };
+}
+
 function embudoApi(fileStore, params) {
   const data = loadData(fileStore);
   const def = defaults(data);
   const pick = (k, list) => { const v = params.get(k) || ''; return list.includes(v) ? v : ''; };
   const q = {
-    pais: pick('pais', data.paises), canal: pick('canal', CANALES), producto: pick('producto', PRODUCTOS),
+    pais: pick('pais', data.paises), canal: pick('canal', CANALES),
     desde: pick('desde', data.meses) || def.desde, hasta: pick('hasta', data.meses) || def.hasta, mes: pick('mes', data.meses) || def.mes,
   };
+  const productos = data.productos[q.canal] || [];
+  q.producto = pick('producto', productos);   // un producto que el canal no vende se descarta
   if (q.desde > q.hasta) [q.desde, q.hasta] = [q.hasta, q.desde];
   const key = JSON.stringify(q);
   if (data.memo.has(key)) return data.memo.get(key);
   const out = {
     q, hasta: data.hasta, actualizado: data.actualizado, desdeDatos: data.desde,
-    options: { paises: data.paises, canales: CANALES, productos: PRODUCTOS, meses: data.meses },
+    options: { paises: data.paises, canales: CANALES, productos, meses: data.meses },
     embudo: embudo(data, q), gradiente: gradiente(data, q), cosecha: cosecha(data, q), puente: puente(data, q), paises: paises(data, q),
     pagos: pagos(data, q), conciliacion: conciliacion(data, q),
+    activos: activos(data, q), agencias: agencias(data, q), regional: regional(data, q),
   };
   if (data.memo.size > 200) data.memo.clear();
   data.memo.set(key, out);
   return out;
 }
 
-module.exports = { embudoApi, loadData, parse, embudo, gradiente, conciliacion, cosecha, pagos, medio, puente, paises, defaults, DAILY_FOLDER_ID, FILE_NAME, _reset: () => { CACHE = { key: null, data: null }; } };
+module.exports = { embudoApi, loadData, parse, embudo, gradiente, activos, agencias, regional, conciliacion, cosecha, pagos, medio, puente, paises, defaults, DAILY_FOLDER_ID, FILE_NAME, _reset: () => { CACHE = { key: null, data: null }; } };

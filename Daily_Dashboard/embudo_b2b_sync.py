@@ -13,11 +13,19 @@ Dos tablas, con las MISMAS reglas que las queries B2B del Daily (daily_sync.py: 
       Pendiente   estado actual Activo (reservado, sin confirmar; casi todo HTML Hoteles)
       Reconocido  confirmado y con fecha de reconocimiento hasta `hasta`
       A reconocer confirmado con fecha de reconocimiento futura (todavía no viajó)
+    viajo = 'S' si la fecha de check-in (p.checkin_date; si falta, la de reconocimiento) ya pasó (<= `hasta`), cancelada o no:
+    el universo con estado final, sobre el que se compara la cancelación real contra el gradiente (2026-12-15, Diego).
     Fecha de reconocimiento = la del RI del Daily: check-in para API Hoteles, recognition_date para el resto.
   - ri: el RI del Daily por mes de reconocimiento × canal × país × producto × mes de venta (gestion_gb, sin gradiente, sin
     las ventas API canceladas antes del check-in). Sirve para explicar por qué en un mismo mes GD y RI no coinciden.
   - cosecha: lo vendido y confirmado por mes de venta × mes de reconocimiento (también los meses futuros: viajes ya
     programados) × canal × país × producto. Es la tabla de aging entre la fecha de venta y la de reconocimiento.
+  - activos (2026-12-15): lo que hoy está Activo (reservado, sin confirmar) por fecha de check-in × canal × país × producto ×
+    agencia (partner_id): a qué ventana de check-in cae (vencido / 1-7 / 8-15 / 16-30 / 31-60 / 61-90 / 90+ días desde
+    `hasta`), GB y reservas. Es el universo que se puede gestionar para que confirme.
+  - agencias (2026-12-15): por agencia × canal × país × producto, lo vendido con check-in en los últimos 12 meses (estado
+    final): GB, cancelado, GD y reservas (total y canceladas). Solo agencias con >= US$ 1.000.
+  - agencias_dim: nombre, grupo, KAM y director de cada agencia de esas dos tablas (data.lake.cartera_b2b, foto más reciente).
   - pagos (solo HTML): lo vendido por mes de venta × país × producto × medio de pago × estado (Cancelado / Pendiente /
     Confirmado), en bruto y × gradiente. Medio de pago = payment_methods de data.lake.channels_bo_product, de la fila
     emitida si la hay (una venta puede tener varias: prereserva, emisión…); el agrupado lo hace server/embudo-b2b.js.
@@ -44,7 +52,8 @@ _FECHA_RI = ("CASE WHEN fh.parent_channel = 'API' AND fh.buy_type_code = 'Hotele
 _EXCL_RI = ("(fh.parent_channel = 'API' AND COALESCE(cs.product_state, fh.product_status) = 'Cancelado' "
             "AND (p.product_cancel_date < p.checkin_date OR p.product_cancel_date IS NULL))")
 _PRODUCTO = ("CASE fh.buy_type_code WHEN 'Hoteles' THEN 'Hoteles' WHEN 'Alquileres' THEN 'Hoteles' "
-             "WHEN 'Vuelos' THEN 'Vuelos' WHEN 'Carrito' THEN 'Paquetes' ELSE 'Otros' END")
+             "WHEN 'Vuelos' THEN 'Vuelos' WHEN 'Carrito' THEN 'Paquetes' "
+             "ELSE COALESCE(NULLIF(fh.buy_type_code, ''), 'Sin dato') END")   # el resto, abierto por producto (antes "Otros")
 _CANAL = "CASE fh.parent_channel WHEN 'API' THEN 'API' ELSE 'HTML' END"
 _JOINS = """FROM data.analytics.bi_sales_fact_sales_recognition fh
 LEFT JOIN data.analytics.bi_transactional_fact_products p
@@ -67,12 +76,13 @@ SELECT date_format(fh.gestion_date, '%Y-%m') AS mes_venta, {_CANAL} AS canal, {p
     WHEN {_FECHA_RI} <= DATE '{hasta}'                                THEN 'Reconocido'
     ELSE 'A reconocer'
   END AS etapa,
+  CASE WHEN CAST(COALESCE(p.checkin_date, {_FECHA_RI}) AS DATE) <= DATE '{hasta}' THEN 'S' ELSE 'N' END AS viajo,
   SUM(fh.gestion_gb) AS gb_bruto,
   SUM(fh.gestion_gb * fh.confirmation_gradient) AS gb_gd
 {_JOINS}
   AND fh.lob_gestion IN ('stg__sales_b2bnohoteldo', 'stg_sales__b2bhoteldo')
   AND fh.gestion_date BETWEEN DATE '{DESDE}' AND DATE '{hasta}'
-GROUP BY 1, 2, 3, 4, 5"""
+GROUP BY 1, 2, 3, 4, 5, 6"""
     q_ri = f"""
 SELECT date_format({_FECHA_RI}, '%Y-%m') AS mes_ri, {_CANAL} AS canal, {pais} AS pais, {_PRODUCTO} AS producto,
   date_format(fh.gestion_date, '%Y-%m') AS mes_venta,
@@ -109,7 +119,46 @@ SELECT date_format(fh.gestion_date, '%Y-%m') AS mes_venta, {pais} AS pais, {_PRO
   AND fh.parent_channel <> 'API'
   AND fh.gestion_date BETWEEN DATE '{DESDE}' AND DATE '{hasta}'
 GROUP BY 1, 2, 3, 4, 5"""
-    return q_cohortes, q_ri, q_cosecha, q_pagos
+    _estado = "COALESCE(cs.product_state, fh.product_status)"
+    _ci = f"CAST(COALESCE(p.checkin_date, {_FECHA_RI}) AS DATE)"
+    q_activos = f"""
+SELECT {_CANAL} AS canal, {pais} AS pais, {_PRODUCTO} AS producto, COALESCE(fh.partner_id, '') AS agencia,
+  CASE WHEN p.checkin_date IS NULL THEN 'sin fecha'
+       WHEN date_diff('day', DATE '{hasta}', CAST(p.checkin_date AS DATE)) <= 0 THEN 'vencido'
+       WHEN date_diff('day', DATE '{hasta}', CAST(p.checkin_date AS DATE)) <= 7 THEN '01-07'
+       WHEN date_diff('day', DATE '{hasta}', CAST(p.checkin_date AS DATE)) <= 15 THEN '08-15'
+       WHEN date_diff('day', DATE '{hasta}', CAST(p.checkin_date AS DATE)) <= 30 THEN '16-30'
+       WHEN date_diff('day', DATE '{hasta}', CAST(p.checkin_date AS DATE)) <= 60 THEN '31-60'
+       WHEN date_diff('day', DATE '{hasta}', CAST(p.checkin_date AS DATE)) <= 90 THEN '61-90'
+       ELSE '90+' END AS ventana,
+  COALESCE(date_format(p.checkin_date, '%Y-%m'), '') AS mes_checkin,
+  SUM(fh.gestion_gb) AS gb, COUNT(DISTINCT fh.product_id) AS reservas
+{_JOINS}
+  AND fh.lob_gestion IN ('stg__sales_b2bnohoteldo', 'stg_sales__b2bhoteldo')
+  AND fh.gestion_date BETWEEN DATE '{DESDE}' AND DATE '{hasta}'
+  AND {_estado} = 'Activo'
+GROUP BY 1, 2, 3, 4, 5, 6"""
+    q_agencias = f"""
+SELECT {_CANAL} AS canal, {pais} AS pais, {_PRODUCTO} AS producto, COALESCE(fh.partner_id, '') AS agencia,
+  SUM(fh.gestion_gb) AS gb_base,
+  SUM(CASE WHEN {_estado} = 'Cancelado' THEN fh.gestion_gb ELSE 0 END) AS gb_canc,
+  SUM(fh.gestion_gb * fh.confirmation_gradient) AS gb_gd,
+  COUNT(DISTINCT fh.product_id) AS reservas,
+  COUNT(DISTINCT CASE WHEN {_estado} = 'Cancelado' THEN fh.product_id END) AS reservas_canc
+{_JOINS}
+  AND fh.lob_gestion IN ('stg__sales_b2bnohoteldo', 'stg_sales__b2bhoteldo')
+  AND fh.gestion_date BETWEEN DATE '{DESDE}' AND DATE '{hasta}'
+  AND {_ci} BETWEEN DATE '{hasta}' - INTERVAL '365' DAY AND DATE '{hasta}'
+GROUP BY 1, 2, 3, 4
+HAVING SUM(fh.gestion_gb) >= 1000"""
+    return q_cohortes, q_ri, q_cosecha, q_pagos, q_activos, q_agencias
+
+
+Q_CARTERA = """
+SELECT agency_code AS agencia, MAX(ag_name) AS nombre, MAX(group_name) AS grupo, MAX(kam) AS kam, MAX(director) AS director
+FROM data.lake.cartera_b2b
+WHERE partition_date = (SELECT MAX(partition_date) FROM data.lake.cartera_b2b)
+GROUP BY 1"""
 
 
 def _num(v):
@@ -135,12 +184,19 @@ def _table(df, dims, metrics):
 def build_payload(fetch, pais_case: str, hasta=None):
     """fetch(query, label) -> DataFrame (el de daily_sync.py). None si alguna query no trae lo esperado (no se pisa nada)."""
     hasta = str(hasta or (date.today() - timedelta(days=1)))
-    q_coh, q_ri, q_cos, q_pag = build_queries(pais_case, hasta)
+    q_coh, q_ri, q_cos, q_pag, q_act, q_ag = build_queries(pais_case, hasta)
     coh = fetch(q_coh, "Embudo B2B (ventas por estado)")
     ri = fetch(q_ri, "Embudo B2B (RI por mes de venta)")
     cos = fetch(q_cos, "Embudo B2B (cosecha venta -> reconocimiento)")
     pag = fetch(q_pag, "Embudo B2B (HTML por medio de pago)")
-    for nombre, df in (("ventas", coh), ("RI", ri), ("cosecha", cos), ("medios de pago", pag)):
+    act = fetch(q_act, "Embudo B2B (activos por fecha de check-in)")
+    ag = fetch(q_ag, "Embudo B2B (cancelación por agencia)")
+    try:   # la cartera solo aporta nombres / KAM: si falla, el embudo sale igual (las agencias con su código)
+        car = fetch(Q_CARTERA, "Embudo B2B (cartera de agencias)")
+    except Exception as e:
+        print(f"  WARN Embudo B2B: cartera de agencias falló ({e}) — sin nombres de agencia")
+        car = None
+    for nombre, df in (("ventas", coh), ("RI", ri), ("cosecha", cos), ("medios de pago", pag), ("activos", act), ("agencias", ag)):
         if df is None or len(df) < MIN_ROWS:
             print(f"  WARN Embudo B2B: {nombre} trajo {0 if df is None else len(df)} filas (mínimo {MIN_ROWS}) — queda el archivo anterior")
             return None
@@ -149,11 +205,26 @@ def build_payload(fetch, pais_case: str, hasta=None):
         "hasta": hasta,
         "desde": DESDE,
         "nota": "Generado por Daily_Dashboard/embudo_b2b_sync.py con las reglas B2B de daily_sync.py (GD y RI).",
-        "cohortes": _table(coh, ["mes_venta", "canal", "pais", "producto", "etapa"], ["gb_bruto", "gb_gd"]),
+        "cohortes": _table(coh, ["mes_venta", "canal", "pais", "producto", "etapa", "viajo"], ["gb_bruto", "gb_gd"]),
         "ri": _table(ri, ["mes_ri", "canal", "pais", "producto", "mes_venta"], ["gb_ri"]),
         "cosecha": _table(cos, ["mes_venta", "mes_ri", "canal", "pais", "producto"], ["gb_bruto"]),
         "pagos": _table(pag, ["mes_venta", "pais", "producto", "medio", "estado"], ["gb_bruto", "gb_gd"]),
+        "activos": _table(act, ["canal", "pais", "producto", "agencia", "ventana", "mes_checkin"], ["gb", "reservas"]),
+        "agencias": _table(ag, ["canal", "pais", "producto", "agencia"], ["gb_base", "gb_canc", "gb_gd", "reservas", "reservas_canc"]),
+        "agencias_dim": _dim(car, set(act["agencia"]) | set(ag["agencia"])),
     }
+
+
+def _dim(df, ids):
+    """Nombre, grupo, KAM y director solo de las agencias que aparecen (la cartera tiene decenas de miles)."""
+    rows = []
+    if df is not None:
+        for r in df.to_dict("records"):
+            if r.get("agencia") in ids:
+                rows.append([("" if r.get(k) is None or (isinstance(r.get(k), float) and math.isnan(r.get(k))) else str(r.get(k)).strip())
+                             for k in ("agencia", "nombre", "grupo", "kam", "director")])
+    rows.sort()
+    return {"cols": ["agencia", "nombre", "grupo", "kam", "director"], "rows": rows}
 
 
 if __name__ == "__main__":
@@ -168,7 +239,7 @@ if __name__ == "__main__":
     if payload is None:
         raise SystemExit(1)
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    n = " + ".join(str(len(payload[k]["rows"])) for k in ("cohortes", "ri", "cosecha", "pagos")) + f" filas, hasta {payload['hasta']}"
+    n = " + ".join(str(len(payload[k]["rows"])) for k in ("cohortes", "ri", "cosecha", "pagos", "activos", "agencias", "agencias_dim")) + f" filas, hasta {payload['hasta']}"
     if out:
         Path(out).write_text(text, encoding="utf-8")
         print(f"  OK: {n} -> {out} ({len(text) / 1e6:.1f} MB)")

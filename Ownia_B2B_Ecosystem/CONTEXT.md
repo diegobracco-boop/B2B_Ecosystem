@@ -652,6 +652,15 @@ Página `/cosechas-b2b` ("Cosechas B2B · ventas, cancelaciones y reconocimiento
 - **Secciones**: árbol de lo vendido (cancelado / pendiente / confirmado → reconocido / a reconocer, con el GD al lado); gradiente vs cancelación real en US$ por mes de venta (mes maduro = ≤ 5% todavía abierto, `MADURO_PCT`; el resumen compara solo esos); cosecha (aging venta → reconocimiento: M0..M6, M7–12, M13+, en % acumulado, % del mes o US$; celdas futuras = viajes programados); GD vs RI de un mes (RI abierto por cuántos meses antes se vendió); HTML por medio de pago (agrupado en `MEDIOS` del modelo); tabla por país.
 - **Primeros hallazgos (datos al 16/11/2026)**: en los meses maduros el gradiente descuenta menos de lo que se cancela (API 48,4% real vs 42,7%; HTML 31,8% vs 27,0%). En HTML, "Reservá y pagá después" (`NATIVE_PROMISE_PAY`) se cancela ~70% y el gradiente le descuenta ~50%.
 
+- **Cambios 2026-12-15 (Diego)**:
+  - **Negocio y país**: HTML / API es un pill arriba (nunca la suma). El país es una fila de botones con bandera SVG (Total + mercados ordenados por vendido; Windows no dibuja emoji de banderas).
+  - **Gradiente vs cancelación real**: se mide sobre lo que **ya hizo check-in** (columna `viajo` de `cohortes`: check-in, o la fecha de reconocimiento si falta, <= `hasta`), real y gradiente sobre esa misma base. El resumen usa solo meses "completos" (>= 95% ya viajado): en los parciales lo viajado son reservas de poca anticipación, que cancelan mucho menos. Con un JSON sin `viajo` vuelve a la comparación anterior (todo lo vendido, meses con <= 5% abierto) y avisa.
+  - **Resumen regional** (solo en Total, para VPs): insights automáticos + tabla por mercado (cancelación real vs gradiente, cosecha M0 / M1 / M3, demora, activos próximos 30 días).
+  - **Activos a gestionar**: tabla `activos` del JSON (estado Activo por ventana de check-in desde `hasta` × agencia); top 25 agencias por lo que hace check-in en 30 días. Foto de hoy, no usa el período.
+  - **Agencias con mayor cancelación**: tabla `agencias` (ventas con check-in en los últimos 12 meses, por agencia; >= US$ 1.000) + `agencias_dim` (nombre, grupo, KAM, director de `data.lake.cartera_b2b`). Rankings por % (agencias con >= US$ 50 k, `MIN_AG_GB`) y por exceso en US$ sobre el gradiente. Hay agencias 100% canceladas fuera de la cartera: se marcan.
+  - **GD vs RI**: una sola sección (frase principal, barras con "reconocido en el mes" alineado entre vendido y RI, y la cascada "Paso a paso").
+  - El JSON pasó de ~1,7 a ~5,7 MB (agencias). Si falla la query de cartera, sale igual sin nombres.
+
 ## Pipeline Hunting (2026-11-04)
 Deals del pipeline B2B2C H2'27 (FY27: abril a marzo) en dos lugares, con el mismo modelo (`server/pipeline-slide.js`, datos en `public/weekly/pipeline-h2-26.json`):
 - **Página `/pipeline-hunting`** (tarjeta en "Más tableros", `server/pipeline-hunting-page.js`): todos los deals + "+ Otros" hasta los totales fijos (NR H2'27 4,1 M, FVM H2'27 1,5 M). Mismos permisos que el Daily.
