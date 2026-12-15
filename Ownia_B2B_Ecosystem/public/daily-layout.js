@@ -969,7 +969,7 @@
   // Zona horaria de los datos: cada una tiene su propio "día" (medianoche local). Por defecto, la de la computadora si es una de estas.
   var ZONAS = [[-3, 'GMT-3 · Argentina, Brasil, Chile'], [-5, 'GMT-5 · Perú'], [-6, 'GMT-6 · México']];
   (function () { var o = -new Date().getTimezoneOffset() / 60; if (o === -5 || o === -6) S.off = o; })();
-  // Target del GB (como los botones Budget / RR / Last RR / FC del Daily): el monto del día se reparte en partes iguales por hora
+  // Target del GB (como los botones Budget / RR / Last RR / FC del Daily): el monto del día se reparte por hora con la estacionalidad del baseline L4W
   var TGTS = [['budget', 'BDG'], ['runrate', 'RR'], ['lastrunrate', 'Last RR'], ['forecast', 'FC'], ['b2cl4w', 'B2C L4W']];
   var TGT_LBL = { budget: 'Budget', runrate: 'Run Rate', lastrunrate: 'Last Run Rate', forecast: 'Forecast', b2cl4w: 'B2C L4W' };
   // Nombres de país / producto de los datos de objetivos del Daily
@@ -1121,7 +1121,7 @@
     },
     b: 'Bookings = intentos de compra (thanks, checkout-recovery y checkout-cancel con transactionheader), contados una vez por transaction_id. No es el estado final de la reserva.',
     s: 'Búsquedas = flow search de USER_TRACKING. Las de B2B API casi no pasan por el sitio.',
-    g: 'GB = gb_usd de las ventas confirmadas (pln_sales_fact_nrt_sales) por hora de reserva; no es lo mismo que los intentos de Bookings. Target: el objetivo del día (Budget, Run Rate, Last Run Rate o Forecast, de los datos que carga el Daily) dividido en 24 partes iguales; lo prorratea hasta el corte.',
+    g: 'GB = gb_usd de las ventas confirmadas (pln_sales_fact_nrt_sales) por hora de reserva; no es lo mismo que los intentos de Bookings. Target: el objetivo del día (Budget, Run Rate, Last Run Rate o Forecast, de los datos que carga el Daily) repartido por hora con la estacionalidad del baseline L4W (GB de los mismos días de la semana de las 4 semanas anteriores); a la fecha = la parte del día que el baseline ya llevaba al mismo corte.',
     c: 'Conversión = Bookings / Búsquedas. El baseline promedia la tasa de cada una de las 4 semanas.'
   };
   function info(k) { return '<button type="button" class="rt-i" data-info="' + k + '" aria-label="Más información">i</button>'; }
@@ -1178,7 +1178,7 @@
   function sheet(title, m, isUsd) {
     var f = isUsd ? usd : nf, P = S.data.partners || {}, b2c = S.lob === 'b2b2c';
     var root = { v: [0, 0], kids: {} }, tot = [0, 0];
-    var gp = m === 'g' ? goalByPais() : null, frac = dayFrac();   // GB con target elegido: la 2ª columna es el target al corte, no el baseline
+    var gp = m === 'g' ? goalByPais() : null, frac = S.gFrac != null ? S.gFrac : dayFrac();   // GB con target elegido: la 2ª columna es el target al corte, no el baseline
     function add(o, key, i, val) { var a = o[key] || (o[key] = { v: [0, 0], kids: {} }); a.v[i] += val; return a; }
     rows().forEach(function (r) {
       if (r[0] !== m || !r[3]) return;
@@ -1290,15 +1290,20 @@
     var vb = pctOf(T.b[0], T.b[1]), vs = pctOf(T.s[0], T.s[1]), vg = pctOf(T.g[0], T.g[1]);
     var cvT = T.s[0] ? T.b[0] / T.s[0] : null, cvB = T.s[1] ? T.b[1] / T.s[1] : null, vc = cvT != null && cvB ? (cvT / cvB - 1) * 100 : null;
     var cvTxt = function (v) { return v == null ? '—' : (v * 100).toFixed(2) + '%'; };
-    // Target del GB: monto del día / 24 por hora; "a la fecha" = monto del día prorrateado hasta el corte
+    // Target del GB: monto del día repartido por hora según el baseline L4W; "a la fecha" = monto del día × fracción que el baseline ya llevaba al corte
     var isRef = S.tgt === 'b2cl4w';   // B2C L4W: en vez de un monto del día, la serie horaria de B2C (promedio de las 4 semanas) en el eje derecho
-    var gt = hasGb && !isRef ? goalDay() : null, gtCut = gt != null ? gt * dayFrac() : null, vgt = gt != null ? pctOf(T.g[0], gtCut) : null, tshort = (TGTS.filter(function (t) { return t[0] === S.tgt; })[0] || [])[1];
+    // El objetivo del día se reparte por hora con la estacionalidad del baseline L4W (GB de esas horas, mismos días de la semana);
+    // lo que "corresponde a la fecha" es la parte del día que el baseline ya había juntado al mismo corte. Sin baseline: parejo por hora.
+    var gbSum = sr.g.base.reduce(function (a, x) { return a + x; }, 0);
+    var shr = sr.g.base.map(function (x) { return gbSum > 0 ? x / gbSum : 1 / 24; });
+    S.gFrac = gbSum > 0 ? Math.min(1, T.g[1] / gbSum) : dayFrac();
+    var gt = hasGb && !isRef ? goalDay() : null, gtCut = gt != null ? gt * S.gFrac : null, vgt = gt != null ? pctOf(T.g[0], gtCut) : null, tshort = (TGTS.filter(function (t) { return t[0] === S.tgt; })[0] || [])[1];
     // Como el Daily: Actual (barras) + Budget (barras al lado) + línea de comparación (acá el baseline L4W) + B2C en línea punteada, eje derecho.
-    var budArr = hasGb && !isRef && gt != null ? new Array(24).fill(gt / 24) : null;
-    var tgtBtns = '<div class="dm-group" title="Target del GB: el objetivo del día repartido en partes iguales por hora"><span class="dm-group-lbl">Target GB</span><div class="dm-toggle">' + TGTS.filter(function (t) { return t[0] !== 'b2cl4w'; }).map(function (t) { return '<button class="dm-btn' + (t[0] === S.tgt ? ' active' : '') + '" data-tgt="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div></div>';
+    var budArr = hasGb && !isRef && gt != null ? shr.map(function (x) { return gt * x; }) : null;
+    var tgtBtns = '<div class="dm-group" title="Target del GB: el objetivo del día repartido por hora según la estacionalidad del baseline L4W"><span class="dm-group-lbl">Target GB</span><div class="dm-toggle">' + TGTS.filter(function (t) { return t[0] !== 'b2cl4w'; }).map(function (t) { return '<button class="dm-btn' + (t[0] === S.tgt ? ' active' : '') + '" data-tgt="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div></div>';
     var legOf = function (withBud) {
       var l = [['#5626e9', 'Actual']]; if (!(withBud && budArr)) l.push(['#16a34a', 'Baseline L4W (prom. 4 sem.)']);   // GB con target: sin baseline, el target ya es la referencia
-      if (withBud && budArr) l.push(['var(--text-3)', TGT_LBL[S.tgt] + ' / 24 (día ' + usd(gt) + ')']);
+      if (withBud && budArr) l.push(['var(--text-3)', TGT_LBL[S.tgt] + ' por estacionalidad L4W (día ' + usd(gt) + ')']);
       if (isRef) l.push(['#f59e0b', 'B2C L4W (eje der.)']);
       return l;
     };
@@ -1312,12 +1317,13 @@
     hideInfo();
     Object.keys(charts).forEach(function (k) { try { charts[k].destroy(); } catch (e) {} delete charts[k]; });
     body.innerHTML = '<div class="content">' +
-      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights' + info('gen') + '</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div>' + (hasGb ? tgtBtns : '') + '<div style="min-width:80px"></div></div>' +
+      '<div class="section-hdr-row"><span class="section-hdr">Real Time · Search &amp; Booking Highlights' + info('gen') + '</span><div class="dm-group"><span class="dm-group-lbl">Baseline</span><span class="bench-sub">Promedio de los mismos días de la semana de las 4 semanas anteriores</span></div><div style="min-width:80px"></div></div>' +
       '<div class="kpi-row" style="grid-template-columns:repeat(' + (hasGb ? 4 : 3) + ',1fr)">' +
       kpiCard('Bookings', nf(T.b[0]), vb, 'Baseline ' + nf(T.b[1]), 'accent-blue') +
       kpiCard('Búsquedas', nf(T.s[0]), vs, 'Baseline ' + nf(T.s[1]), 'accent-blue') +
       gbKpi +
       kpiCard('Conversión', cvTxt(cvT), vc, 'Baseline ' + cvTxt(cvB), 'accent-green') + '</div>' +
+      (hasGb ? '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:2px 0 10px"><div style="grid-column:3">' + tgtBtns + '</div></div>' : '') +
       '<div class="metric-charts">' +
       (hasGb ? mcCard('rt-c-g', 'GB por hora (USD)' + info('g'), usd(T.g[0]), vg, usd(T.g[1]), rg, tgInfo, legOf(true)) : '<div class="mc-card"><span class="bench-sub">GB no disponible: ' + esc(S.data.gbError) + '</span></div>') +
       mcCard('rt-c-b', 'Bookings por hora' + info('b'), nf(T.b[0]), vb, nf(T.b[1]), rb, null, legOf(false)) +
