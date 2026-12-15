@@ -5194,10 +5194,45 @@ function _paRenderHG(body, p) {
       ((p.detalle_hg_n != null && p.hoteles_global != null && p.detalle_hg_n !== p.hoteles_global)
         ? ': da ' + _paFmt(p.detalle_hg_n) + ' clientes contra ' + _paFmt(p.hoteles_global) + ' congelados (las órdenes cambian de estado después).' : '.') + '</div>';
   }
-  body.innerHTML = note + aviso +
+  // Excel (2026-12-15): reusa el generador del Daily (DailyExcel.workbookFromSheets, daily-excel.js); en la versión de Apps Script no existe y no hay botón.
+  var btnXls = (window.DailyExcel && window.DailyExcel.workbookFromSheets)
+    ? '<div style="margin:4px 0"><button type="button" id="paHgXls" style="border:1px solid #d1d5db;border-radius:6px;background:#fff;font-size:12px;padding:3px 8px;cursor:pointer">⬇ Descargar Excel</button></div>' : '';
+  body.innerHTML = note + aviso + btnXls +
     '<table class="partners-api-table"><thead><tr><th>Cliente</th><th style="text-align:left">Códigos</th><th>Reservas</th></tr></thead><tbody>' +
     rows + '<tr class="pa-total"><td>TOTAL (' + _paFmt(list.length) + ' clientes)</td><td></td><td>' + _paFmt(tot) + '</td></tr></tbody></table>' +
     '<div class="partners-api-note">Clientes agrupados por grupo de la cartera B2B (Metabase 148050); un código fuera de la cartera cuenta como cliente propio (se muestra el código).</div>';
+  var bx = document.getElementById('paHgXls');
+  if (bx) bx.addEventListener('click', function() { _paHgDownload(p, list, iN, iC, iR); });
+}
+function _paHgDownload(p, list, iN, iC, iR) {
+  var D = window.DailyExcel, S = D.STYLE;
+  var H = function(t) { return { v: t, t: 's', s: S.head }; };
+  var rows = [[H('#'), H('Cliente'), H('Códigos'), H('Reservas')]];
+  list.forEach(function(r, i) {
+    rows.push([{ v: i + 1, t: 'n', s: S.n }, { v: r[iN], t: 's' }, { v: r[iC], t: 's' }, { v: r[iR] || 0, t: 'n', s: S.n }]);
+  });
+  var tot = list.reduce(function(a, r) { return a + (r[iR] || 0); }, 0);
+  rows.push([{ v: '', t: 's' }, { v: 'TOTAL (' + list.length + ' clientes)', t: 's', s: S.b }, { v: '', t: 's' }, { v: tot, t: 'n', s: S.nb }]);
+  var rango = p.desde ? (p.desde + ' → ' + p.hasta) : (p.congelado_el ? 'congelado el ' + p.congelado_el : '');
+  var info = [
+    'KR Grow +44% API Global Clients Portfolio · clientes que cuentan',
+    'Período: ' + p.label + (rango ? ' · ' + rango : ''),
+    'Clientes en el KR: ' + (p.hoteles_global == null ? '—' : p.hoteles_global),
+    'Cada cliente = grupo de la cartera B2B (Metabase 148050) con al menos 1 reserva de Hoteles no cancelada vendida con PoS Global, por fecha de reserva. Un código fuera de la cartera cuenta como cliente propio (se muestra el código).',
+    'Reservas = reservas de Hoteles con PoS Global del cliente en el período.'
+  ];
+  if (p.detalle_hg_calculado_el) info.push('Detalle recalculado el ' + p.detalle_hg_calculado_el + ' (el mes ya estaba congelado)' +
+    (p.detalle_hg_n != null && p.hoteles_global != null && p.detalle_hg_n !== p.hoteles_global ? ': da ' + p.detalle_hg_n + ' clientes contra ' + p.hoteles_global + ' congelados.' : '.'));
+  var sheets = [
+    { name: 'Clientes', cols: [6, 42, 40, 12], freeze: true, rows: rows },
+    { name: 'Info', cols: [120], rows: info.map(function(t, i) { return [{ v: t, t: 's', s: i === 0 ? S.b : 0 }]; }) }
+  ];
+  var blob = new Blob([D.workbookFromSheets(sheets)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'grow_api_global_clients_' + String(p.label).replace(/[^\w-]+/g, '_') + '.xlsx';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function() { URL.revokeObjectURL(a.href); }, 2000);
 }
 function _paRender() {
   var body = document.getElementById('partnersApiBody');
