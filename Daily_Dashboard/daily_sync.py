@@ -2737,6 +2737,27 @@ print(f"OKR H2 JSON: {len(okr_h2_bytes)//1024:.0f} KB  (ri={len(okr_h2_payload['
 # 6) SUBIR A GOOGLE DRIVE (usando credenciales OAuth de clasp)
 # ==============================================================================
 
+def _drive_execute(req, que=""):
+    """req.execute() con reintentos cuando Drive responde cuota excedida (403 rateLimitExceeded / userRateLimitExceeded), 429 o 5xx.
+    2026-12-15: en "Actualizar reales" varios pasos (Partners API, Altas directas, Price Comp, Sales Density, Pipeline B2B2C) quedaban sin
+    subir por '403 Quota exceeded ... Units per minute per user' (el limite es por minuto, y el proyecto OAuth es compartido): se cortaba
+    al primer error y el JSON anterior quedaba en Drive. Espera 20/40/60... s (el limite se renueva por minuto), hasta 6 intentos."""
+    import time as _time
+    from googleapiclient.errors import HttpError
+    for intento in range(1, 7):
+        try:
+            return req.execute()
+        except HttpError as e:
+            st = getattr(e.resp, "status", None)
+            txt = str(e)
+            limite = st in (429, 500, 502, 503, 504) or (st == 403 and ("rateLimitExceeded" in txt or "userRateLimitExceeded" in txt or "Quota exceeded" in txt))
+            if not limite or intento == 6:
+                raise
+            espera = min(20 * intento, 60)
+            print(f"  AVISO Drive: cuota/limite al {que} (intento {intento}/6, HTTP {st}); reintento en {espera}s")
+            _time.sleep(espera)
+
+
 def upload_to_drive(json_bytes: bytes, filename: str, folder_id: str = DRIVE_FOLDER_ID):
     if DRY_RUN_DIR:
         Path(DRY_RUN_DIR).mkdir(parents=True, exist_ok=True)
@@ -2752,20 +2773,20 @@ def upload_to_drive(json_bytes: bytes, filename: str, folder_id: str = DRIVE_FOL
     service = _get_drive_service()
     media   = MediaInMemoryUpload(json_bytes, mimetype="application/json", resumable=False)
 
-    results  = service.files().list(
+    results  = _drive_execute(service.files().list(
         q=f"name='{filename}' and '{folder_id}' in parents and mimeType='application/json' and trashed=false",
         fields="files(id,name)"
-    ).execute()
+    ), f"buscar {filename}")
     existing = results.get("files", [])
 
     if existing:
-        res = service.files().update(fileId=existing[0]["id"], media_body=media, fields=DRIVE_FIELDS).execute()
+        res = _drive_execute(service.files().update(fileId=existing[0]["id"], media_body=media, fields=DRIVE_FIELDS), f"subir {filename}")
         print(f"  OK Drive: archivo actualizado ({filename})")
     else:
-        res = service.files().create(
+        res = _drive_execute(service.files().create(
             body={"name": filename, "parents": [folder_id]},
             media_body=media, fields=DRIVE_FIELDS
-        ).execute()
+        ), f"crear {filename}")
         print(f"  OK Drive: archivo creado ({filename})")
     publish_after_drive(res, json_bytes)
 
