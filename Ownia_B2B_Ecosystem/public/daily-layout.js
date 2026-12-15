@@ -1351,6 +1351,9 @@
     if (typeof orig !== 'function' || orig._rt) return;
     var wrapped = function (view) {
       var v = el('view-realtime'), b = el('vnav-realtime');
+      // En Real Time no hay filtros ni half ni solapas de la derecha: se ocultan y se devuelven al salir (antes de que orig los reacomode).
+      var RT_HIDE = ['ow-flt', 'b2bc-top-ctls', 'ow-nav-right'];
+      if (view !== 'realtime') RT_HIDE.forEach(function (id) { var n = el(id); if (n) n.style.display = ''; });
       if (view !== 'realtime') {
         active = false; clearInterval(timer); timer = null; S.tzOpen = false; hideTz(); hideInfo();
         if (v) v.style.display = 'none';
@@ -1358,6 +1361,7 @@
         return orig.apply(this, arguments);
       }
       orig.call(this, 'daily');
+      RT_HIDE.forEach(function (id) { var n = el(id); if (n) n.style.display = 'none'; });
       active = true;
       el('view-daily').style.display = 'none';
       var ind = el('view-industry'); if (ind) ind.style.display = 'none';
