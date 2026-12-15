@@ -1276,10 +1276,10 @@
     var canales = {}; if (S.lob === 'b2b2c') S.data.rows.forEach(function (r) { var n = canalName(r); if (n && inLob(r)) canales[n] = 1; });
     var canalList = Object.keys(canales).sort().map(function (c) { return [c, c]; });
     var lobCtl = '<div class="lob-toggle">' + LOBS.map(function (l) { return '<button class="lob-btn' + (l[0] === S.lob ? ' active' : '') + '" data-lob="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>';
-    var dayCtl = '<span class="fbar-label" title="Mirar otro día (en la zona elegida): el baseline son los mismos días de la semana de las 4 semanas anteriores">Día</span>' + +
-      '<div class="lob-toggle"><button class="lob-btn" data-dayjump="-1" title="Día anterior">◀</button>' + +
-      '<input type="date" data-dayinput="1" value="' + esc(S.data.day || '') + '" max="' + esc(S.data.today || '') + '" style="background:var(--elevated);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 6px;font:inherit;font-size:12px">' + +
-      '<button class="lob-btn" data-dayjump="1" title="Día siguiente"' + (S.data.past ? '' : ' disabled') + '>▶</button>' + +
+    var dayCtl = '<span class="fbar-label" title="Mirar otro día (en la zona elegida): el baseline son los mismos días de la semana de las 4 semanas anteriores">Día</span>' +
+      '<div class="lob-toggle"><button class="lob-btn" data-dayjump="-1" title="Día anterior">◀</button>' +
+      '<input type="date" data-dayinput="1" value="' + esc(S.data.day || '') + '" max="' + esc(S.data.today || '') + '" style="background:var(--elevated);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 6px;font:inherit;font-size:12px">' +
+      '<button class="lob-btn" data-dayjump="1" title="Día siguiente"' + (S.data.past ? '' : ' disabled') + '>▶</button>' +
       '<button class="lob-btn' + (S.data.past ? '' : ' active') + '" data-dayjump="0" title="Volver a hoy (en vivo)">Hoy</button></div>';
     el('rt-fbar').innerHTML = '<span class="fbar-label">Filtros</span>' +
       chip(IC_PAIS, 'pais', PAISES, 'Todos los países') + chip(IC_PROD, 'prod', PRODS, 'Todos los productos') + (S.lob === 'b2b2c' ? chip(IC_CANAL, 'canal', canalList, 'Todos los partners') : '') +
