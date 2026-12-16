@@ -43,7 +43,7 @@ FILE_NAME = "industry_events.json"
 _INICIO = "\nimport os"
 _FIN = '\nprint(f"\\n--- Actuals FY'
 # Definiciones que están DESPUÉS del corte (subida a Drive): se extraen por nombre.
-_DEFS_DRIVE = ("DRIVE_SCOPES", "_get_drive_service", "upload_to_drive", "_download_json_from_drive")
+_DEFS_DRIVE = ("DRIVE_SCOPES", "_get_drive_service", "_drive_execute", "upload_to_drive", "_download_json_from_drive")
 
 CALENDARIOS = {
     # lob → (archivo, hojas). B2C de referencia usa el calendario de WLs (mismos eventos de retail).
