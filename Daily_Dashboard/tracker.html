@@ -504,6 +504,7 @@
   #statusKRsTable { width: 100%; }
   #statusKRsTable td:first-child { font-weight: 600; }
   /* Status KRs H2: cumplimiento de las semanas anteriores (columnas a la derecha del mes) */
+  .kr-nom { display: inline-block; line-height: 1.15; font-size: 0.82em; text-align: center; white-space: nowrap; }
   #statusKRsH2Table th.kr-wk-col { font-size: 11px; white-space: nowrap; color: #6b7280; }
   #statusKRsH2Table th.kr-wk-col .kr-wk-range { display: block; font-weight: 400; font-size: 10px; }
   #statusKRsH2Table td.kr-wk-col .kr-cumpl-chip { font-size: 0.85em; }
@@ -1488,11 +1489,23 @@
       <button type="button" class="kr-ch-btn" data-ch="api">API</button>
       <button type="button" class="kr-ch-btn" data-ch="html">HTML</button>
     </div>
+    <!-- Vista de los cumplimientos de las semanas y de los recuadros por pais: % o nominal (actual / budget) -->
+    <div class="kr-ch-group" id="krNomBtns" title="Cumplimiento: % de actual vs budget (como siempre). Nominal: en cada celda de cumplimiento (semanas y recuadros por pais) se ve el actual arriba y el budget abajo.">
+      <span class="partners-api-lbl">Vista</span>
+      <button type="button" class="kr-ch-btn active" data-nom="0">Cumplimiento</button>
+      <button type="button" class="kr-ch-btn" data-nom="1">Nominal</button>
+    </div>
     <!-- New Products Growth: Dest. Serv. cerrado (un solo bloque) o abierto en Tickets / resto -->
     <div class="kr-ch-group" id="krDsBtns" title="New Products Growth: ver Dest. Serv. como un solo bloque o abierto en Tickets (parques + shows/entradas) y resto (excursiones, traslados)">
       <span class="partners-api-lbl">Dest. Serv.</span>
       <button type="button" class="kr-ch-btn active" data-ds="0">Cerrado</button>
       <button type="button" class="kr-ch-btn" data-ds="1">Abierto</button>
+    </div>
+    <!-- Budget 2.0 de API (adhoc): mismo total de NR y FVM, reparto por pais segun el peso real. Solo en el canal API. -->
+    <div class="kr-ch-group" id="krBud2Btns" style="display:none" title="Budget 2.0 (adhoc, solo API): mismo total de Net Revenues y FVM que el Budget original, pero repartido entre paises segun su peso real (Argentina con un plus de ramp-up). No modifica el Budget oficial.">
+      <span class="partners-api-lbl">Budget API</span>
+      <button type="button" class="kr-ch-btn active" data-bud2="0">Original</button>
+      <button type="button" class="kr-ch-btn" data-bud2="1">2.0</button>
     </div>
   </div>
   <div id="statusKRsH2Spinner" class="spinner-wrap" style="height:200px;display:none">
@@ -1982,7 +1995,59 @@ function okrH2Rows_(key) {
 }
 function getKrActuals(dateType)   { return orgKrRows(okrH2Rows_('b2b_' + dateType) || getActuals(dateType)); }   // organic: TC Budget
 function getKrActualsLY(dateType) { return okrH2Rows_('b2b_' + dateType + '_ly') || getActualsLY(dateType); }
-function getKrBudget(dateType)    { return okrH2Rows_('b2b_budget_' + dateType) || getGoal(dateType, 'budget'); }
+function getKrBudget(dateType)    {
+  var rows = okrH2Rows_('b2b_budget_' + dateType) || getGoal(dateType, 'budget');
+  return krBud2Active_() ? krBud2Rows_(dateType, rows) : rows;
+}
+
+// ── Vista Cumplimiento / Nominal de Status KRs H2 (2026-12-16, pedido de antonella.difranco) ─────────
+// Nominal: las celdas de cumplimiento de las semanas y de los recuadros por pais muestran actual arriba y budget abajo
+// (conservan el color del cumplimiento). Arranca en Cumplimiento y no aplica en slides (el Flow captura el Tracker tal cual).
+var krNom = false;
+function krNomOn_() { return krNom && !_isSlidesMode; }
+function nomShort_(v, unit) {
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  if (unit === 'int') return Math.round(v).toLocaleString('es-AR');
+  if (unit === '$K') return v.toFixed(1) + 'K';
+  if (unit === '$Kint') return (Math.round(v) || 0).toLocaleString('es-AR') + 'K';
+  return v.toFixed(Math.abs(v) < 0.1 ? 3 : 2) + 'M';   // $M (3 decimales si es chico)
+}
+function nomTxt_(act, bud, unit) {
+  return '<span class="kr-nom">' + nomShort_(act, unit) + '<br>/ ' + nomShort_(bud, unit) + '</span>';
+}
+
+// ── Budget 2.0 de API (adhoc, 2026-12-16, pedido de antonella.difranco) ───────────────────────────
+// NO reemplaza al Budget oficial: es un switch de la vista Status KRs H2 con el canal API. Mantiene el TOTAL de Net Revenues
+// y de FVM de API de cada mes y solo cambia el reparto entre paises. Factores por pais y mes (abr-26 a mar-27) que multiplican
+// net_revenue y fvm de las filas del Budget con parent_channel = API (GB no se toca; RG y paises sin factor quedan igual).
+// Sale de comparar el peso de cada pais en los actuals (abr-nov + Run Rate de dic, meses negativos reemplazados por la mediana del
+// pais) contra el del Budget, con un plus de ramp-up de 1,25x para Argentina (negocio mas nuevo); la forma mensual mezcla 50% la del
+// Budget y 50% la de los actuals y se ajusta (IPF) para que cada mes y cada pais cierren. Un juego de factores por fecha (ri / gd)
+// porque cada una tiene su propio Budget. Calculado con los JSON del 2026-12-16: si el Budget cambia, hay que recalcular.
+var BUDGET2_API = {"ri":{"nr":{"Argentina":[0.26691,0.2777,0.23592,0.27413,0.22581,0.25699,0.24117,0.23668,0.38515,0.28144,0.28031,0.27686],"Brasil":[0.91084,0.94625,0.94099,0.85871,0.85211,0.8593,0.86642,0.86591,0.87373,0.92152,0.91782,0.90654],"Chile":[16.15548,17.81978,23.9321,21.55247,18.91537,22.22628,22.74969,24.09024,14.98454,21.33609,21.25045,20.98922],"Colombia":[1.03591,1.02973,1.08793,1.15179,1.05626,1.07459,1.13331,1.08358,1.0477,1.12367,1.11916,1.1054],"Ecuador":[1.50212,1.36134,1.28188,1.17699,1.45228,1.47851,1.7234,1.73615,3.74894,1.80334,1.79611,1.77403],"Mexico":[1.42085,1.4015,1.31057,1.41514,1.44302,1.4545,1.47216,1.41481,1.21642,1.45438,1.44854,1.43074],"Other Countries":[0.94078,0.9241,0.95825,0.9991,1.00605,1.0548,1.0476,1.08072,1.1062,1.06299,1.05873,1.04571],"Peru":[2.16799,1.55785,2.20815,2.51961,2.44667,2.39402,2.72039,3.40294,4.36563,2.7934,2.78219,2.74799]},"fvm":{"Argentina":[0.11711,0.12373,0.1116,0.12993,0.10844,0.12747,0.12184,0.12209,0.27524,0.15322,0.15105,0.14861],"Brasil":[0.82988,0.88414,0.86479,0.78257,0.76423,0.81129,0.82212,0.82809,0.81261,0.87874,0.86627,0.85229],"Chile":[3.51428,3.30059,5.2645,4.76194,3.93962,4.98477,5.00281,5.12036,5.04718,4.92233,4.85244,4.77415],"Colombia":[0.81458,0.82281,0.91244,0.9831,0.89143,0.91975,0.97254,0.9201,1.01072,0.98982,0.97576,0.96002],"Ecuador":[0.65414,0.73536,0.79289,0.56532,0.63498,0.72865,0.80509,0.8541,3.26803,1.0771,1.0618,1.04467],"Mexico":[1.62508,1.61034,1.51055,1.63526,1.65611,1.69954,1.7256,1.65983,1.36418,1.72254,1.69808,1.67068],"Other Countries":[1.02774,1.02357,1.07637,1.12736,1.12051,1.19589,1.1855,1.21561,1.20053,1.21684,1.19956,1.18021],"Peru":[1.79593,1.23286,1.83253,2.11498,2.02596,2.03043,2.37136,3.06018,3.09013,2.36029,2.32678,2.28924]}},"gd":{"nr":{"Argentina":[0.37608,0.40645,0.47028,0.43141,0.40634,0.47614,0.43701,0.57017,0.45982,0.45295,0.45281,0.45283],"Brasil":[0.85934,0.86811,0.82786,0.85265,0.85071,0.81864,0.83861,0.85595,0.90427,0.84646,0.8462,0.84624],"Chile":[11.58834,11.91746,18.95433,12.19327,14.8,15.64349,21.98,15.0199,11.29427,14.80951,14.80481,14.80553],"Colombia":[1.57556,1.24759,1.45757,1.94825,1.69428,1.4007,1.53558,1.20608,1.3109,1.46583,1.46537,1.46544],"Ecuador":[1.86552,1.84096,1.61505,1.55811,1.86689,1.60178,1.39878,1.79614,3.44248,1.88614,1.88554,1.88564],"Mexico":[1.31549,1.29224,1.30532,1.31465,1.30873,1.42754,1.22251,1.18912,1.31579,1.28761,1.2872,1.28727],"Other Countries":[1.031,1.0225,1.033,1.0369,1.07082,1.06893,1.16153,1.09645,1.07028,1.06192,1.06158,1.06163],"Peru":[1.51412,2.27699,3.8709,6.4393,3.35536,2.30324,3.95242,2.8004,4.64759,3.02956,3.0286,3.02875]},"fvm":{"Argentina":[0.14364,0.15992,0.19091,0.19849,0.18785,0.21713,0.20157,0.29234,0.30975,0.2198,0.21817,0.2165],"Brasil":[0.83674,0.83699,0.79668,0.82613,0.83795,0.82011,0.86857,0.89539,0.92155,0.84447,0.83818,0.8318],"Chile":[2.38308,2.37284,4.31014,2.62195,3.13782,3.34227,4.31811,2.8954,3.15737,3.15755,3.13406,3.11018],"Colombia":[1.13181,0.90702,1.09121,1.45773,1.31565,1.08535,1.22702,0.96122,1.21912,1.14689,1.13835,1.12968],"Ecuador":[0.79237,0.86377,0.76951,0.73455,0.88143,0.77679,0.7053,0.85686,2.97475,1.052,1.04417,1.03622],"Mexico":[1.44812,1.41428,1.46069,1.45956,1.45979,1.58704,1.38231,1.29626,1.40559,1.42272,1.41214,1.40138],"Other Countries":[1.13617,1.13238,1.16132,1.15617,1.18133,1.18261,1.29565,1.20878,1.15812,1.1753,1.16656,1.15767],"Peru":[1.41962,2.01536,3.76279,6.15101,3.17289,2.17054,3.99822,2.78481,3.69377,2.85577,2.83452,2.81293]}}};
+var BUDGET2_MONTHS = ['2026-04','2026-05','2026-06','2026-07','2026-08','2026-09','2026-10','2026-11','2026-12','2027-01','2027-02','2027-03'];
+var krBud2 = false;          // arranca siempre en Original (no se recuerda): el Flow Semanal captura estas slides desde una copia del Tracker
+var _krH2Scope = false;      // true solo mientras se renderiza Status KRs H2 (el resto de las vistas no usa el Budget 2.0)
+var _krBud2Cache = {};
+function krBud2Active_() { return krBud2 && _krH2Scope && krH2Channel === 'api' && !_isSlidesMode; }
+function krBud2Rows_(dateType, rows) {
+  var c = _krBud2Cache[dateType];
+  if (c && c.src === rows) return c.out;
+  var fac = BUDGET2_API[dateType];
+  if (!fac) return rows;
+  var out = rows.map(function(r) {
+    if (r.parent_channel !== 'API') return r;
+    var j = BUDGET2_MONTHS.indexOf(String(r.fecha || '').substring(0, 7));
+    var fn = fac.nr[r.pais], ff = fac.fvm[r.pais];
+    if (j < 0 || (!fn && !ff)) return r;
+    var x = Object.assign({}, r);
+    if (fn) x.net_revenue = (r.net_revenue || 0) * fn[j];
+    if (ff) x.fvm = (r.fvm || 0) * ff[j];
+    return x;
+  });
+  _krBud2Cache[dateType] = { src: rows, out: out };
+  return out;
+}
 
 function getGoal(dateType, goalType) {
   if (!rawData) return [];
@@ -3808,6 +3873,36 @@ function recurWeekLbl_(rec) {
 }
 
 function renderStatusKRsH2() {
+  _krH2Scope = true;
+  try { renderStatusKRsH2Core_(); } finally { _krH2Scope = false; }
+  syncBud2UI_();
+  {
+    var on = krBud2 && krH2Channel === 'api' && !_isSlidesMode;
+    var thB = document.getElementById('krH2ThBud');
+    if (on && thB) thB.textContent += ' 2.0';
+    var metaEl = document.getElementById('statusKRsH2Meta');
+    if (on && metaEl) {
+      var s = document.createElement('span');
+      s.className = 'kr-data-range';
+      s.style.color = '#7c3aed';
+      s.title = 'Mismo total de NR y FVM de API que el Budget original, repartido entre paises segun su peso real (Argentina con plus de ramp-up). Adhoc: no modifica el Budget oficial.';
+      s.innerHTML = '&#9889; Budget API 2.0 (adhoc): mismo total que el original, otro reparto por pa\u00eds';
+      metaEl.appendChild(s);
+    }
+  }
+}
+function syncBud2UI_() {
+  document.querySelectorAll('#krNomBtns .kr-ch-btn').forEach(function(b) {
+    b.classList.toggle('active', (b.getAttribute('data-nom') === '1') === krNom);
+  });
+  var g = document.getElementById('krBud2Btns');
+  if (!g) return;
+  g.style.display = (krH2Channel === 'api' && !_isSlidesMode) ? '' : 'none';
+  g.querySelectorAll('.kr-ch-btn').forEach(function(b) {
+    b.classList.toggle('active', (b.getAttribute('data-bud2') === '1') === krBud2);
+  });
+}
+function renderStatusKRsH2Core_() {
   var spinner = document.getElementById('statusKRsH2Spinner');
   var wrap    = document.getElementById('statusKRsH2Wrap');
   if (!rawData) { spinner.style.display = 'flex'; wrap.style.display = 'none'; return; }
@@ -3941,7 +4036,8 @@ function renderStatusKRsH2() {
     var cStr   = cVal !== null ? (cVal * 100).toFixed(0) + '%' : '—';
     var wkHtml = (wkD || []).map(function(x){
       var c = realScore_(x.actual, x.budget);
-      return wkCellHtml(c, c !== null ? (c * 100).toFixed(0) + '%' : '—',
+      return wkCellHtml(c, krNomOn_() ? nomTxt_(inK ? toM(x.actual) * 1000 : toM(x.actual), inK ? toM(x.budget) * 1000 : toM(x.budget), inK ? '$Kint' : '$M')
+                                      : (c !== null ? (c * 100).toFixed(0) + '%' : '—'),
                         'Actual ' + fmt(x.actual) + ' · Budget ' + fmt(x.budget));
     }).join('');
     var tr = document.createElement('tr');
@@ -3978,6 +4074,10 @@ function renderStatusKRsH2() {
     var recWkHtml = recW.map(function(r){
       if (!r) return wkCellHtml(null, '—', 'Sin semana comercial cerrada de ' + formatYM(krYM));
       var s = r.c.shown;
+      if (krNomOn_() && r.tg !== null) {
+        return wkCellHtml(s, nomTxt_(r.c.useRoll ? r.x.roll : r.x.mtd, r.tg, 'int') + (r.c.useRoll ? ' <span style="font-size:0.68rem">L4W</span>' : ''),
+          'MTD ' + fmtKRVal(r.x.mtd, 'int') + ' · L4W ' + fmtKRVal(r.x.roll, 'int') + ' · Target ' + fmtKRVal(r.tg, 'int'));
+      }
       return wkCellHtml(s, s !== null ? (s * 100).toFixed(0) + '%' + (r.c.useRoll ? ' <span style="font-size:0.68rem">L4W</span>' : '') : '—',
         'MTD ' + fmtKRVal(r.x.mtd, 'int') + ' · L4W ' + fmtKRVal(r.x.roll, 'int') +
         (r.tg !== null ? ' · Target ' + fmtKRVal(r.tg, 'int') : ''));
@@ -4145,7 +4245,7 @@ function renderStatusKRsH2DetailBoxes_(monthFilter) {
     // (mismo período y mismos filtros que el YoY de los reales).
     function rowStat(r) {
       var hasLY = r.ly !== null && r.ly !== undefined && r.ly > 0;
-      return { c: cumplRatio(r.actual, r.budget),
+      return { c: cumplRatio(r.actual, r.budget), a: r.actual, b: r.budget,
                yoy: hasLY ? (krActY(r) / r.ly - 1) : null,
                yb: (hasLY && r.budget) ? (r.budget / r.ly - 1) : null };   // sin budget (0) → —, como el Cumpl.
     }
@@ -4156,7 +4256,7 @@ function renderStatusKRsH2DetailBoxes_(monthFilter) {
         if (r.budget != null && !isNaN(r.budget)) { tBud += r.budget; hBud = true; }
         if (r.ly     != null && !isNaN(r.ly))     { tLY  += r.ly;     hLY  = true; }
       });
-      return { actual: hAct ? tAct : null,
+      return { actual: hAct ? tAct : null, a: hAct ? tAct : null, b: hBud ? tBud : null,
                c: (hBud && tBud) ? Math.min(cumplRatio(tAct, tBud), 1.30) : null,
                yoy: (hLY && tLY > 0) ? (tActY / tLY - 1) : null,
                yb: (hBud && tBud && hLY && tLY > 0) ? (tBud / tLY - 1) : null };
@@ -4166,7 +4266,7 @@ function renderStatusKRsH2DetailBoxes_(monthFilter) {
     function cells(x, bold, rk, last) {
       var b = rk ? (last ? ' kr-rk-b' : '') : '';
       var w = function(t){ return bold ? '<strong>' + t + '</strong>' : t; };
-      var c = cumplCellHtml(x.c, x.c !== null ? (x.c * 100).toFixed(0) + '%' : '—', bold);
+      var c = cumplCellHtml(x.c, (krNomOn_() && x.a != null && x.b != null) ? nomTxt_(x.a, x.b, unit) : (x.c !== null ? (x.c * 100).toFixed(0) + '%' : '—'), bold);
       if (rk) c = c.replace('<td>', '<td class="kr-rk-l' + b + '">');
       return c + '<td class="' + yoyColor(x.yoy) + b + '">' + w(yoyIcon(x.yoy)) + '</td>' +
         '<td class="kr-yb ' + yoyColor(x.yb) + (rk ? ' kr-rk-r' + b : '') + '">' + w(yoyIcon(x.yb)) + '</td>';
@@ -4194,15 +4294,16 @@ function renderStatusKRsH2DetailBoxes_(monthFilter) {
              (rowsGd ? pesoCell(r.actual) : '<td>' + fmtKRVal(r.actual, unit) + '</td>') +
              cells(rowStat(r), false, !!rowsGd, i === rows.length - 1) + (rowsGd ? cells(rowStat(rowsGd[i]), false) : '') + '</tr>';
     }).join('');
+    var cumplLbl = krNomOn_() ? 'Actual<br>/ Budget' : 'Cumpl.';
     var head = rowsGd
       ? '<tr><th rowspan="2" style="text-align:left;min-width:90px">País</th>' +
           '<th rowspan="2" title="Participación del país en el actual Recognition del canal">Peso</th>' +
           '<th colspan="3" class="kr-rk-l kr-rk-r kr-rk-t" title="Recognition Date: la fecha con la que se mide el KR">Recognition' +
             '<span class="kr-rk-tag">cuenta para el KR</span></th>' +
           '<th colspan="3" title="Gestion Date (referencia)">Gestion</th></tr>' +
-        '<tr><th class="kr-rk-l">Cumpl.</th><th>YoY</th><th class="kr-rk-r" title="' + YB_TITLE + '">YoY<br>Bud.</th>' +
-          '<th>Cumpl.</th><th>YoY</th><th title="' + YB_TITLE + '">YoY<br>Bud.</th></tr>'
-      : '<tr><th style="text-align:left;min-width:90px">País</th><th>Actual</th><th>Cumpl.</th><th>YoY</th>' +
+        '<tr><th class="kr-rk-l">' + cumplLbl + '</th><th>YoY</th><th class="kr-rk-r" title="' + YB_TITLE + '">YoY<br>Bud.</th>' +
+          '<th>' + cumplLbl + '</th><th>YoY</th><th title="' + YB_TITLE + '">YoY<br>Bud.</th></tr>'
+      : '<tr><th style="text-align:left;min-width:90px">País</th><th>Actual</th><th>' + cumplLbl + '</th><th>YoY</th>' +
           '<th title="' + YB_TITLE + '">YoY<br>Bud.</th></tr>';
     box.innerHTML =
       '<div class="kr-detail-header"><span class="kr-num-badge">' + title + '</span></div>' +
@@ -5095,6 +5196,20 @@ document.querySelectorAll('#krDsBtns .kr-ch-btn').forEach(function(btn) {
   btn.addEventListener('click', function() {
     krDsOpen = btn.getAttribute('data-ds') === '1';
     syncDsBtns_();
+    renderStatusKRsH2();
+  });
+});
+// Switch de vista Cumplimiento / Nominal. Arranca en Cumplimiento en cada carga.
+document.querySelectorAll('#krNomBtns .kr-ch-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    krNom = btn.getAttribute('data-nom') === '1';
+    renderStatusKRsH2();
+  });
+});
+// Switch Budget API Original / 2.0 (solo en el canal API). Arranca en Original en cada carga.
+document.querySelectorAll('#krBud2Btns .kr-ch-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    krBud2 = btn.getAttribute('data-bud2') === '1';
     renderStatusKRsH2();
   });
 });
