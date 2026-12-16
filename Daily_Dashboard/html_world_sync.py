@@ -38,6 +38,9 @@ Bloques:
   medios_pago    mes × pais × medio → gb, ordenes. medio = payment_methods de data.lake.channels_bo_product (la fila emitida
                  si la hay), el mismo código crudo que embudo_b2b.json: se agrupa con medio() de server/embudo-b2b.js
   totales_mes    mes → gb, ordenes, nr, comision (suma de `agencias`; para cuadrar contra el P&L contable HTML)
+  destinos       (2026-12-16, ¿En qué vendemos?) base GESTIÓN: mes × pais × producto × destino → gb, nr, fvm. producto = producto_original del Daily;
+                 destino = destination_city_code (Top 300 ciudades por GB; '~XX' = otras ciudades del país destino XX; '?' = sin destino).
+                 destinos_cat: destino → ciudad, pais_codigo, pais_destino. Opcional (si falla la query se publica sin el bloque)
 
 Enganche: daily_sync.py lo corre solo (bloque "HTML WORLD", sin cortar la sync si falla) y valida con validar() antes de publicar.
 Uso manual (standalone):
@@ -60,7 +63,8 @@ FILE_NAME = "html_world.json"   # carpeta del Daily en Drive; /ingest lo acepta 
 FY26_DESDE = date(2025, 4, 1)
 FY27_DESDE = date(2026, 4, 1)
 TOP_N = 60
-MIN_ROWS = {"agencias": 1000, "productos": 500, "cuotas": 50, "medios": 50}   # menos = query sospechosa: no se publica
+TOP_DESTINOS = 300   # ciudades destino que se publican con nombre (por GB); el resto va a "Otras ciudades · <país destino>"
+MIN_ROWS = {"agencias": 1000, "productos": 500, "cuotas": 50, "medios": 50, "destinos": 500}   # menos = query sospechosa: no se publica
 HTML = "Agencias afiliadas"
 
 # Aerolíneas: el nombre curado gana sobre Fenix (fenix_flight_rd_carrier trae datos viejos: DM = 'Maersk Air', 2W = 'Welcome Air').
@@ -262,7 +266,30 @@ SELECT date_format({_FECHA_RI}, '%Y-%m') AS mes, {pais} AS pais,
 LEFT JOIN pago ON pago.transaction_id = fh.origin_product_id
 {_where_html(desde, hasta)}
 GROUP BY 1, 2, 3"""
-    return {"agencias": q_agencias, "productos": q_productos, "rutas": q_rutas, "cuotas": q_cuotas, "medios": q_medios}
+    # Destinos (¿En qué vendemos?): base GESTIÓN (fecha de reserva, P&L operativo; mismas CTEs / componentes / joins que build_b2b_gd_query del
+    # Daily) × mes × país × producto × destino (ciudad y país destino de bi_transactional_fact_products). En un paquete (Carrito) cada
+    # componente trae su propio destino, así que GB / NR / FVM suman exacto por producto; las órdenes no se piden (no son sumables entre destinos).
+    q_destinos = (ds["_B2B_CTEs_GD"] + """
+base_metrics AS (
+    SELECT
+        date_format(fh.gestion_date, '%Y-%m') AS mes,"""
+        + ds["_B2B_PAIS_CASE"]
+        + ds["_B2B_PROD_CASE"] + """
+        COALESCE(NULLIF(TRIM(p.destination_city_code), ''), '?') AS dest_code,
+        COALESCE(NULLIF(TRIM(p.destination_country_code), ''), '?') AS dest_pais,
+        MAX(NULLIF(TRIM(p.destination_city), '')) AS dest_ciudad,"""
+        + ds["_B2B_COMPONENTS_GD"]
+        + ds["_B2B_JOINS_GD"]
+        + ds["_b2b_where_gd"](desde, hasta) + f"""
+        AND fh.parent_channel = '{HTML}'
+    GROUP BY 1, 2, 3, 4, 5
+)
+SELECT mes, pais, producto_original AS producto, dest_code, dest_pais, MAX(dest_ciudad) AS dest_ciudad,
+    SUM(gross_bookings) AS gb,""" + ds["_B2B_OUTER_SELECT_NR"].replace("AS net_revenue", "AS nr") + "," + ds["_B2B_OUTER_SELECT_FVM"] + """
+FROM base_metrics
+GROUP BY 1, 2, 3, 4, 5
+""")
+    return {"agencias": q_agencias, "productos": q_productos, "rutas": q_rutas, "cuotas": q_cuotas, "medios": q_medios, "destinos": q_destinos}
 
 
 # ── transformaciones (puras: se prueban con --sintetico) ─────────────────────────
@@ -375,6 +402,51 @@ def bloque_medios(df):
                     lambda r: {**r, "medio": _txt(r.get("medio"), "")})
 
 
+def bloque_destinos(df, top_n=TOP_DESTINOS):
+    """→ (destinos, destinos_cat). destinos = mes × pais × producto × destino → gb, nr, fvm (base GESTIÓN). destino = código de ciudad
+    (bi_transactional_fact_products.destination_city_code) para las `top_n` ciudades por GB y '~XX' (XX = país destino) para el resto;
+    '?' = sin destino. destinos_cat: destino → ciudad, código y nombre del país destino (el nombre sale del sufijo de destination_city,
+    'Madrid, España')."""
+    recs = _records(df)
+    gb_c, nombre_c, pais_nom = defaultdict(float), defaultdict(lambda: defaultdict(float)), defaultdict(lambda: defaultdict(float))
+    for r in recs:
+        code, pc = _txt(r.get("dest_code"), "?"), _txt(r.get("dest_pais"), "?")
+        gb = _num(r.get("gb"))
+        gb_c[code] += gb
+        ciudad = _txt(r.get("dest_ciudad"))
+        if ciudad:
+            nom, _, pnom = ciudad.rpartition(", ")
+            nombre_c[code][nom or ciudad] += gb
+            if pnom and nom:
+                pais_nom[pc][pnom] += gb
+    keep = {c for c, _ in sorted(((c, g) for c, g in gb_c.items() if c != "?"), key=lambda t: (-t[1], t[0]))[:top_n]}
+    pais_txt = {pc: max(v.items(), key=lambda t: (t[1], t[0]))[0] for pc, v in pais_nom.items()}
+    pais_de = {}
+    for r in recs:
+        pais_de.setdefault(_txt(r.get("dest_code"), "?"), _txt(r.get("dest_pais"), "?"))
+
+    def destino(r):
+        code, pc = _txt(r.get("dest_code"), "?"), _txt(r.get("dest_pais"), "?")
+        return code if code == "?" or code in keep else f"~{pc}"
+    def fix(r):
+        return {**r, "destino": destino(r)}
+    out = _agrupar(recs, ["mes", "pais", "producto", "destino"], ["gb", "nr", "fvm"], fix)
+    usados = {r[3] for r in out["rows"]}
+    cat = []
+    for d in sorted(usados):
+        if d == "?":
+            cat.append([d, "Sin destino", "?", "Sin destino"])
+        elif d.startswith("~"):
+            pc = d[1:]
+            pn = pais_txt.get(pc, pc)
+            cat.append([d, f"Otras ciudades · {pn}", pc, pn])
+        else:
+            pc = pais_de.get(d, "?")
+            nom = max(nombre_c[d].items(), key=lambda t: (t[1], t[0]))[0] if nombre_c.get(d) else d
+            cat.append([d, nom, pc, pais_txt.get(pc, pc)])
+    return out, {"cols": ["destino", "ciudad", "pais_codigo", "pais_destino"], "rows": cat}
+
+
 def totales_mes(agencias):
     c = {n: i for i, n in enumerate(agencias["cols"])}
     acc = defaultdict(lambda: [0, 0, 0, 0])
@@ -427,7 +499,22 @@ def build_payload(fetch, ds, hasta, desde=FY26_DESDE):
     carriers = {} if car is None else {str(c).strip().upper(): str(d).strip() for c, d in car[["code", "descripcion"]].itertuples(index=False) if c and d}
     dfs["cuotas"] = fetch(qs["cuotas"], "HTML WORLD cuotas")
     dfs["medios"] = fetch(qs["medios"], "HTML WORLD medios de pago")
+    # Destinos: opcional (base gestión, otra query pesada). Si falla, HTML WORLD se publica igual sin el bloque y la UI avisa.
+    partes_d = []
+    for ini, fin in ((desde, min(hasta, FY27_DESDE - timedelta(days=1))), (max(desde, FY27_DESDE), hasta)):
+        if ini <= fin:
+            d = _opcional(build_queries(ds, ini, fin)["destinos"], f"HTML WORLD destinos (gestión) {ini}..{fin}")
+            if d is None or not len(d):
+                partes_d = []
+                break
+            partes_d.append(d)
+    dfs["destinos"] = pd.concat(partes_d, ignore_index=True) if partes_d else None
+    if dfs["destinos"] is None or len(dfs["destinos"]) < MIN_ROWS["destinos"]:
+        print(f"  WARN HTML WORLD: destinos trajo {0 if dfs['destinos'] is None else len(dfs['destinos'])} filas (mínimo {MIN_ROWS['destinos']}) — se publica sin destinos")
+        dfs["destinos"] = None
     for k, df in dfs.items():
+        if k == "destinos":
+            continue
         if df is None or len(df) < MIN_ROWS[k]:
             print(f"  WARN HTML WORLD: {k} trajo {0 if df is None else len(df)} filas (mínimo {MIN_ROWS[k]}) — no se publica")
             return None
@@ -436,7 +523,8 @@ def build_payload(fetch, ds, hasta, desde=FY26_DESDE):
 
 def armar(dfs, hasta, desde=FY26_DESDE, carriers=None):
     ag, cartera = bloque_agencias(dfs["agencias"])
-    return {
+    dest = bloque_destinos(dfs["destinos"]) if dfs.get("destinos") is not None else None
+    out = {
         "actualizado": date.today().isoformat(),
         "desde": str(desde),
         "hasta": str(hasta),
@@ -451,6 +539,12 @@ def armar(dfs, hasta, desde=FY26_DESDE, carriers=None):
         "medios_pago": bloque_medios(dfs["medios"]),
         "totales_mes": totales_mes(ag),
     }
+    if dest:
+        out["destinos"], out["destinos_cat"] = dest
+        out["destinos_nota"] = ("destinos = base GESTIÓN (fecha de reserva, mismas definiciones que b2b_gd del Daily), canal HTML, USD nominales: mes × pais × producto "
+                                "(producto_original del Daily) × destino (ciudad destino; '~XX' = otras ciudades del país XX; '?' = sin destino) → gb, nr, fvm. "
+                                "Sin órdenes: no son sumables entre destinos.")
+    return out
 
 
 # ── cuadre contra el P&L contable ────────────────────────────────────────────────
@@ -520,7 +614,12 @@ def sinteticos(hasta):
           for me in meses for p in paises for c in (None, -1, 0, 1, 3, 6, 10, 12)]
     md = [{"mes": me, "pais": p, "medio": mm, "gb": rnd.random() * 1e6, "ordenes": rnd.randint(1, 900)}
           for me in meses for p in paises for mm in ("CREDIT_CARD", "AGENCY_ACCOUNT", "", None)]
-    return {k: pd.DataFrame(v) for k, v in (("agencias", ag), ("productos", pr), ("cuotas", cu), ("medios", md))}
+    ciudades = [("MAD", "ES", "Madrid, España"), ("MIA", "US", "Miami, Estados Unidos"), ("RIO", "BR", "Rio De Janeiro, Brasil"),
+                ("CUN", "MX", "Cancún, México"), ("MCO", "US", "Orlando, Estados Unidos"), ("ZZZ", "ES", "Sitges, España"), ("", "", None)]
+    de = [{"mes": me, "pais": p, "producto": pd_, "dest_code": c, "dest_pais": cp, "dest_ciudad": cn,
+           "gb": rnd.random() * 3e5, "nr": rnd.random() * 3e4, "fvm": rnd.random() * 1e4 - 500}
+          for me in meses for p in paises for pd_ in ("Hotels", "Flights", "Packages General") for c, cp, cn in ciudades]
+    return {k: pd.DataFrame(v) for k, v in (("agencias", ag), ("productos", pr), ("cuotas", cu), ("medios", md), ("destinos", de))}
 
 
 def validar(payload):
@@ -537,6 +636,12 @@ def validar(payload):
             assert len(r) == nd + nm and all(isinstance(x, str) for x in r[:nd]) and all(isinstance(x, int) for x in r[nd:]), (k, r)
             if "pais" in b["cols"]:
                 assert r[b["cols"].index("pais")] in canon, (k, r)
+    if "destinos" in payload:
+        d, cat = payload["destinos"], payload["destinos_cat"]
+        assert d["cols"] == ["mes", "pais", "producto", "destino", "gb", "nr", "fvm"], "destinos cols"
+        assert all(len(r) == 7 and all(isinstance(x, str) for x in r[:4]) and all(isinstance(x, int) for x in r[4:]) and r[1] in canon for r in d["rows"]), "destinos filas"
+        assert {r[3] for r in d["rows"]} <= {r[0] for r in cat["rows"]}, "destino sin fila en destinos_cat"
+        assert sum(1 for r in cat["rows"] if not r[0].startswith("~") and r[0] != "?") <= TOP_DESTINOS, "Top ciudades excedido"
     cnt = defaultdict(set)
     for mes, pais, tipo, nombre, *_ in payload["productos_top"]["rows"]:
         if nombre != "Otros":
@@ -564,7 +669,15 @@ def _resumen(payload):
         fvm[fy_de(r[0])] += r[8]
     print("  FVM (RI, sin ajuste RG/COI fin BR): " + " · ".join(f"{fy} {v/1e6:,.2f}M" for fy, v in sorted(fvm.items())))
     print("  " + " · ".join(f"{k}: {len(payload[k]['rows']):,} filas"
-                            for k in ("agencias", "cartera", "productos_top", "cuotas", "medios_pago")))
+                            for k in ("agencias", "cartera", "productos_top", "cuotas", "medios_pago", "destinos") if k in payload))
+    if "destinos" in payload:
+        dg = defaultdict(lambda: [0, 0, 0])
+        for r in payload["destinos"]["rows"]:
+            for i in range(3):
+                dg[fy_de(r[0])][i] += r[4 + i]
+        print("  Destinos (gestión): " + " · ".join(f"{fy} GB {v[0]/1e6:,.1f}M NR {v[1]/1e6:,.1f}M FVM {v[2]/1e6:,.2f}M" for fy, v in sorted(dg.items())))
+    else:
+        print("  WARN: sin bloque destinos (¿En qué vendemos? queda sin la tabla País · Destino · Producto)")
     for fy, (gb, od, nr, com) in s.items():
         print(f"  {fy}: GB {gb/1e6:,.1f}M · órdenes {od:,} · NR {nr/1e6:,.1f}M · comisión {com/1e6:,.2f}M")
     if ult:

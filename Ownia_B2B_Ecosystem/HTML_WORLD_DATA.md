@@ -155,6 +155,8 @@ métricas int. Filas con todas las métricas en 0 no se incluyen.
 | `cuotas` | `mes, pais, cuotas, gb, ordenes` | `["2026-02","Brasil","6",1366965,1407]` |
 | `medios_pago` | `mes, pais, medio, gb, ordenes` | `["2026-03","Argentina","DEBIT_CARD",97589,364]` |
 | `totales_mes` | `mes, gb, ordenes, nr, comision` | `["2026-02",30948743,39183,3109985,-994694]` |
+| `destinos` (2026-12-16) | `mes, pais, producto, destino, gb, nr, fvm` | `["2026-11","Brasil","Hotels","MAD",61220,5690,2886]` |
+| `destinos_cat` | `destino, ciudad, pais_codigo, pais_destino` | `["MAD","Madrid","ES","España"]` |
 
 - `agencias` + `cartera` (unir por `agency_code`; los atributos van aparte porque repetidos por fila el JSON pesaba 23 MB):
   **agencias activas = `agency_code` distintos con `ordenes > 0`** en el mes (o en el YTD), no `gb > 0`; Pareto/Top N = ordenar por `gb`
@@ -179,6 +181,13 @@ métricas int. Filas con todas las métricas en 0 no se incluyen.
 - `fvm` (en `agencias`): FVM (margen) de la transacción, USD enteros, base reconocimiento, sin ajuste RG. Sin la columna (json viejo) los
   campos `fvm*` / `ocEst*` del endpoint salen `null` y el tablero no muestra las columnas.
 - `totales_mes` = Σ `agencias` por mes (control de cuadre).
+- `destinos` (¿En qué vendemos?, Pestaña 4): **base GESTIÓN** (fecha de reserva; mismas CTEs / componentes GD / joins que `build_b2b_gd_query` del Daily, canal HTML),
+  USD nominales. `producto` = `producto_original` del Daily (Hotels, Flights, Packages General, Dest. Serv., Cars, Insurance, Vacation Rentals…); `destino` =
+  `destination_city_code` de `bi_transactional_fact_products` (en un paquete cada componente trae su destino, por eso GB / NR / FVM suman exacto por producto),
+  solo las 300 ciudades con más GB (`TOP_DESTINOS`) llevan código propio: el resto va a `'~XX'` (otras ciudades del país destino XX) y `'?'` = sin destino.
+  `destinos_cat` = destino → ciudad, código y nombre del país destino (sufijo de `destination_city`). Sin órdenes (no son sumables entre destinos). Es opcional: si la
+  query falla, html_world.json se publica sin el bloque y la UI muestra «sin dato». GB suma lo mismo que `b2b_gd` del Daily (nov-26: 47,7M); FVM sin ajuste RG.
+  El server lo agrega a YTD cerrado vs mismo tramo LY (`agregarDestinos` en `server/html-world-agencias.js` → `destinos` del payload: `{rows: [pais, producto, destino, gb27, nr27, fvm27, gb26, nr26, fvm26], cat}`).
 
 **Payload de `GET <base>/html-world/data` (2026-12-16)** — además de `meta`, `markets`, `ops`, `productos`, `comisiones`, `pagos`, `agencias`,
 `productosTop`, `cuotas`, `mediosPago`, `agenciasMeta`, `disponibilidad`, `faltantes`:

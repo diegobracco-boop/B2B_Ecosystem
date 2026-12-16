@@ -550,6 +550,7 @@ const hydrateLive = (live) => {
   LIVE_TABS = {
     agencias: live.agencias || null, agenciasMeta: live.agenciasMeta || null, productosTop: live.productosTop || null, topRutas: live.topRutas || null,
     cuotas: live.cuotas || null, mediosPago: live.mediosPago || null, productos: live.productos || null, comisiones: live.comisiones || null,
+    destinos: live.destinos || null,
   };
   Object.assign(DATA_STATE, { mode: 'live', meta: live.meta || null, disponibilidad: live.disponibilidad || {}, faltantes: live.faltantes || [], generadoEn: live.generadoEn || null, error: null });
 };
@@ -2042,6 +2043,8 @@ const buildLiveAnalyticalTabsDataset = (pais) => {
     productsMonthly,
     productDetails: { Hoteles: detail(pt && pt.hotel), Vuelos: detail(pt && pt.aerolinea), Actividades: detail(pt && pt.actividad) },
     topAvailable: !!pt,
+    // ¿En qué vendemos? (base gestión): país × producto × destino, YTD vs LY; el filtro de país lo aplica la vista
+    destinos: L.destinos || null,
     // Top 25 rutas de vuelo (html_world.json tipo ruta): GB, LY, YoY y órdenes; no sumar con aerolíneas (son los mismos vuelos)
     routesTop: mkTop(L.topRutas && L.topRutas[pais]),
     routesOtros: (L.topRutas && L.topRutas[pais] && L.topRutas[pais].otros) || null,
@@ -8697,6 +8700,156 @@ const Tab3PaymentsView = withLiveEmpty(({ data, selectedCountry, tableSearch, da
 // 9-E. PESTAÑA 4: QUÉ VENDEMOS (PRODUCTO + DUAL TOP 25 POR VERTICAL)
 // ============================================================================
 
+// ¿En qué vendemos? País · Destino · Producto: tres tablas con filtrado cruzado (click en una fila filtra las otras dos; chips para limpiar).
+// Base GESTIÓN (fecha de reserva, P&L operativo), canal HTML, USD nominal: html_world.json.destinos (Daily_Dashboard/html_world_sync.py).
+const DESTINO_METRICAS = [
+  { key: 'gb', label: 'GB', i: 0, tip: 'Gross Bookings por fecha de gestión' },
+  { key: 'nr', label: 'NR', i: 1, tip: 'Net Revenue por fecha de gestión' },
+  { key: 'fvm', label: 'FVM', i: 2, tip: 'FVM (margen) por fecha de gestión' },
+];
+const DestinosCruce = ({ data, selectedCountry, tableSearch, darkMode }) => {
+  const [metric, setMetric] = useState('gb');
+  const [destMode, setDestMode] = useState('ciudad');
+  const [sel, setSel] = useState({ pais: null, destino: null, producto: null });
+  const muted = darkMode ? 'text-slate-400' : 'text-slate-500';
+  const cardCls = `rounded-2xl border p-5 transition-colors ${darkMode ? 'bg-slate-900/90 border-slate-800 shadow-lg shadow-black/20' : 'bg-white border-slate-200/90 shadow-sm'}`;
+  const m = DESTINO_METRICAS.find((x) => x.key === metric) || DESTINO_METRICAS[0];
+  const q = stripAccents((tableSearch || '').trim());
+  const rows = data ? data.rows : [];
+  // Métricas disponibles: NR / FVM solo si el json las trae con valores
+  const hay = useMemo(() => [0, 1, 2].map((i) => rows.some((r) => Number(r[3 + i]) !== 0 || Number(r[6 + i]) !== 0)), [rows]);
+  const dispo = (x) => hay[x.i];
+  const base = useMemo(() => rows.filter((r) => selectedCountry === 'Total' || r[0] === selectedCountry), [rows, selectedCountry]);
+  const cat = (data && data.cat) || {};
+  const destKey = (r) => {
+    const c = cat[r[2]];
+    if (destMode === 'ciudad') return r[2];
+    return c ? (c[1] === '?' ? '?' : c[1]) : '?';
+  };
+  const destLabel = (k) => {
+    if (k === '?') return 'Sin destino';
+    if (destMode === 'ciudad') { const c = cat[k]; return c ? c[0] : k; }
+    const hit = Object.values(cat).find((c) => c[1] === k);
+    return hit ? hit[2] : k;
+  };
+  const prodLabel = (p) => PRODUCT_LABELS[String(p).toLowerCase()] || p;
+  const keyOf = { pais: (r) => r[0], destino: destKey, producto: (r) => r[1] };
+  const labelOf = { pais: (k) => k, destino: destLabel, producto: prodLabel };
+  const tabla = (dim) => {
+    const acc = new Map();
+    for (const r of base) {
+      if ((dim !== 'pais' && sel.pais && r[0] !== sel.pais) || (dim !== 'destino' && sel.destino && destKey(r) !== sel.destino) || (dim !== 'producto' && sel.producto && r[1] !== sel.producto)) continue;
+      const k = keyOf[dim](r);
+      const o = acc.get(k) || [0, 0];
+      o[0] += Number(r[3 + m.i]) || 0; o[1] += Number(r[6 + m.i]) || 0;
+      acc.set(k, o);
+    }
+    const total = [...acc.values()].reduce((s, o) => s + o[0], 0);
+    const total26 = [...acc.values()].reduce((s, o) => s + o[1], 0);
+    let list = [...acc.entries()].map(([k, o]) => ({ k, name: labelOf[dim](k), v27: o[0], v26: o[1], share: total > 0 ? o[0] / total : null, yoy: calcYoY(o[0], o[1]) }))
+      .filter((x) => x.v27 !== 0 || x.v26 !== 0).sort((a, b) => b.v27 - a.v27);
+    return { list, total, total26 };
+  };
+  const tPais = tabla('pais'), tDest = tabla('destino'), tProd = tabla('producto');
+  const toggle = (dim, k) => setSel((s) => ({ ...s, [dim]: s[dim] === k ? null : k }));
+  const chips = [['pais', 'País', sel.pais && sel.pais], ['destino', destMode === 'ciudad' ? 'Destino' : 'País destino', sel.destino && destLabel(sel.destino)], ['producto', 'Producto', sel.producto && prodLabel(sel.producto)]].filter((c) => c[2]);
+  const btn = (on, dis) => `px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${dis ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'} ${on ? 'bg-indigo-600 text-white shadow-xs' : darkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'}`;
+  const seg = `inline-flex p-1 rounded-xl border ${darkMode ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`;
+  const panels = [
+    { dim: 'pais', title: 'País (de la agencia)', t: tPais, max: 12 },
+    { dim: 'destino', title: destMode === 'ciudad' ? 'Destino (ciudad)' : 'País destino', t: tDest, max: 25 },
+    { dim: 'producto', title: 'Producto', t: tProd, max: 12 },
+  ];
+  return (
+    <div className={cardCls}>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3">
+        <div>
+          <h3 className="text-base font-semibold">¿En qué vendemos? · País · Destino · Producto</h3>
+          <p className={`text-xs mt-0.5 ${muted}`}>
+            {m.label} YTD {YTD_TXT} por fecha de gestión (P&L operativo) · canal HTML · USD nominal · click en una fila para filtrar las otras dos tablas
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={seg} role="group" aria-label="Métrica">
+            {DESTINO_METRICAS.map((x) => (
+              <button key={x.key} type="button" disabled={!dispo(x)} aria-pressed={metric === x.key} onClick={() => setMetric(x.key)} className={btn(metric === x.key, !dispo(x))}
+                title={dispo(x) ? x.tip : `${x.label} deshabilitado: html_world.json no trae ${x.label} a nivel destino (correr "Actualizar reales")`}>
+                {x.label}
+              </button>
+            ))}
+          </div>
+          <div className={seg} role="group" aria-label="Nivel de destino">
+            {[['ciudad', 'Ciudad destino'], ['pais', 'País destino']].map(([k, l]) => (
+              <button key={k} type="button" aria-pressed={destMode === k} onClick={() => { setDestMode(k); setSel((s) => ({ ...s, destino: null })); }} className={btn(destMode === k, false)}>{l}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {chips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          {chips.map(([dim, l, v]) => (
+            <button key={dim} type="button" onClick={() => setSel((s) => ({ ...s, [dim]: null }))} title="Quitar este filtro"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${darkMode ? 'bg-indigo-500/15 border-indigo-400/40 text-indigo-200' : 'bg-indigo-50 border-indigo-200 text-indigo-700'}`}>
+              {l}: {v} <span aria-hidden="true">×</span>
+            </button>
+          ))}
+          <button type="button" onClick={() => setSel({ pais: null, destino: null, producto: null })} className={`text-[11px] underline cursor-pointer ${muted}`}>Limpiar todo</button>
+        </div>
+      )}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        {panels.map(({ dim, title, t, max }) => {
+          const vis = t.list.filter((x) => !q || stripAccents(x.name).includes(q));
+          const shown = vis.slice(0, max);
+          const resto = vis.length - shown.length;
+          const maxV = (t.list[0] && t.list[0].v27) || 1;
+          return (
+            <div key={dim} className={`rounded-xl border p-3.5 ${darkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50/70 border-slate-200'}`}>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-400 mb-2">{title} <span className={`font-normal normal-case ${muted}`}>· {m.label} {formatUSD(t.total)} · YoY <YoYBadge value={calcYoY(t.total, t.total26)} darkMode={darkMode} size="xs" /></span></h4>
+              <div className="overflow-x-auto max-h-96">
+                <table className="w-full text-xs border-collapse tabular-nums">
+                  <thead className={`sticky top-0 ${darkMode ? 'bg-slate-950' : 'bg-slate-50'}`}>
+                    <tr className={`border-b text-[10.5px] uppercase ${darkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'}`}>
+                      <th className="py-2 px-1.5 text-left">{dim === 'pais' ? 'País' : dim === 'producto' ? 'Producto' : destMode === 'ciudad' ? 'Ciudad' : 'País'}</th>
+                      <th className="py-2 px-1.5 text-right min-w-[100px]">{m.label} YTD</th>
+                      <th className="py-2 px-1.5 text-right">Share</th>
+                      <th className="py-2 px-1.5 text-right">YoY</th>
+                    </tr>
+                  </thead>
+                  <tbody className={`divide-y ${darkMode ? 'divide-slate-800/60' : 'divide-slate-200/60'}`}>
+                    {shown.map((x) => {
+                      const on = sel[dim] === x.k;
+                      return (
+                        <tr key={x.k} onClick={() => toggle(dim, x.k)} aria-selected={on}
+                          className={`cursor-pointer ${on ? (darkMode ? 'bg-indigo-500/20' : 'bg-indigo-100') : darkMode ? 'hover:bg-slate-900' : 'hover:bg-white'}`}>
+                          <td className={`py-1.5 px-1.5 ${on ? 'font-bold' : 'font-semibold'}`}><div className="truncate max-w-[170px]" title={x.name}>{x.name}</div></td>
+                          <td className="py-1.5 px-1.5 text-right">
+                            <div className="font-bold">{formatUSD(x.v27)}</div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-800/40 overflow-hidden mt-0.5">
+                              <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${Math.max(3, Math.max(0, x.v27 / maxV) * 100)}%` }} />
+                            </div>
+                          </td>
+                          <td className="py-1.5 px-1.5 text-right">{x.share === null ? '–' : formatPct(x.share, 1)}</td>
+                          <td className="py-1.5 px-1.5 text-right"><YoYBadge value={x.yoy} darkMode={darkMode} size="xs" /></td>
+                        </tr>
+                      );
+                    })}
+                    {shown.length === 0 && (<tr><td colSpan={4} className={`py-3 text-center ${muted}`}>Sin filas con esta combinación.</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+              {resto > 0 && (<div className={`text-[10.5px] mt-2 ${muted}`}>+ {resto} más fuera del Top {max} (el total de arriba los incluye)</div>)}
+            </div>
+          );
+        })}
+      </div>
+      <p className={`text-[10.5px] mt-3 ${muted}`}>
+        Destino = ciudad destino del producto (en un paquete, la de cada componente); las ciudades fuera del Top 300 se agrupan en «Otras ciudades · país». «Sin destino» = productos sin ciudad (p. ej. seguros).
+        FVM sin ajuste RG. Hasta el último mes cerrado vs mismo tramo FY26. Distinta base que el resto de la pestaña (reconocimiento).
+      </p>
+    </div>
+  );
+};
+
 const Tab4ProductsView = ({
   data,
   selectedCountry,
@@ -8743,6 +8896,9 @@ const Tab4ProductsView = ({
 
   return (
     <div className="space-y-6">
+      {data.live && (data.destinos
+        ? <DestinosCruce data={data.destinos} selectedCountry={selectedCountry} tableSearch={tableSearch} darkMode={darkMode} />
+        : <LiveEmpty title="¿En qué vendemos? sin dato" text='html_world.json todavía no trae el bloque de destinos por fecha de gestión (país × destino × producto). Se completa con "Actualizar reales" (Daily_Dashboard/html_world_sync.py).' darkMode={darkMode} />)}
       {!productsYTD ? (
         <div className={cardCls}>
           <h3 className="text-base font-semibold">Mix de Producto · YTD ({selectedCountry})</h3>
@@ -11019,7 +11175,7 @@ export default function App() {
         <DataStatusBar activeTab={activeTab} darkMode={darkMode} />
         {LIVE_MODE && activeTab >= 2 && activeTab <= 6 && dateBasis === 'gestion_real' && (
           <div className={`mb-3 rounded-lg border px-3 py-2 text-xs ${darkMode ? 'border-slate-700 bg-slate-900 text-slate-300' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
-            El filtro «Base de fecha: gestión» aplica a las Pestañas 1 y 7 (P&L). Esta pestaña sale de html_world.json por fecha de reconocimiento; País y Búsqueda en tablas sí se aplican (Vertical, solo en la Pestaña 4).
+            El filtro «Base de fecha: gestión» aplica a las Pestañas 1 y 7 (P&L). Esta pestaña sale de html_world.json por fecha de reconocimiento (la tabla «¿En qué vendemos?» de la Pestaña 4 es siempre por fecha de gestión); País y Búsqueda en tablas sí se aplican (Vertical, solo en la Pestaña 4).
           </div>
         )}
         {activeTab === 0 && (

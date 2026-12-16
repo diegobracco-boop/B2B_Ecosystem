@@ -220,3 +220,18 @@ test('topRutas (YTD27 / LY misma ventana / yoy) y aerolíneas con codigo y nombr
   assert.equal(al.otros.nombre, 'Otros'); assert.equal(al.otros.codigo, null);
   assert.deepEqual(partirAerolinea('AR · Aerolíneas Argentinas'), { codigo: 'AR', nombre: 'Aerolíneas Argentinas' });
 });
+
+test('destinos: YTD cerrado vs mismo tramo LY por país × producto × destino; null sin el bloque', () => {
+  assert.equal(agregarHtmlWorld(json, { cerrados: 2 }).destinos, null);
+  const ext = { ...json,
+    destinos: { cols: ['mes', 'pais', 'producto', 'destino', 'gb', 'nr', 'fvm'], rows: [
+      ['2026-04', 'Brasil', 'Hotels', 'MAD', 100, 10, 4], ['2026-05', 'Brasil', 'Hotels', 'MAD', 50, 5, 2], ['2026-12', 'Brasil', 'Hotels', 'MAD', 999, 9, 9],
+      ['2025-04', 'Brasil', 'Hotels', 'MAD', 80, 8, 3], ['2026-04', 'México', 'Flights', '~US', 30, 3, 1] ] },
+    destinos_cat: { cols: ['destino', 'ciudad', 'pais_codigo', 'pais_destino'], rows: [['MAD', 'Madrid', 'ES', 'España'], ['~US', 'Otras ciudades · Estados Unidos', 'US', 'Estados Unidos'], ['ZZZ', 'No usada', 'ES', 'España']] } };
+  const d = agregarHtmlWorld(ext, { cerrados: 2 }).destinos;
+  const br = d.rows.find((r) => r[0] === 'Brasil' && r[2] === 'MAD');
+  assert.deepEqual(br, ['Brasil', 'Hotels', 'MAD', 150, 15, 6, 80, 8, 3]);   // dic-26 fuera del YTD
+  assert.deepEqual(d.cat.MAD, ['Madrid', 'ES', 'España']);
+  assert.ok(!d.cat.ZZZ);                                                       // solo el catálogo de destinos usados
+  assert.equal(d.rows.length, 2);
+});

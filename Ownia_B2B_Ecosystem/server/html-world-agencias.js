@@ -193,7 +193,34 @@ function agregarHtmlWorld(json, { cerrados = 12, topN = 60, ocPorMesPais = null 
   const medioDe = (raw) => { const s = raw == null ? '' : String(raw).trim(); return medio(s.toLowerCase() === 's/d' ? '' : s); };
   dist('medios_pago', (r, c) => medioDe(r[c.medio]), out.mediosPago);
   out.paises = [...paisesSet].sort();
+  out.destinos = agregarDestinos(json, cerrados);
   return out;
 }
 
-module.exports = { agregarHtmlWorld, ocPorMesPaisDesdeMarkets, partirAerolinea, bucketCuotas, fyDe, idx };
+// ¿En qué vendemos?: html_world.json.destinos (base GESTIÓN, canal HTML) → YTD cerrado vs mismo tramo LY por país × producto × destino.
+// rows = [pais, producto, destino, gb27, nr27, fvm27, gb26, nr26, fvm26]; cat = destino → [ciudad, código país destino, país destino]. null si el json no trae el bloque.
+function agregarDestinos(json, cerrados) {
+  if (!json.destinos || !json.destinos_cat) return null;
+  const t = tabla(json.destinos), cat = tabla(json.destinos_cat);
+  const acc = new Map(), usados = new Set();
+  for (const r of t.rows) {
+    const mes = r[t.c.mes], fy = fyDe(mes);
+    if (!fy || idx(mes) >= cerrados) continue;
+    const k = `${r[t.c.pais]}\u0001${r[t.c.producto]}\u0001${r[t.c.destino]}`;
+    const o = acc.get(k) || [0, 0, 0, 0, 0, 0];
+    const b = fy === 27 ? 0 : 3;
+    o[b] += r[t.c.gb] || 0; o[b + 1] += r[t.c.nr] || 0; o[b + 2] += r[t.c.fvm] || 0;
+    acc.set(k, o);
+  }
+  const rows = [];
+  for (const [k, o] of acc) {
+    const [pais, producto, destino] = k.split('\u0001');
+    usados.add(destino);
+    rows.push([pais, producto, destino, ...o.map(Math.round)]);
+  }
+  const catOut = {};
+  for (const r of cat.rows) if (usados.has(r[cat.c.destino])) catOut[r[cat.c.destino]] = [r[cat.c.ciudad], r[cat.c.pais_codigo], r[cat.c.pais_destino]];
+  return { base: 'gestión (fecha de reserva) · canal HTML · USD nominal', hasta: json.hasta, cerrados, nota: json.destinos_nota || null, cat: catOut, rows };
+}
+
+module.exports = { agregarHtmlWorld, agregarDestinos, ocPorMesPaisDesdeMarkets, partirAerolinea, bucketCuotas, fyDe, idx };

@@ -215,7 +215,7 @@ async function htmlWorldApi(fileStore, params, { log = () => {}, pnlFuente = nul
     const cerrados = uc ? Math.min(12, Math.max(1, (+uc.slice(0, 4) - 2026) * 12 + (+uc.slice(5, 7) - 4) + 1)) : 12;
     const hw = cargarAgencias(fileStore, cerrados, { pnlMarkets: out.markets || null, pnlKey: pnlKeyAg });
     if (hw) {
-      Object.assign(out, { agencias: hw.agencias, productosTop: hw.productosTop, topRutas: hw.topRutas || {}, cuotas: hw.cuotas, mediosPago: hw.mediosPago, agenciasMeta: hw.meta });
+      Object.assign(out, { agencias: hw.agencias, productosTop: hw.productosTop, topRutas: hw.topRutas || {}, cuotas: hw.cuotas, mediosPago: hw.mediosPago, agenciasMeta: hw.meta, destinos: hw.destinos || null });
       disp[2] = 'real'; disp[5] = 'real'; disp[3] = 'real'; if (disp[4] !== 'sin_datos') disp[4] = 'real'; if (disp[6] !== 'sin_datos') disp[6] = 'real';
       // Solo se reemplazan los avisos que html_world.json resuelve (los de agencias / Top productos / cuotas); el resto de los faltantes queda
       for (const f of RESUELTOS_POR_AGENCIAS) { const j = faltantes.indexOf(f); if (j >= 0) faltantes.splice(j, 1); }
