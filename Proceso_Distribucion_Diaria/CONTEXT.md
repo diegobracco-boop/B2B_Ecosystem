@@ -1,20 +1,5 @@
 # Proceso_Distribucion_Diaria — distribución diaria del Run Rate B2B + B2B2C
 
-## En curso (2026-11-22) — borrar al cerrar
-
-La última ronda de Run Rate todavía no está en `raw.b2brr_gd` / `raw.b2brr_ri`. En orden:
-
-1. [x] ~~Copias de los CSV con el `lob_canal` corregido~~: reemplazado el 2026-11-25 por la regla en el código (ver "Antes de cargar").
-2. [x] Tablas cargadas con los CSV del 20/11 (los originales, sin corregir).
-3. [x] Verificado 2026-11-25: filas = CSV, nov-26 → mar-27; las filas `B2B2C` a secas
-   (partner TBD, ene-mar) que las queries ahora leen como `B2B2C-ON`.
-4. [ ] Redeploy de Ownia (los botones corren el código del servidor), después repetir "Actualizar reales" y validar Hunting / Existing.
-5. [ ] "Actualizar managerial".
-6. [ ] Retirar `hunting_rr_override.json` si Hunting cerró (decide Diego). Hasta entonces no correr `okr_builder` desde una PC
-   (tampoco vía `/sincronizar` ni `/actualizar`, que lo disparan): ese archivo pisa el Run Rate de la tabla.
-7. [ ] Decidir los `*_organic.json`: con la fuente en el consolidador `organic_builder` les cambia columnas y líneas.
-   Hasta entonces no regenerarlos (tampoco vía `/actualizar`).
-
 ## Qué hace
 
 Toma las proyecciones **mensuales** del Run Rate (modelos Excel de WLs, API y HTML) y las abre a

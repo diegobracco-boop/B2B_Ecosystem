@@ -329,4 +329,14 @@ const EMBUDO_B2B = {
   internal: 'cosechas-b2b',
 };
 
-module.exports = { MODULES, EQUIPO_B2B, B2B2C_TRACKER, EMBUDO_B2B };
+// "HTML WORLD" (2026-12-16): el tablero ejecutivo B2B · canal HTML (GB / NR / OC, agencias, pagos, productos, KAMs, comisiones, one-pager país y
+// Copiloto). Código en html-world/ (React + Vite), servido por server/html-world.js; la data sale de server/html-world-data.js. Va primero en "Coming soon".
+const HTML_WORLD = {
+  slug: 'html-world',
+  title: 'HTML WORLD',
+  desc: 'WIP · El tablero del canal HTML: GB, NR y OC por país, agencias, pagos, productos, KAMs, comisiones y Copiloto.',
+  internal: 'html-world',
+  allowedUsers: EQUIPO_B2B,   // hasta el lanzamiento: solo el equipo B2B (sin permiso no aparece en el menú y la ruta da 403)
+};
+
+module.exports = { MODULES, EQUIPO_B2B, B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD };

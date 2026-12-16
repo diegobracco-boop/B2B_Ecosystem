@@ -51,7 +51,9 @@ const { resumenSemanalPage } = require('./resumen-semanal-page');
 const { pipelineHuntingPage } = require('./pipeline-hunting-page');
 const { trackerPage } = require('./b2b2c-tracker-page');
 const { trackerApi } = require('./b2b2c-tracker');
-const { B2B2C_TRACKER, EMBUDO_B2B } = require('./modules');
+const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD } = require('./modules');
+const htmlWorld = require('./html-world');
+const { htmlWorldApi } = require('./html-world-data');
 const { embudoPage } = require('./embudo-b2b-page');
 const { embudoApi } = require('./embudo-b2b');
 const { resolveIdentity, describeAuthHeaders } = require('./identity');
@@ -739,6 +741,39 @@ function createApp(opts = {}) {
         return sendJson(res, 500, { error: 'No se pudo armar el tracker: ' + e.message });
       }
       return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
+    }
+
+    // "HTML WORLD": tablero del canal HTML (html-world/, build en public/html-world). Abierto a @despegar.com (WIP); si HTML_WORLD trae allowedUsers (modules.js), solo esos.
+    // /html-world = página; /html-world/data = data del ecosystem (server/html-world-data.js); /html-world/toqan-api/* = proxy de Toqan con la key del servidor.
+    if (route === '/html-world' || route.startsWith('/html-world/') || route === '/__toqan_status') {
+      if (!identity.email) return unauthorized(res);
+      if (!mayOpen(HTML_WORLD, identity)) return sendJson(res, 403, { error: 'HTML WORLD todavía está en revisión', name: 'Forbidden' });
+      const sub = route.startsWith('/html-world') ? route.slice('/html-world'.length).replace(/^\//, '') : route.slice(1);
+      // La key sale de los secrets de la app (igual que el Resumen semanal: cfg.secrets.TOQAN_API_KEY); process.env solo como fallback local
+      const secretsNow = (typeof cfg.secrets === 'function' ? cfg.secrets() : cfg.secrets) || {};
+      const toqanKey = String(secretsNow.TOQAN_API_KEY || process.env.TOQAN_API_KEY || '').trim();
+      if (sub === '__toqan_status') return sendJson(res, 200, { serverKey: Boolean(toqanKey) });
+      if (sub.startsWith('toqan-api/')) {
+        // Allowlist de endpoints, métodos, X-Requested-With, rate limit y timeout: ver server/html-world.js (toqanProxy)
+        return htmlWorld.toqanProxy(req, res, sub.slice('toqan-api/'.length), url.search, toqanKey, readBody, identity.email || '');
+      }
+      if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
+      if (sub === 'data') {
+        let out;
+        try { out = await htmlWorldApi(fileStore, url.searchParams, { log, pnlFuente }); } catch (e) {
+          log({ level: 'error', msg: 'html-world', error: e.message });
+          return sendJson(res, 500, { error: 'No se pudo armar HTML WORLD: ' + e.message });
+        }
+        return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
+      }
+      if (sub === '') {
+        const html = htmlWorld.indexHtml(cfg.APP_ROOT, cfg.BASE_PATH);
+        if (!html) return sendJson(res, 503, { error: 'HTML WORLD no está compilado (npm run build:html-world)' });
+        return sendCompressible(req, res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, html);
+      }
+      const a = htmlWorld.asset(cfg.APP_ROOT, sub);
+      if (!a) return sendJson(res, 404, { error: 'No encontrado' });
+      return send(res, a.status, a.headers, a.body);
     }
 
     // "Cosechas B2B": vendido → cancelado / pendiente → reconocido, GD vs RI (server/embudo-b2b.js). Abierto a todos; si EMBUDO_B2B tiene allowedUsers (modules.js), solo esas cuentas.

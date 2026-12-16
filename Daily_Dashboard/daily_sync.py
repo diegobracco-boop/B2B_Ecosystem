@@ -2929,6 +2929,19 @@ try:
 except (Exception, SystemExit) as e:
     print(f"  WARN Embudo B2B fallo ({e}) — queda el embudo_b2b.json anterior en Drive")
 
+# HTML WORLD: agencias (activas, Pareto, Top, KAMs, comisión), Top productos, cuotas y medios de pago del canal HTML para el tablero
+# /html-world de Ownia (ver html_world_sync.py). No corta la sync: si falla queda el html_world.json anterior (~80 s de corrida).
+print("\n--- HTML WORLD ---")
+try:
+    import html_world_sync as _hw
+    # `ds` = las definiciones de este módulo (_B2B_CTEs_RI, _B2B_PAIS_CASE, _B2B_COMPONENTS_RI, _B2B_JOINS_RI, _b2b_where_ri, _B2B_OUTER_SELECT_NR)
+    _hw_payload = _hw.build_payload(fetch, globals(), YESTERDAY)
+    if _hw_payload is not None:
+        _hw.validar(_hw_payload)   # AssertionError → cae al WARN y no pisa el html_world.json anterior
+        upload_to_drive(json.dumps(_hw_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), _hw.FILE_NAME)
+except (Exception, SystemExit) as e:
+    print(f"  WARN HTML WORLD fallo ({e}) — queda el html_world.json anterior en Drive")
+
 # okr.json (OKR del Hub + KR Global B2B API del Daily/Tracker) toma de daily_b2b2c_data.json los
 # actuals que salen del Datalake (hoteles directos, Unique Buyers, Hunting/Existing): se regenera acá
 # para que se actualicen todos los días sin esperar a /actualizar. Si falla, avisa y no corta la sync.

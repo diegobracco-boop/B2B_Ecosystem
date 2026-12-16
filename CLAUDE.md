@@ -4,17 +4,6 @@ Este repo contiene pipelines de datos y landings de Google Apps Script para el e
 
 **Onboarding de una persona nueva del equipo:** mandarla a la capa "Guía del equipo" del manual (`Manual_B2B_WLs` → Empezá por acá / Glosario / ¿Qué landing uso? / Recetas por tarea / Quién hace qué). Para dirección: la capa "Para dirección" (Panorama + Arquitectura global).
 
-## ⚠️ En curso desde 2026-11-22: recarga del Run Rate (borrar este bloque al cerrarla)
-
-Avisale al usuario si va a hacer algo de esto. Detalle y pasos: `Proceso_Distribucion_Diaria/CONTEXT.md`, "En curso".
-
-- **No correr desde una PC, hasta que Diego lo cierre:** `okr_builder.py`, `organic_builder.py` ni lo que los dispara al terminar:
-  `/actualizar` (`json_builder.py`, `baseline_builder.py`) y `/sincronizar` (`daily_sync.py`, `auto_update_reales.ps1`).
-  Los reales se actualizan solo con "Actualizar reales" de Ownia.
-- Tablas del Run Rate cargadas y verificadas (2026-11-25); el TBD (`B2B2C` a secas) lo leen las queries como B2B2C-ON.
-  **"Actualizar reales" y "Actualizar managerial" recién después del redeploy** que lleva esa regla.
-- El Run Rate del Daily y lo que deriva de él en los KRs todavía no es el de la última ronda.
-
 ## Al iniciar una sesión — identificar al usuario
 
 **Al comienzo de cada conversación, preguntá quién es el usuario** (si no se presentó). Los usuarios del equipo son:
@@ -68,6 +57,7 @@ Una vez creadas las credenciales, actualizar `RUTA_ENV` en `Daily_Dashboard/dail
 | P&L Profit Sharing | **Ya no vive en este repo** (desde 2026-11-06): app propia de Ownia, repo `despegar/pnl-hispa` (carpeta local `../pnl_profit_sharing`), https://ownia.despegar.io/pnl-hispa. El módulo GAS `P&L_Profit_Sharing/` se borró |
 | `Proceso_Distribucion_Diaria/` | Implementar → `/distribucion-diaria` con `--dry-run` (los controles de conciliación deben dar OK) |
 | `Flow_B2B/` (módulo Flow, solo Ownia) | Implementar → `npm test` en `Ownia_B2B_Ecosystem/` → revisar en local (`npm run dev`) → sync y redeploy en Ownia cuando Diego lo pida. Sin GAS: no hay `/clasp-push`. Ver `Ownia_B2B_Ecosystem/CONTEXT.md`, "Flow" |
+| `HTML WORLD` (`Ownia_B2B_Ecosystem/html-world/` + `Daily_Dashboard/html_world_sync.py`) | Implementar → `npm test` + `npm run build:html-world` en `Ownia_B2B_Ecosystem/` (commitear el build) → sync y redeploy en Ownia. Si se toca el pipeline: `py Daily_Dashboard/html_world_sync.py --dry-run`. Solo Ownia: sin `/clasp-push`. Ver `Ownia_B2B_Ecosystem/HTML_WORLD_DATA.md` |
 | `OKR_Producto_B2B2C/` (Python) | Implementar → correr `okr_sync.py` manualmente (hace push+deploy+invalidación de cache solo, y sube `okr_tribu_producto.json` a Drive + Ownia) |
 | `OKR_Producto_B2B2C/` (GAS/HTML) | Implementar → `/clasp-push` desde `OKR_Producto_B2B2C/` + sync y redeploy en Ownia (en validación ahí desde 2026-10-30) |
 | `FVM_Negativo/` | Implementar → `/clasp-push` + sync y redeploy en Ownia (en validación ahí; sin pipeline propio: el JSON lo genera `Daily_Dashboard/daily_sync.py`; si se tocan esas queries, `/sincronizar`) |

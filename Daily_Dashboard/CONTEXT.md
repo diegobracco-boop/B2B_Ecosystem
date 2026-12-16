@@ -62,6 +62,8 @@ card Metabase 171400 (`recurrencia_alta_frecuencia.sql`; si cambia en Metabase, 
 actualizar únicamente este dato: `python recurrencia_sync.py` (`--no-upload` = solo ver los números). El target
 por país lo lee Apps Script directo de Input_OKR (`getRecurTargets`), porque okr.json trae solo el Total.
 
+`html_world.json` (2026-12-16): base del tablero HTML WORLD de Ownia (agencias, Pareto, Top, KAMs, comisión por agencia, Top productos, cuotas y medios de pago del canal HTML). Lo arma `html_world_sync.py` (Datalake, base reconocimiento, canal HTML) y `daily_sync.py` lo llama en el bloque "HTML WORLD" con "Actualizar reales"; si falla, no corta la sync. Solo: `py html_world_sync.py --dry-run | --out <archivo> | --upload`. Contrato en `Ownia_B2B_Ecosystem/HTML_WORLD_DATA.md` §5.
+
 `fvm_negativo.json`: tres queries extra (`build_b2b_fvm_neg_query`, `build_b2b2c_fvm_neg_query`) que reusan
 las piezas de las queries B2B/B2B2C de arriba con `transaction_code` en la apertura. Si fallan o su FVM total no
 cuadra con el del Daily, ese JSON no se sube y el resto sigue igual. Al tocar `_B2B_COMPONENTS_*`, `_B2B_JOINS_*`,

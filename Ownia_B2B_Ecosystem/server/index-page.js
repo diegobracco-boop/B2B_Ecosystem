@@ -8,7 +8,7 @@
 // Los "en validación" abren la versión de Ownia solo para quien puede entrar (allowedUsers);
 // el resto va directo a GAS, así nadie de afuera del equipo choca con un 403.
 const { escapeHtml } = require('./gas-template');
-const { B2B2C_TRACKER, EMBUDO_B2B } = require('./modules');
+const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD } = require('./modules');
 const mapsAsset = require('./maps-asset');
 const appConfig = require('./config');
 
@@ -20,11 +20,12 @@ const ESSENTIAL = ['daily', 'hub', 'krs', 'pnl-managerial', 'flow'];   // 2026-1
 // equipo ve una inconsistencia se valida contra los tableros viejos. Siguen registrados en modules.js (allowedUsers) solo para abrirlos por la URL directa.
 const OTHERS = ['travel-partners-hub', 'marketing-b2b', 'pipeline-hunting', 'agentes'];   // orden de "Otros tableros"
 const HIDDEN = ['hub-drive', 'pnl-accounting-drive', 'pnl-managerial-drive', 'pnl-accounting', 'weekly-industry', 'monthly-industry'];   // los 3 últimos sacados del menú el 2026-12-16 (la ruta sigue andando)
-// Filas de 4 columnas sin huecos (2026-12-16): 4 | 2 + 1 + 1 | 4. Si cambia la cantidad de tableros, rearmar para que cada fila sume 4.
+// Filas de 4 columnas sin huecos (2026-12-16): 4 | 3 + 1 | 4 | 1 (Manual). Si cambia la cantidad de tableros, rearmar para que cada fila sume 4.
 const MORE_ROWS = [
   [['P&L Detail', ['hub-consolidacion', 'rolling-projections', 'profit-sharing', 'fixed-cost']]],
-  [['Coming soon', ['b2b2c-tracker', 'cosechas-b2b']], ['Tribus Producto', ['okr-b2b2c']], ['Manual', ['manual']]],
+  [['Coming soon', ['html-world', 'b2b2c-tracker', 'cosechas-b2b']], ['Tribus Producto', ['okr-b2b2c']]],
   [['Otros tableros', OTHERS]],
+  [['Manual', ['manual']]],
 ];
 const MORE_COLS = 4;
 const MORE = MORE_ROWS.flat().flatMap(([, s]) => s);
@@ -59,7 +60,7 @@ const ICONS = {
 };
 const ICON_OF = {
   'pnl-managerial': 'chart', 'pnl-accounting': 'ledger', 'profit-sharing': 'bank', 'hub-consolidacion': 'bank', 'marketing-b2b': 'target', hub: 'grid', krs: 'target', daily: 'calendar',
-  'fvm-negativo': 'down', 'okr-b2b2c': 'target', manual: 'book', 'api-one-pager': 'api', 'b2b-score-producto': 'target', 'pbi-b2b2c': 'chart', 'travel-partners-hub': 'globe', flow: 'flow', 'rolling-projections': 'chart', 'fixed-cost': 'ledger', 'weekly-industry': 'globe', agentes: 'agent', 'pipeline-hunting': 'chart', 'b2b2c-tracker': 'funnel', 'cosechas-b2b': 'down',
+  'fvm-negativo': 'down', 'okr-b2b2c': 'target', manual: 'book', 'api-one-pager': 'api', 'b2b-score-producto': 'target', 'pbi-b2b2c': 'chart', 'travel-partners-hub': 'globe', flow: 'flow', 'rolling-projections': 'chart', 'fixed-cost': 'ledger', 'weekly-industry': 'globe', agentes: 'agent', 'pipeline-hunting': 'chart', 'b2b2c-tracker': 'funnel', 'cosechas-b2b': 'down', 'html-world': 'globe',
   'monthly-industry': 'globe', 'hub-drive': 'grid', 'pnl-accounting-drive': 'ledger', 'pnl-managerial-drive': 'chart',
 };
 // Otras apps de Ownia que se linkean desde el menú (no son módulos de este repo: no corren acá).
@@ -79,6 +80,7 @@ const OTHER_APPS = [
   { slug: 'pbi-b2b2c', title: 'PBI B2B2C', desc: 'Reporte de Power BI de B2B2C.',
     url: 'https://app.powerbi.com/groups/me/apps/272dfe2d-6f61-44f4-a576-b7582f81d866/reports/856b750b-d3e6-48e3-870b-8e098b3701fc/1c00bf91210cd4a2aa6b?experience=power-bi' },
   B2B2C_TRACKER,   // página propia (server/b2b2c-tracker-page.js), con allowedUsers: solo aparece para quien la puede abrir
+  HTML_WORLD,      // página propia (server/html-world.js): el tablero del canal HTML, primero en Coming soon
   EMBUDO_B2B,      // página propia (server/embudo-b2b-page.js), debajo del B2B2C Tracker; con allowedUsers (equipo B2B) mientras está en revisión
   { slug: 'pipeline-hunting', title: 'Pipeline Hunting', desc: 'Todos los deals del pipeline B2B2C, con NR y FVM.', internal: 'pipeline-hunting' },
   { slug: 'agentes', title: 'Agentes Toqan', desc: 'Los agentes de IA del equipo: planning, BI, comercial y optimization.', internal: 'agentes' },

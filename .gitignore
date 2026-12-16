@@ -41,3 +41,6 @@ FCA/_out/
 # Exports de la plataforma de cruceros (datos de pasajeros): viven en Drive, nunca en el repo
 booking-report-*.csv
 cruceros_booking_report.csv
+
+# contexto local de HTML WORLD (no subir)
+Ownia_B2B_Ecosystem/HANDOFF_HTML_WORLD.md

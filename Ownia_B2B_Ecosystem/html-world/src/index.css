@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+/* ===== Intro de carga (2 s): avión que viene de frente y despega ===== */
+@keyframes intro-bg-out { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes intro-dash {
+  0% { top: 0%; transform: translateX(-50%) scale(0.08); opacity: 0; }
+  15% { opacity: 1; }
+  100% { top: 105%; transform: translateX(-50%) scale(1.9); opacity: 1; }
+}
+@keyframes intro-runway-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes intro-plane {
+  0%   { transform: translate(-50%, -50%) translateY(9vh) scale(0.06); opacity: 0; }
+  12%  { opacity: 1; }
+  52%  { transform: translate(-50%, -50%) translateY(7vh) scale(1.1); }
+  66%  { transform: translate(-50%, -50%) translateY(-2vh) scale(2.1); }
+  100% { transform: translate(-50%, -50%) translateY(-135vh) scale(5.5); opacity: 1; }
+}
+@keyframes intro-plane-shadow {
+  0%   { transform: translate(-50%, -50%) translate(1vw, 11vh) scale(0.06); opacity: 0; }
+  12%  { opacity: 0.9; }
+  52%  { transform: translate(-50%, -50%) translate(4vw, 13vh) scale(1.1); opacity: 0.85; }
+  70%  { transform: translate(-50%, -50%) translate(9vw, 20vh) scale(1.6); opacity: 0.3; }
+  100% { transform: translate(-50%, -50%) translate(14vw, 34vh) scale(2.2); opacity: 0; }
+}
+@keyframes intro-engine { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes intro-flash { 0%, 50% { opacity: 0; } 57% { opacity: 0.4; } 75%, 100% { opacity: 0; } }
+@keyframes intro-title-in {
+  0%, 52% { transform: scale(1.6); opacity: 0; filter: blur(14px); letter-spacing: 0.3em; }
+  72%, 100% { transform: scale(1); opacity: 1; filter: blur(0); letter-spacing: -0.02em; }
+}
+@keyframes intro-sub-in {
+  0%, 64% { transform: translateY(12px); opacity: 0; letter-spacing: 0.1em; }
+  82%, 100% { transform: translateY(0); opacity: 1; letter-spacing: 0.45em; }
+}
+@keyframes intro-sky { from { transform: translateY(0); } to { transform: translateY(18vh); } }
+
+.intro-overlay { animation: intro-bg-out 2s ease-in forwards; }
+.intro-runway { animation: intro-runway-in 0.35s ease-out both; }
+.intro-dash { animation: intro-dash 0.7s cubic-bezier(0.55, 0, 1, 0.45) infinite; }
+.intro-plane-shadow { animation: intro-plane-shadow 1.7s cubic-bezier(0.55, 0.05, 0.75, 0.25) both; }
+.intro-plane { animation: intro-plane 1.7s cubic-bezier(0.55, 0.05, 0.75, 0.25) both; }
+.intro-engine { animation: intro-engine 0.12s linear infinite; }
+@keyframes intro-strobe { 0%, 70%, 100% { opacity: 0; } 76%, 82% { opacity: 1; } }
+@keyframes intro-beacon { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes intro-landing { 0%, 100% { opacity: 0.75; transform: scale(1); } 50% { opacity: 1; transform: scale(1.25); } }
+.intro-strobe { animation: intro-strobe 0.55s linear infinite; }
+.intro-beacon { animation: intro-beacon 0.4s ease-in-out infinite; }
+.intro-landing { transform-box: fill-box; transform-origin: center; animation: intro-landing 0.3s ease-in-out infinite; }
+.intro-flash { animation: intro-flash 2s ease-out both; }
+.intro-title { animation: intro-title-in 2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.intro-sub { animation: intro-sub-in 2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.intro-sky { animation: intro-sky 2s linear both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-overlay { display: none; }
+}
