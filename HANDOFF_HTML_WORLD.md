@@ -33,8 +33,9 @@ Código: `Ownia_B2B_Ecosystem/html-world/src/App.tsx` (UI). Flujo: CLAUDE.md, fi
 - Punto 2: se dejó `faltantes` en DATA_STATE (server/tests lo usan); solo se sacó la UI y el "(ver faltantes)" de los textos.
 - Punto 6: renombrado en título de sección, pestaña y narrativas del copiloto; "Demanda" sigue solo donde es searches.
 - Punto 4: `tipProps(darkMode)` único (contentStyle+labelStyle+itemStyle+cursor) aplicado a los 19 Tooltip de Recharts; los tooltips custom ya eran dark-aware. Verificado en navegador (dark, data live local): barrido de todos los charts de las 7 pestañas, fondo slate-900 y texto claro (lum>=231); solo los scatter (tooltip custom, puntos chicos) no se pudieron hover por script. Los sparklines de One Pager no tienen tooltip.
+- Puntos 1 y 3: la Pestaña 1 ya tenía el toggle de base; se extrajo a `DateBasisToggle` y se usa también en la 7 (estado `dateBasis` compartido entre ambas). Se eliminó el toggle Nominal/Organic (`FxModeToggle`) y se reemplazó por el rótulo fijo `FxBadge` "USD organic (TC Budget FY27)". Si una base no tiene organic cae a nominal y el rótulo lo dice. `computeDataset` pasa a organic por defecto (resto del tablero, copiloto y pestañas 2-6 usan la serie de mercado organic); los bloques que vienen del Datalake (agencias, productos, medios de pago, comisiones) no tienen versión organic y quedan en USD nominal.
 - Test `pnl_conso.py (unittest)` falla por entorno (python no está en PATH), preexistente; el resto 363 OK.
 
 ## Estado
-- [ ] 1  - [x] 2  - [ ] 3  - [x] 4  - [ ] 5  - [x] 6  - [ ] 7  - [ ] 8  - [ ] tests/build  - [ ] commit
+- [x] 1  - [x] 2  - [x] 3  - [x] 4  - [ ] 5  - [x] 6  - [ ] 7  - [ ] 8  - [ ] tests/build  - [ ] commit
 - Orden sugerido (de barato a caro): 2, 6, 4, 1, 3, 8, 7, 5. Commit por punto o por grupo, así un corte por límite de uso no pierde trabajo.
