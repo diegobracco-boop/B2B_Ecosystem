@@ -149,9 +149,9 @@ métricas int. Filas con todas las métricas en 0 no se incluyen.
 
 | Bloque | cols | Ejemplo de fila |
 |---|---|---|
-| `agencias` | `mes, pais, agency_code, gb, ordenes, nr, comision, kam_mes` | `["2026-10","Brasil","AG00012345",48210,37,5120,-1450,"nombre.kam"]` |
+| `agencias` | `mes, pais, agency_code, gb, ordenes, nr, comision, kam_mes, fvm` | `["2026-10","Brasil","AG00012345",48210,37,5120,-1450,"nombre.kam",2310]` |
 | `cartera` | `agency_code, agency_name, grupo, kam, director` | `["AG00012345","Agencia X","Grupo X","nombre.kam","nombre.director"]` |
-| `productos_top` | `mes, pais, tipo, nombre, gb, ordenes` | `["2026-10","Brasil","aerolinea","AD",1941013,2689]` |
+| `productos_top` | `mes, pais, tipo, nombre, gb, ordenes` | `["2026-10","Brasil","aerolinea","AD · Azul",1941013,2689]`, `["2026-10","Brasil","ruta","SAO-MIA",…]` |
 | `cuotas` | `mes, pais, cuotas, gb, ordenes` | `["2026-02","Brasil","6",1366965,1407]` |
 | `medios_pago` | `mes, pais, medio, gb, ordenes` | `["2026-03","Argentina","DEBIT_CARD",97589,364]` |
 | `totales_mes` | `mes, gb, ordenes, nr, comision` | `["2026-02",30948743,39183,3109985,-994694]` |
@@ -166,7 +166,8 @@ métricas int. Filas con todas las métricas en 0 no se incluyen.
   si falta o es TBD/TEST. Agencia fuera de la cartera: nombre y grupo = el código. El endpoint expone `agenciasMeta.kamBase`
   (`'fin de cada mes'` | `'foto de hoy'`).
 - `productos_top`: `tipo` ∈ `hotel` (`hotel_name`, incluye el hotel de un paquete y alquileres), `aerolinea`
-  (`flight_validatin_carrier`, **código IATA**, sin nombre de aerolínea ni ruta), `actividad` (`destination_service_service_name`:
+  (`flight_validatin_carrier`, **`'COD · Nombre'`**, p. ej. `'LA · LATAM'`; el server lo parte en `codigo` + `nombre` y el tablero muestra "Nombre (LA)"; json viejo = solo el código), `ruta`
+  (Origen–Destino del vuelo, `'SAO-MIA'`; el endpoint lo saca de `productosTop` a `topRutas`; **no sumar con aerolíneas**: son los mismos vuelos), `actividad` (`destination_service_service_name`:
   excursiones, traslados, tickets, espectáculos; sin asistencia al viajero). Top 60 por `tipo × pais × año fiscal` (por GB);
   el resto suma en `nombre = 'Otros'`. Autos, seguros y cruceros no están (por eso Σ gb < `totales_mes`). Las órdenes de
   `Otros` y entre tipos no son sumables a nivel transacción (un paquete cuenta en hotel y en aerolínea).
@@ -175,7 +176,27 @@ métricas int. Filas con todas las métricas en 0 no se incluyen.
 - `medios_pago`: código crudo de `channels_bo_product.payment_methods` (`CREDIT_CARD`, `REMOTE,CREDIT_CARD`, `CASH`,
   `DEFERRED`, `DEBIT_CARD`, `AGENCY_ACCOUNT`, `WALLET`…; `''` sin dato), el mismo de `embudo_b2b.json`: agrupar con `medio()`
   de `server/embudo-b2b.js`. Ojo: base reconocimiento (embudo es por fecha de venta).
+- `fvm` (en `agencias`): FVM (margen) de la transacción, USD enteros, base reconocimiento, sin ajuste RG. Sin la columna (json viejo) los
+  campos `fvm*` / `ocEst*` del endpoint salen `null` y el tablero no muestra las columnas.
 - `totales_mes` = Σ `agencias` por mes (control de cuadre).
+
+**Payload de `GET <base>/html-world/data` (2026-12-16)** — además de `meta`, `markets`, `ops`, `productos`, `comisiones`, `pagos`, `agencias`,
+`productosTop`, `cuotas`, `mediosPago`, `agenciasMeta`, `disponibilidad`, `faltantes`:
+- `meta.ultimoCerrado` = máx(secreto `PNL_ULTIMO_CERRADO`, mes detectado en la tabla de conso: un mes ya terminado, después de `lrrHasta`,
+  con ACT ≠ RR; solo si en los meses abiertos ACT = RR). `meta.cierre = {secreto, detectado, motivo, fuente}`. Solo HTML WORLD.
+- `organic`: `{disponible, base: 'organic (TC Budget FY27)', regla, sinTc, faltanTc, markets, ops}` o `{disponible: false, motivo}`.
+  USD nominal × TC real / TC Budget FY27 del mes, por país, con el FX de conso (`pnl-fuente canon().fx`, `fxParaOrganic`); FC1 / LRR / RR con
+  su propio TC, Budget sin convertir; LY al TC Budget del mismo mes fiscal FY27 (el YoY da igual que el del Hub). Sin TC (Other Countries,
+  Paraguay) = nominal; OPS + RG con el TC de Brasil. Valida: oct-26 organic/nominal = 0,969.
+- `gestion`: base fecha de reserva desde `daily_b2b_data.json` (`b2b_gd` + `b2b_gd_ly`, Agencias afiliadas), mismo contrato que `markets`;
+  `oc*` = **FVM** (no hay OC por fecha de reserva); meses cerrados = real, abiertos = `b2b_runrate_gd` (si no, FC1); escenarios del Daily
+  (`b2b_budget_gd`, `b2b_forecast_gd`, `b2b_lastrunrate_gd`). `meta`: `hasta`, `parcial` (mes en curso), `realFueraDeCorte`,
+  `fuenteMes`, `escenarios` (meses que cubre cada uno), `avisos`; `gestion.organic` igual a TC Budget. Código: `server/html-world-bases.js`.
+  Valida: nov-26 GB 47,78M · órdenes 81.779 · NR 4,95M · FVM 1,59M.
+- `topRutas[pais] = {top: [{nombre, gb27, gb26, ordenes27, ordenes26, yoy}], otros}` (Top 25, YTD cerrado vs mismo período LY).
+- `agencias[pais]`: `fvmYtd27`, `fvmYtd26`, `ocEstYtd27`; `top[]`, `comisiones[]` y `kams[]` con `fvm27`, `fvm26`, `ocEst27`.
+  **OC estimado** = OC contable HTML del mes × país (`markets[pais].oc27`, meses cerrados) × fvm de la agencia / Σfvm del mes × país; si Σfvm ≤ 0, por share de GB. Así la suma de todas las agencias da el OC contable.
+  `agenciasMeta.fvmBase`, `ocBase` (`'estimado: OC contable × share de FVM'`), `ocMeses`.
 
 **Cuadre vs P&L contable HTML** (`actuals.json` + `actuals_previos_fy26.json` del `_store`, B2B/MIN, corrida 2026-12-16;
 `--pnl <canónico>` lo reimprime): GB FY27 abr–oct **−3,7% a +0,6%** (jul–oct ±0,6%), FY26 **−1,7% a −5,7%**; órdenes
@@ -185,12 +206,12 @@ KPIs de NR usar F1; `html_world.json` para cortes por agencia, KAM, producto, cu
 
 ## 6. Estado 2026-12-16
 
-- **Cuadre de `html_world.json` vs P&L contable (abr–oct FY27)**: GB −1,3%, órdenes −3,7%, NR −15%, comisión +3%; Σ agencias = `totales_mes` exacto. Uso: totales y NR del contable; `html_world.json` solo para rankings y shares.
-- **Límites**: KAM/director = foto de cartera de hoy (también en FY26); aerolíneas solo IATA; medios de pago en base reconocimiento ("Reservá y pagá después" ≈0% porque el 72% se cancela; el embudo por venta da 21,5%); toggle de base gestión deshabilitado; sin organic; sin OC por agencia.
-- **Pendientes de data, por prioridad**:
-  1. Base gestión real en la pestaña 1, desde Daily `b2b_gd`/`b2b_ri` y Managerial `*_ri`.
-  2. KAM histórico, con cartera por fin de mes.
-  3. Aerolíneas: nombre y rutas.
-  4. Organic, con `pnl-fx.js`.
-  5. Mover `PNL_ULTIMO_CERRADO` a noviembre.
-  6. OC por agencia (`bi_pnlop` por `agency_code`).
+- **Cuadre de `html_world.json` vs P&L contable (abr–oct FY27)**: GB −1,3%, órdenes −3,7%, NR −15%, comisión +3%; Σ agencias = `totales_mes` exacto. Uso: totales y NR del contable; `html_world.json` para rankings, shares, FVM y el reparto del OC.
+- **Resuelto** (todo se actualiza solo con "Actualizar reales" y la tabla de conso, sin pasos manuales nuevos): base gestión en la Pestaña 1 (Daily
+  `b2b_gd`); organic (FX de conso); último mes cerrado dinámico (máx. secreto / detectado; textos YTD / RR calculados); KAM histórico
+  (`kam_mes`, cartera de fin de mes); aerolíneas con nombre y Top 25 rutas; FVM y OC estimado por agencia y KAM.
+- **Límites que quedan**: OC por agencia es estimado (el contable no abre por `agency_code`; el real sería `bi_pnlop` por agencia); en base
+  gestión no hay OC (se muestra FVM) y el Daily trae Budget por fecha de reserva solo para algunos meses (`b2b_budget_gd`, el resto en 0);
+  abr–ago-25 sin foto de cartera (KAM de la del 19-08-25) y director = foto de hoy; medios de pago en base reconocimiento ("Reservá y pagá
+  después" ≈0% porque el 72% se cancela; el embudo por venta da 21,5%); Top productos sin autos, seguros ni cruceros; hoteles y actividades
+  sin destino (ciudad); la detección del cierre depende de que conso copie el RR en el ACT de los meses abiertos (si no, queda el secreto).

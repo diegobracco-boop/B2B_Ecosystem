@@ -15,17 +15,24 @@ Base = la del P&L contable: fecha de RECONOCIMIENTO y las mismas definiciones qu
   ordenes   COUNT(DISTINCT transaction_code) por mes × país × agencia (sumable entre agencias y países)
   nr        suma de los componentes de Net Revenue (_B2B_OUTER_SELECT_NR)
   comision  línea affiliates (negativa, como en el P&L: S&M)
+  fvm       _B2B_OUTER_SELECT_FVM del Daily (NR + costos variables), RI, sin las filas de ajuste RG / COI financiero de Brasil
 País: _B2B_PAIS_CASE del Daily llevado a los nombres del tablero (Otros = Other Countries + Ecuador + Uruguay + Paraguay,
 igual que others countries + ecuador del P&L contable, ver server/html-world-data.js). Cartera: foto más reciente de
 data.lake.cartera_b2b (mismo origen que dir_cartera del Daily): nombre, grupo, KAM ('SIN KAM') y director ('Sin director').
 
 Bloques:
   agencias       mes × pais × agency_code → gb, ordenes, nr, comision, kam_mes (KAM de la foto de cartera de FIN de ese mes;
-                 abr–ago-25 no tienen foto: se usa la más vieja, 19-08-25). 'Activa' = agencia con ordenes > 0
-  cartera        agency_code → agency_name, grupo, kam, director (foto de HOY; una fila por agencia con venta; se une por agency_code)
-  productos_top  mes × pais × tipo (hotel | aerolinea | actividad) × nombre → gb, ordenes. Top 60 por tipo × país × año
+                 abr–ago-25 no tienen foto: se usa la más vieja, 19-08-25), fvm (2026-12-16; va al FINAL de cols, después de
+                 kam_mes, para no mover índices existentes). 'Activa' = agencia con ordenes > 0
+  cartera       agency_code → agency_name, grupo, kam, director (foto de HOY; una fila por agencia con venta; se une por agency_code)
+  productos_top  mes × pais × tipo (hotel | aerolinea | ruta | actividad) × nombre → gb, ordenes. Top 60 por tipo × país × año
                  fiscal (por GB); el resto va a 'Otros'. hotel = hotel_name (también el hotel de un paquete),
-                 aerolinea = flight_validatin_carrier (código IATA), actividad = destination_service_service_name
+                 aerolinea = flight_validatin_carrier: nombre = "LA · LATAM" (código IATA + " · " + nombre, igual que airlineLabel()
+                 de public/fvm-aperturas.js; sin columna nueva; sin nombre conocido queda solo el código). Nombres: AIRLINES_NOMBRE
+                 (curado, gana) sobre data.lake.fenix_flight_rd_carrier (code, description; query chica aparte; trae datos viejos,
+                 p.ej. DM = "Maersk Air"). ruta = "CLO-MAD" (origin_city_code-destination_city_code de bi_transactional_fact_products,
+                 dirigida; query aparte, solo vuelos; son los mismos vuelos que `aerolinea`: no sumar tipos entre sí).
+                 actividad = destination_service_service_name
                  (excursiones, traslados, tickets, espectáculos; sin asistencia al viajero)
   cuotas         mes × pais × cuotas → gb, ordenes. cuotas = MAX(mkt_users_fact_payments.dues) de la transacción ('s/d' sin dato)
   medios_pago    mes × pais × medio → gb, ordenes. medio = payment_methods de data.lake.channels_bo_product (la fila emitida
@@ -55,6 +62,25 @@ FY27_DESDE = date(2026, 4, 1)
 TOP_N = 60
 MIN_ROWS = {"agencias": 1000, "productos": 500, "cuotas": 50, "medios": 50}   # menos = query sospechosa: no se publica
 HTML = "Agencias afiliadas"
+
+# Aerolíneas: el nombre curado gana sobre Fenix (fenix_flight_rd_carrier trae datos viejos: DM = 'Maersk Air', 2W = 'Welcome Air').
+# Base: AIRLINES de Ownia_B2B_Ecosystem/public/fvm-aperturas.js (sus nombres ganan) + las obvias que faltan.
+AIRLINES_NOMBRE = {
+    "LA": "LATAM", "JJ": "LATAM Brasil", "AR": "Aerolíneas Argentinas", "JA": "JetSMART", "WJ": "JetSMART Argentina",
+    "Y4": "Volaris", "AD": "Azul", "G3": "GOL", "H2": "SKY Airline", "AV": "Avianca", "VB": "Viva Aerobus", "AM": "Aeroméxico",
+    "CM": "Copa", "AA": "American Airlines", "UA": "United", "DL": "Delta", "IB": "Iberia", "UX": "Air Europa",
+    "AF": "Air France", "KL": "KLM", "LH": "Lufthansa", "P5": "Wingo", "DM": "Arajet", "TP": "TAP", "AC": "Air Canada",
+    # no están en fvm-aperturas.js
+    "2W": "World2Fly", "BA": "British Airways", "AZ": "ITA Airways", "LX": "Swiss", "OS": "Austrian", "SN": "Brussels Airlines",
+    "EK": "Emirates", "QR": "Qatar Airways", "TK": "Turkish Airlines", "EY": "Etihad", "ET": "Ethiopian", "AT": "Royal Air Maroc",
+    "LO": "LOT Polish", "B6": "JetBlue", "NK": "Spirit", "F9": "Frontier", "AS": "Alaska Airlines", "WS": "WestJet",
+    "AI": "Air India", "SQ": "Singapore Airlines", "CX": "Cathay Pacific", "QF": "Qantas", "KE": "Korean Air", "NH": "ANA",
+    "JL": "Japan Airlines", "LP": "LATAM Perú", "XL": "LATAM Ecuador", "4C": "LATAM Colombia", "4M": "LATAM Argentina",
+    "2K": "Avianca Ecuador", "V0": "Conviasa", "CU": "Cubana", "VH": "Viva Air", "ZP": "Paranair", "9R": "SATENA",
+    "EI": "Aer Lingus", "AY": "Finnair", "SK": "SAS", "VY": "Vueling", "FR": "Ryanair", "U2": "easyJet", "W6": "Wizz Air",
+    "MS": "EgyptAir", "SA": "South African Airways", "SV": "Saudia", "RJ": "Royal Jordanian",
+}
+_Q_CARRIERS = "SELECT TRIM(code) AS code, MAX(TRIM(description)) AS descripcion FROM data.lake.fenix_flight_rd_carrier GROUP BY 1"
 
 # País del Daily (_B2B_PAIS_CASE) → nombre del tablero
 PAIS = {"Brasil": "Brasil", "Mexico": "México", "Argentina": "Argentina", "Colombia": "Colombia", "Chile": "Chile",
@@ -163,7 +189,7 @@ agg AS (
     SELECT mes, pais, agency_code,
         SUM(gross_bookings) AS gb,
         SUM(orders) AS ordenes,""" + ds["_B2B_OUTER_SELECT_NR"].replace("AS net_revenue", "AS nr") + """,
-        SUM(COALESCE(affiliates, 0)) AS comision
+        SUM(COALESCE(affiliates, 0)) AS comision,""" + ds["_B2B_OUTER_SELECT_FVM"] + """
     FROM base_metrics
     GROUP BY 1, 2, 3
 )
@@ -172,7 +198,7 @@ SELECT a.mes, a.pais, a.agency_code,
     COALESCE(c.grupo, c.agency_name, a.agency_code) AS grupo,
     COALESCE(c.kam, 'SIN KAM') AS kam,
     COALESCE(c.director, 'Sin director') AS director,
-    a.gb, a.ordenes, a.nr, a.comision
+    a.gb, a.ordenes, a.nr, a.comision, a.fvm
 FROM agg a
 LEFT JOIN cartera_ag c ON c.agency_code = a.agency_code
 """)
@@ -194,6 +220,17 @@ SELECT mes, pais, tipo, nombre, SUM(gb) AS gb, SUM(ordenes) AS ordenes FROM (
   GROUP BY 1, 2, 3, 4
 ) x
 WHERE tipo IS NOT NULL
+GROUP BY 1, 2, 3, 4"""
+    q_rutas = f"""
+SELECT date_format({_FECHA_RI}, '%Y-%m') AS mes, {pais} AS pais, 'ruta' AS tipo,
+    CONCAT(TRIM(p.origin_city_code), '-', TRIM(p.destination_city_code)) AS nombre,
+    SUM(fh.gestion_gb) AS gb,
+    COUNT(DISTINCT fh.transaction_code) AS ordenes
+{_JOINS_LIVIANOS}
+{_where_html(desde, hasta)}
+  AND p.product_type = 'Vuelos'
+  AND p.origin_city_code IS NOT NULL AND TRIM(p.origin_city_code) <> ''
+  AND p.destination_city_code IS NOT NULL AND TRIM(p.destination_city_code) <> ''
 GROUP BY 1, 2, 3, 4"""
     q_cuotas = f"""
 WITH du AS (
@@ -225,7 +262,7 @@ SELECT date_format({_FECHA_RI}, '%Y-%m') AS mes, {pais} AS pais,
 LEFT JOIN pago ON pago.transaction_id = fh.origin_product_id
 {_where_html(desde, hasta)}
 GROUP BY 1, 2, 3"""
-    return {"agencias": q_agencias, "productos": q_productos, "cuotas": q_cuotas, "medios": q_medios}
+    return {"agencias": q_agencias, "productos": q_productos, "rutas": q_rutas, "cuotas": q_cuotas, "medios": q_medios}
 
 
 # ── transformaciones (puras: se prueban con --sintetico) ─────────────────────────
@@ -289,14 +326,15 @@ def bloque_agencias(df):
                          norm_kam(r.get("kam")), _txt(r.get("director"), "Sin director")]
     for r in recs:
         r["kam_mes"] = _txt(r.get("kam_mes"), "SIN KAM")
-    ag = _agrupar(recs, ["mes", "pais", "agency_code", "kam_mes"], ["gb", "ordenes", "nr", "comision"])
-    # kam_mes va al final (cols: mes, pais, agency_code, gb, ordenes, nr, comision, kam_mes)
-    ag = {"cols": ["mes", "pais", "agency_code", "gb", "ordenes", "nr", "comision", "kam_mes"],
-          "rows": [r[:3] + r[4:] + [r[3]] for r in ag["rows"]]}
+    ag = _agrupar(recs, ["mes", "pais", "agency_code", "kam_mes"], ["gb", "ordenes", "nr", "comision", "fvm"])
+    # cols: mes, pais, agency_code, gb, ordenes, nr, comision, kam_mes (índice 7), fvm (al final)
+    ag = {"cols": ["mes", "pais", "agency_code", "gb", "ordenes", "nr", "comision", "kam_mes", "fvm"],
+          "rows": [r[:3] + r[4:8] + [r[3], r[8]] for r in ag["rows"]]}
     return ag, {"cols": ["agency_code", "agency_name", "grupo", "kam", "director"], "rows": sorted(cartera.values())}
 
 
-def bloque_productos_top(df, top_n=TOP_N):
+def bloque_productos_top(df, top_n=TOP_N, carriers=None):
+    """carriers = {código IATA: descripción de Fenix}; AIRLINES_NOMBRE gana."""
     recs = _records(df)
     for r in recs:
         r["pais"] = pais_canon(r.get("pais"))
@@ -308,10 +346,14 @@ def bloque_productos_top(df, top_n=TOP_N):
         rank[(fy, pais, tipo)].append((gb, nombre))
     top = {k: {n for _, n in sorted(v, key=lambda t: (-t[0], t[1]))[:top_n]} for k, v in rank.items()}
 
+    nombres = {**(carriers or {}), **AIRLINES_NOMBRE}   # el curado gana sobre Fenix
+
     def fix(r):
-        nombre = _txt(r.get("nombre"), "s/d")
-        if nombre not in top.get((fy_de(_txt(r["mes"])), r["pais"], _txt(r.get("tipo"))), ()):
+        nombre, tipo = _txt(r.get("nombre"), "s/d"), _txt(r.get("tipo"))
+        if nombre not in top.get((fy_de(_txt(r["mes"])), r["pais"], tipo), ()):
             r["nombre"] = "Otros"
+        elif tipo == "aerolinea" and nombres.get(nombre.upper()):
+            r["nombre"] = f"{nombre.upper()} · {nombres[nombre.upper()]}"
         return r
     return _agrupar(recs, ["mes", "pais", "tipo", "nombre"], ["gb", "ordenes"], fix)
 
@@ -368,16 +410,31 @@ def build_payload(fetch, ds, hasta, desde=FY26_DESDE):
         if not km:
             print("  WARN HTML WORLD: sin fotos de cartera por mes — kam_mes = foto de hoy")
     dfs["productos"] = fetch(qs["productos"], "HTML WORLD productos (hotel / aerolínea / actividad)")
+    def _opcional(q, label):   # rutas y nombres de Fenix son extras: si fallan, HTML WORLD se publica igual sin ellos
+        try:
+            return fetch(q, label)
+        except Exception as e:
+            print(f"  WARN HTML WORLD: falló {label}: {str(e)[:200]}")
+            return None
+    rutas = _opcional(qs["rutas"], "HTML WORLD rutas (vuelos origen-destino)")
+    if dfs["productos"] is not None and rutas is not None and len(rutas):
+        dfs["productos"] = pd.concat([dfs["productos"], rutas], ignore_index=True)
+    else:
+        print("  WARN HTML WORLD: sin rutas — productos_top sale sin tipo 'ruta'")
+    car = _opcional(_Q_CARRIERS, "HTML WORLD nombres de aerolíneas (Fenix)")
+    if car is None or not len(car):
+        print("  WARN HTML WORLD: sin nombres de Fenix — aerolíneas con el mapa curado")
+    carriers = {} if car is None else {str(c).strip().upper(): str(d).strip() for c, d in car[["code", "descripcion"]].itertuples(index=False) if c and d}
     dfs["cuotas"] = fetch(qs["cuotas"], "HTML WORLD cuotas")
     dfs["medios"] = fetch(qs["medios"], "HTML WORLD medios de pago")
     for k, df in dfs.items():
         if df is None or len(df) < MIN_ROWS[k]:
             print(f"  WARN HTML WORLD: {k} trajo {0 if df is None else len(df)} filas (mínimo {MIN_ROWS[k]}) — no se publica")
             return None
-    return armar(dfs, hasta, desde)
+    return armar(dfs, hasta, desde, carriers)
 
 
-def armar(dfs, hasta, desde=FY26_DESDE):
+def armar(dfs, hasta, desde=FY26_DESDE, carriers=None):
     ag, cartera = bloque_agencias(dfs["agencias"])
     return {
         "actualizado": date.today().isoformat(),
@@ -389,7 +446,7 @@ def armar(dfs, hasta, desde=FY26_DESDE):
                 "comision = affiliates (negativa). Cartera (nombre, grupo, KAM, director) = foto más reciente; agencias.kam_mes = KAM de la foto de fin de cada mes.",
         "agencias": ag,
         "cartera": cartera,
-        "productos_top": bloque_productos_top(dfs["productos"]),
+        "productos_top": bloque_productos_top(dfs["productos"], carriers=carriers),
         "cuotas": bloque_cuotas(dfs["cuotas"]),
         "medios_pago": bloque_medios(dfs["medios"]),
         "totales_mes": totales_mes(ag),
@@ -450,11 +507,15 @@ def sinteticos(hasta):
     ag = [{"mes": me, "pais": rnd.choice(paises), "agency_code": f"AG{i:05d}", "agency_name": f"Agencia {i}",
            "grupo": f"Grupo {i % 40}", "kam": rnd.choice(["kam.a", "kam.b", "SIN KAM"]), "kam_mes": rnd.choice(["kam.a", "kam.b", "kam.c", "SIN KAM"]),
            "director": "Sin director",
-           "gb": rnd.random() * 1e5, "ordenes": rnd.randint(1, 80), "nr": rnd.random() * 1e4, "comision": -rnd.random() * 3e3}
+           "gb": rnd.random() * 1e5, "ordenes": rnd.randint(1, 80), "nr": rnd.random() * 1e4, "comision": -rnd.random() * 3e3, "fvm": rnd.random() * 2e3 - 300}
           for me in meses for i in range(150)]
     pr = [{"mes": me, "pais": rnd.choice(paises), "tipo": t, "nombre": f"{t} {rnd.randint(1, 120)}",
            "gb": rnd.random() * 2e4, "ordenes": rnd.randint(1, 30)}
           for me in meses for t in ("hotel", "aerolinea", "actividad") for _ in range(200)]
+    pr += [{"mes": me, "pais": rnd.choice(paises), "tipo": "ruta", "nombre": rnd.choice(["CLO-MAD", "BUE-MIA", "SAO-SCL", "MEX-CUN", "BOG-MDE"]),
+            "gb": rnd.random() * 2e4, "ordenes": rnd.randint(1, 30)} for me in meses for _ in range(200)]
+    pr += [{"mes": me, "pais": rnd.choice(paises), "tipo": "aerolinea", "nombre": rnd.choice(["LA", "DM", "2W", "ZZ"]),
+            "gb": rnd.random() * 2e4, "ordenes": rnd.randint(1, 30)} for me in meses for _ in range(20)]
     cu = [{"mes": me, "pais": p, "cuotas": c, "gb": rnd.random() * 1e6, "ordenes": rnd.randint(1, 900)}
           for me in meses for p in paises for c in (None, -1, 0, 1, 3, 6, 10, 12)]
     md = [{"mes": me, "pais": p, "medio": mm, "gb": rnd.random() * 1e6, "ordenes": rnd.randint(1, 900)}
@@ -465,12 +526,12 @@ def sinteticos(hasta):
 def validar(payload):
     """Chequeos de forma: columnas, tipos, países canónicos y Top N. Lanza AssertionError si algo no cierra."""
     canon = set(PAIS.values())
-    esperado = {"agencias": (3, 4), "cartera": (5, 0), "productos_top": (4, 2), "cuotas": (3, 2), "medios_pago": (3, 2), "totales_mes": (1, 4)}
+    esperado = {"agencias": (3, 5), "cartera": (5, 0), "productos_top": (4, 2), "cuotas": (3, 2), "medios_pago": (3, 2), "totales_mes": (1, 4)}
     for k, (nd, nm) in esperado.items():
         b = payload[k]
-        if k == "agencias":   # mes, pais, agency_code, gb, ordenes, nr, comision, kam_mes (texto al final)
-            assert b["cols"][-1] == "kam_mes" and all(isinstance(r[-1], str) and r[-1] for r in b["rows"]), "agencias.kam_mes"
-            b = {"cols": b["cols"][:-1], "rows": [r[:-1] for r in b["rows"]]}
+        if k == "agencias":   # mes, pais, agency_code, gb, ordenes, nr, comision, kam_mes (texto, índice 7), fvm (int, al final)
+            assert b["cols"][7] == "kam_mes" and b["cols"][-1] == "fvm" and all(isinstance(r[7], str) and r[7] for r in b["rows"]), "agencias.kam_mes / fvm"
+            b = {"cols": b["cols"][:7] + b["cols"][8:], "rows": [r[:7] + r[8:] for r in b["rows"]]}
         assert len(b["cols"]) == nd + nm, k
         for r in b["rows"]:
             assert len(r) == nd + nm and all(isinstance(x, str) for x in r[:nd]) and all(isinstance(x, int) for x in r[nd:]), (k, r)
@@ -481,6 +542,8 @@ def validar(payload):
         if nombre != "Otros":
             cnt[(fy_de(mes), pais, tipo)].add(nombre)
     assert all(len(v) <= TOP_N for v in cnt.values()), "Top N excedido"
+    tipos = {r[2] for r in payload["productos_top"]["rows"]}
+    assert tipos <= {"hotel", "aerolinea", "ruta", "actividad"}, f"tipos de producto inesperados: {tipos}"
     ag = payload["agencias"]["rows"]
     assert sum(r[3] for r in ag) == sum(r[1] for r in payload["totales_mes"]["rows"]), "totales_mes no cierra"
     assert {r[2] for r in ag} <= {r[0] for r in payload["cartera"]["rows"]}, "agency_code sin fila en cartera"
@@ -496,6 +559,10 @@ def _resumen(payload):
     for r in payload["agencias"]["rows"]:
         act[r[0]].add(r[2])
     ult = max(act) if act else None
+    fvm = defaultdict(int)
+    for r in payload["agencias"]["rows"]:
+        fvm[fy_de(r[0])] += r[8]
+    print("  FVM (RI, sin ajuste RG/COI fin BR): " + " · ".join(f"{fy} {v/1e6:,.2f}M" for fy, v in sorted(fvm.items())))
     print("  " + " · ".join(f"{k}: {len(payload[k]['rows']):,} filas"
                             for k in ("agencias", "cartera", "productos_top", "cuotas", "medios_pago")))
     for fy, (gb, od, nr, com) in s.items():

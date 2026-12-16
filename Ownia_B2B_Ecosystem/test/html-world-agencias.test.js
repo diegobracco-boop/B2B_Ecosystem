@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { agregarHtmlWorld, bucketCuotas, fyDe, idx } = require('../server/html-world-agencias');
+const { agregarHtmlWorld, ocPorMesPaisDesdeMarkets, partirAerolinea, bucketCuotas, fyDe, idx } = require('../server/html-world-agencias');
 
 const json = {
   actualizado: '2026-12-16', hasta: '2026-12-15',
@@ -135,4 +135,88 @@ test('sin columna kam_mes (json viejo): KAM de la cartera de hoy y kamBase foto 
   assert.equal(o.meta.kamBase, 'foto de hoy');
   const k = Object.fromEntries(o.agencias.Brasil.kams.map((x) => [x.kam, x]));
   assert.equal(k['k.uno'].gb27, 900); assert.equal(k['k.uno'].gb26, 400);
+});
+
+// FVM + OC estimado. Brasil abr-26: A1 fvm 600, A2 300, A6 100 → Σ = 1000; may-26: A1 100 (único). México abr: A3 sin fvm (Σ = 0). dic-26 fuera de cerrados.
+const fv = {
+  ...json,
+  agencias: { cols: ['mes', 'pais', 'agency_code', 'gb', 'ordenes', 'nr', 'comision', 'kam_mes', 'fvm'], rows: [
+    ['2026-04', 'Brasil', 'A1', 800, 8, 80, -20, 'k.uno', 600], ['2026-04', 'Brasil', 'A2', 100, 1, 10, -3, 'k.dos', 300], ['2026-04', 'Brasil', 'A6', 10, 1, 1, 0, 'k.uno', 100],
+    ['2026-05', 'Brasil', 'A1', 100, 1, 10, -2, 'k.tres', 100], ['2026-06', 'Brasil', 'A1', 50, 1, 5, -1, 'k.tres', 50],       // jun-26: sin OC contable → null
+    ['2026-04', 'México', 'A3', 50, 1, 5, -1, 'SIN KAM', 0], ['2026-05', 'México', 'A3', 20, 1, 2, 0, 'SIN KAM', 40],      // abr MX: Σfvm = 0 → se reparte por GB
+    ['2025-04', 'Brasil', 'A1', 400, 4, 40, -9, 'k.vieja', 250], ['2026-12', 'Brasil', 'A2', 900, 9, 90, -9, 'k.dos', 700] ] },
+};
+const oc = new Map([['2026-04§Brasil', 1000], ['2026-05§Brasil', 400], ['2026-04§México', 77], ['2026-05§México', 10], ['2026-12§Brasil', 5000]]);
+
+test('FVM por agencia, KAM y corte (YTD27, LY misma ventana, Total)', () => {
+  const o = agregarHtmlWorld(fv, { cerrados: 3, ocPorMesPais: oc });
+  const br = o.agencias.Brasil, a1 = br.top.find((x) => x.code === 'A1');
+  assert.equal(a1.fvm27, 750); assert.equal(a1.fvm26, 250);              // 600 + 100 + 50; LY abr-25
+  assert.equal(br.fvmYtd27, 1150); assert.equal(br.fvmYtd26, 250);        // dic-26 (700) queda fuera del YTD
+  assert.equal(o.agencias.Total.fvmYtd27, 1190);                          // + México (40)
+  const k = Object.fromEntries(br.kams.map((x) => [x.kam, x]));
+  assert.equal(k['k.uno'].fvm27, 700); assert.equal(k['k.tres'].fvm27, 150); assert.equal(k['k.dos'].fvm27, 300);
+  assert.equal(k['k.vieja'].fvm26, 250);
+});
+
+test('OC estimado: OC contable × fvm / Σfvm del mes × país; preserva el total y respeta meses sin OC', () => {
+  const o = agregarHtmlWorld(fv, { cerrados: 3, ocPorMesPais: oc });
+  const br = o.agencias.Brasil, t = (c) => br.top.find((x) => x.code === c);
+  assert.equal(t('A1').ocEst27, 600 + 400);                               // abr 1000×600/1000 + may 400×100/100; jun sin OC → no suma
+  assert.equal(t('A2').ocEst27, 300); assert.equal(t('A6').ocEst27, 100);
+  assert.equal(br.ocEstYtd27, 1400);                                      // = OC abr + may (todos los ag. reparten el 100%); dic-26 (5000) fuera
+  assert.equal(br.kams.reduce((s, x) => s + (x.ocEst27 || 0), 0), 1400);  // por KAM también preserva el total
+  const k = Object.fromEntries(br.kams.map((x) => [x.kam, x]));
+  assert.equal(k['k.uno'].ocEst27, 700); assert.equal(k['k.tres'].ocEst27, 400);
+  assert.deepEqual(o.meta.ocMeses, ['2026-04', '2026-05']);
+  assert.equal(o.meta.ocBase, 'estimado: OC contable × share de FVM');
+  assert.equal(o.agencias.Total.ocEstYtd27, 1400 + 77 + 10);              // México abr (Σfvm = 0): por GB 77×50/50; may: 10×40/40
+});
+
+test('OC estimado: Σfvm ≤ 0 → por GB; sin mapa de OC → null; mes sin OC → null', () => {
+  const o = agregarHtmlWorld(fv, { cerrados: 3, ocPorMesPais: oc });
+  const mx = o.agencias.México.top[0];
+  assert.equal(mx.fvm27, 40); assert.equal(mx.ocEst27, 87);               // abr-26 por GB (Σfvm = 0) 77 + may-26 10
+  const sin = agregarHtmlWorld(fv, { cerrados: 3 });
+  assert.equal(sin.agencias.Brasil.top[0].ocEst27, null); assert.equal(sin.agencias.Brasil.ocEstYtd27, null);
+  assert.equal(sin.agencias.Brasil.kams[0].ocEst27, null); assert.deepEqual(sin.meta.ocMeses, []);
+  assert.equal(sin.agencias.Brasil.top[0].fvm27, 750);                    // el FVM no depende del OC
+  const soloJun = agregarHtmlWorld(fv, { cerrados: 3, ocPorMesPais: new Map([['2026-06§Brasil', 99]]) });
+  assert.equal(soloJun.agencias.Brasil.top.find((x) => x.code === 'A2').ocEst27, null);   // A2 no tiene filas en jun: sin OC en sus meses
+});
+
+test('ocPorMesPaisDesdeMarkets: solo meses cerrados, clave AAAA-MM§pais', () => {
+  const m = ocPorMesPaisDesdeMarkets({ Brasil: { oc27: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120] }, México: { oc27: [1, 2] } }, 10);
+  assert.equal(m.get('2026-04§Brasil'), 10); assert.equal(m.get('2026-12§Brasil'), 90); assert.equal(m.get('2027-01§Brasil'), 100);
+  assert.equal(m.has('2027-02§Brasil'), false); assert.equal(m.get('2026-05§México'), 2); assert.equal(m.has('2026-06§México'), false);
+});
+
+test('json viejo sin columna fvm: fvm* y ocEst* null, lo demás igual', () => {
+  const o = agregarHtmlWorld(json, { cerrados: 2, ocPorMesPais: oc });
+  const br = o.agencias.Brasil;
+  assert.equal(br.fvmYtd27, null); assert.equal(br.fvmYtd26, null); assert.equal(br.ocEstYtd27, null);
+  assert.equal(br.top[0].fvm27, null); assert.equal(br.top[0].ocEst27, null); assert.equal(br.kams[0].fvm27, null); assert.equal(br.kams[0].ocEst27, null);
+  assert.equal(br.top[0].gb27, 900); assert.deepEqual(o.meta.ocMeses, []);
+});
+
+// Rutas y aerolíneas ('LA · LATAM'); la ruta no se mezcla con aerolinea
+const pr = {
+  ...json,
+  productos_top: { cols: ['mes', 'pais', 'tipo', 'nombre', 'gb', 'ordenes'], rows: [
+    ['2026-04', 'Brasil', 'aerolinea', 'LA · LATAM', 100, 2], ['2025-04', 'Brasil', 'aerolinea', 'LA · LATAM', 50, 1], ['2026-04', 'Brasil', 'aerolinea', 'AD', 10, 1], ['2026-04', 'Brasil', 'aerolinea', 'Otros', 7, 1],
+    ['2026-04', 'Brasil', 'ruta', 'CLO-MAD', 60, 1], ['2025-04', 'Brasil', 'ruta', 'CLO-MAD', 30, 1], ['2026-05', 'Brasil', 'ruta', 'BUE-MIA', 20, 1], ['2026-04', 'Brasil', 'ruta', 'Otros', 9, 1], ['2025-12', 'Brasil', 'ruta', 'CLO-MAD', 99, 9]] },
+};
+
+test('topRutas (YTD27 / LY misma ventana / yoy) y aerolíneas con codigo y nombre', () => {
+  const o = agregarHtmlWorld(pr, { cerrados: 2 });
+  const r = o.topRutas.Brasil, c = r.top.find((x) => x.nombre === 'CLO-MAD');
+  assert.equal(c.gb27, 60); assert.equal(c.gb26, 30); assert.equal(c.yoy, 1); assert.equal(c.ordenes27, 1);   // los 99 de dic-25 quedan fuera
+  assert.equal(r.top[0].nombre, 'CLO-MAD'); assert.equal(r.top.find((x) => x.nombre === 'BUE-MIA').yoy, null); assert.equal(r.otros.gb27, 9);
+  assert.equal(o.topRutas.Total.top[0].nombre, 'CLO-MAD');
+  assert.equal(o.productosTop.Brasil.ruta, undefined);                    // las rutas no se mezclan con productosTop (ni con aerolinea)
+  const al = o.productosTop.Brasil.aerolinea, la = al.top.find((x) => x.codigo === 'LA');
+  assert.equal(la.nombre, 'LATAM'); assert.equal(la.gb27, 100); assert.equal(la.gb26, 50);
+  const ad = al.top.find((x) => x.codigo === 'AD'); assert.equal(ad.nombre, 'AD');                           // json viejo: solo el código
+  assert.equal(al.otros.nombre, 'Otros'); assert.equal(al.otros.codigo, null);
+  assert.deepEqual(partirAerolinea('AR · Aerolíneas Argentinas'), { codigo: 'AR', nombre: 'Aerolíneas Argentinas' });
 });

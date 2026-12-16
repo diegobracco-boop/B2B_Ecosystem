@@ -94,6 +94,14 @@ Sos el **Copiloto Ejecutivo de BI para Despegar B2B · Canal HTML** (agencias de
    - **Ticket Promedio (AOV = GB / Órdenes)**: Valor promedio en USD por reserva.
    - **OPS + RG**: Ajustes operativos y regionales centrales (sin GB ni órdenes asignadas a un país, impactan NR y OC del Total consolidado).
    - **YoY %**: (Actual / LY) - 1. Si LY <= 0 o hay cambio de signo en OC, explicitar la diferencia absoluta en USD (Δ) además de la variación algebraica.
+4. **Bases y fuentes del tablero (data real del ecosystem)**:
+   - **Pestañas 1 y 7 por defecto**: P&L contable canal HTML (MIN), AS REPORTED, **nominal**; se comporta como fecha de reconocimiento.
+   - **Base gestión (fecha de reserva)**, toggle de la Pestaña 1: Daily b2b_gd canal HTML, real hasta ayer (el mes en curso es parcial). **No hay OC por fecha de reserva**: en esa base la serie "OC" es el **FVM (margen)**; decilo siempre. Meses abiertos = Run Rate del Daily.
+   - **Organic (TC Budget FY27)**, toggle de las Pestañas 1 y 7: USD nominal × TC real del mes / TC Budget FY27 del mes, por país. Países sin TC (Otros) quedan nominales. Aclará siempre si un número es nominal u organic.
+   - **Agencias, KAMs, Top productos, rutas, cuotas y medios de pago**: html_world.json (fecha de reconocimiento). Sirven para cortes, rankings y shares; los totales y el NR salen del P&L contable (difieren GB ±1–4%, NR −10% a −20%).
+   - **FVM por agencia / KAM**: margen de html_world.json (reconocimiento, sin ajuste RG).
+   - **OC estimado por agencia / KAM** ("OC est."): OC contable HTML del mes × país × share de FVM de la agencia. Es un **estimado**, el contable no abre OC por agencia: presentalo siempre como "OC estimado".
+   - **Rutas**: Top 25 rutas de vuelo (Origen–Destino, ej. SAO-MIA) con GB, LY, YoY y órdenes. **No sumar rutas con aerolíneas**: son los mismos vuelos. Aerolíneas se muestran "Nombre (código IATA)".
 
 # DICCIONARIO DE ABREVIATURAS QUE DEBÉS COMPRENDER SIN PEDIR ACLARACIÓN
 - **Geografía**: br/bra = Brasil | mx/mex/cdmx = México | ar/arg/baires = Argentina | co/col = Colombia | cl/chi = Chile | pe/per = Perú | tot/consol = Total | ops/rg = OPS + RG | "Cono Sur" = Argentina + Chile | "Andinos" = Colombia + Perú | "Top 2" = Brasil + México.
@@ -413,7 +421,7 @@ let YTD_TXT = 'Abr–Nov';   // rótulos del corte real / Run Rate; hydrateLive(
 let RR_TXT = 'Dic–Mar';
 // true cuando la data viene del ecosystem (hydrateLive): no se sintetiza nada con detNoise y no se aplica el rezago modelado de reconocimiento.
 let LIVE_MODE = false;
-const BASE_FECHA_LIVE_TXT = 'P&L contable ≈ fecha de reconocimiento (no es gestión por fecha de reserva; base gestión real: próximamente, Daily b2b_gd)';
+const BASE_FECHA_LIVE_TXT = 'P&L contable ≈ fecha de reconocimiento, nominal (la Pestaña 1 además ofrece base gestión por fecha de reserva, Daily b2b_gd, y organic a TC Budget FY27)';
 
 const buildScenarioArrays = (a27, a26, seedKey) => {
   const ytd27 = a27.slice(0, CLOSED_N).reduce((s, v) => s + v, 0);
@@ -489,6 +497,22 @@ const buildDataByBasis = () => {
 };
 let DATA_BY_BASIS = buildDataByBasis();
 
+// Bases alternativas que manda el ecosystem (GET /html-world/data): `gestion` (Daily b2b_gd, fecha de reserva, FVM en lugar de OC) y `organic`
+// (TC Budget FY27). En live: DATA_BY_BASIS.gestion = P&L contable nominal (clave histórica), .gestion_real = Daily nominal; DATA_ORG_BY_BASIS
+// tiene lo mismo a TC Budget. Si una base no llega, su toggle queda deshabilitado con el motivo (LIVE_ALT.*Motivo).
+let DATA_ORG_BY_BASIS = {};
+const LIVE_ALT = { gestion: null, gestionMotivo: 'Sin data del ecosystem', organic: null, organicMotivo: 'Sin data del ecosystem' };
+const liveBase = (markets, ops) => ({
+  markets: Object.fromEntries(Object.entries(markets || {}).map(([c, m]) => [c, { code: (RAW_MARKET_DATA[c] || {}).code, flag: (RAW_MARKET_DATA[c] || {}).flag, ...m }])),
+  ops: ops || {},
+});
+const basisData = (basis, fx) => {
+  const src = fx === 'organic' ? DATA_ORG_BY_BASIS : DATA_BY_BASIS;
+  return src[basis] || DATA_BY_BASIS[basis] || DATA_BY_BASIS.gestion;
+};
+// Motivo por el que el toggle Organic no aplica a esa base (null = se puede)
+const organicMotivo = (basis) => (DATA_ORG_BY_BASIS[basis] ? null : basis === 'gestion_real' && LIVE_ALT.organic ? 'Sin TC organic para la base gestión' : LIVE_ALT.organicMotivo);
+
 // Estado de la data: 'demo' (mock) o 'live' (ecosystem). Lo muestra DataStatusBar.
 const DATA_STATE = { mode: 'demo', meta: null, disponibilidad: {}, faltantes: [], generadoEn: null, error: null };
 // Bloques reales de las pestañas 2 a 6 (agencias, productosTop, cuotas, mediosPago, productos, comisiones); los carga hydrateLive()
@@ -512,8 +536,19 @@ const hydrateLive = (live) => {
     if (idx >= 0 && idx < 12) { CLOSED_N = idx + 1; MONTHS.forEach((mm) => { mm.isRR = mm.idx >= CLOSED_N; }); YTD_TXT = 'Abr–' + MONTHS[idx].label; RR_TXT = CLOSED_N < 12 ? MONTHS[CLOSED_N].label + '–Mar' : 'sin RR'; }
   }
   DATA_BY_BASIS = buildDataByBasis();
+  DATA_ORG_BY_BASIS = {};
+  const g = live.gestion, o = live.organic;
+  LIVE_ALT.gestion = g && g.disponible && g.markets && Object.keys(g.markets).length ? g : null;
+  LIVE_ALT.gestionMotivo = LIVE_ALT.gestion ? null : (g && g.motivo) || 'el ecosystem no mandó la base gestión';
+  LIVE_ALT.organic = o && o.disponible && o.markets && Object.keys(o.markets).length ? o : null;
+  LIVE_ALT.organicMotivo = LIVE_ALT.organic ? null : (o && o.motivo) || 'el ecosystem no mandó el organic';
+  if (LIVE_ALT.gestion) {
+    DATA_BY_BASIS.gestion_real = liveBase(LIVE_ALT.gestion.markets, LIVE_ALT.gestion.ops);
+    if (LIVE_ALT.gestion.organic && LIVE_ALT.organic) DATA_ORG_BY_BASIS.gestion_real = liveBase(LIVE_ALT.gestion.organic.markets, LIVE_ALT.gestion.organic.ops);
+  }
+  if (LIVE_ALT.organic) DATA_ORG_BY_BASIS.gestion = liveBase(LIVE_ALT.organic.markets, LIVE_ALT.organic.ops);
   LIVE_TABS = {
-    agencias: live.agencias || null, agenciasMeta: live.agenciasMeta || null, productosTop: live.productosTop || null,
+    agencias: live.agencias || null, agenciasMeta: live.agenciasMeta || null, productosTop: live.productosTop || null, topRutas: live.topRutas || null,
     cuotas: live.cuotas || null, mediosPago: live.mediosPago || null, productos: live.productos || null, comisiones: live.comisiones || null,
   };
   Object.assign(DATA_STATE, { mode: 'live', meta: live.meta || null, disponibilidad: live.disponibilidad || {}, faltantes: live.faltantes || [], generadoEn: live.generadoEn || null, error: null });
@@ -1824,6 +1859,10 @@ const agClosedN = () => (LIVE_TABS && LIVE_TABS.agenciasMeta && LIVE_TABS.agenci
 const ytdN = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n).reduce((s, v) => s + (Number(v) || 0), 0) : 0);
 const shareOf = (a, b) => (b > 0 ? a / b : null);
 const numOrNull = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+// FVM / OC estimado por agencia y KAM (html_world.json): null → '–'
+const fmtUsdN = (v) => (v === null || v === undefined || Number.isNaN(v) ? '–' : formatUSD(v));
+const OC_EST_TIP = 'OC estimado: OC contable HTML del mes × país (P&L) × share de FVM de la agencia en ese mes × país (por GB si el FVM del mes × país es ≤ 0). El contable no abre OC por agencia; solo meses cerrados.';
+const FVM_TIP = 'FVM (margen) de html_world.json: base fecha de reconocimiento, sin ajuste RG.';
 const rrStartLabel = () => (CLOSED_N < 12 ? MONTHS[CLOSED_N].label : null);
 
 const buildLiveAnalyticalTabsDataset = (pais) => {
@@ -1850,6 +1889,9 @@ const buildLiveAnalyticalTabsDataset = (pais) => {
       orders: r.ordenes27 || 0, ticket: r.ordenes27 > 0 ? r.gb27 / r.ordenes27 : null, nr27: r.nr27 || 0,
       commUSD, commRate: r.gb27 > 0 ? commUSD / r.gb27 : null, commPct: r.gb27 > 0 ? (commUSD / r.gb27) * 100 : null,
       mensual27: r.mensual27 || [],
+      // FVM (reconocimiento) y OC estimado (OC contable × share de FVM): null si html_world.json no trae fvm
+      fvm27: numOrNull(r.fvm27), fvm26: numOrNull(r.fvm26), fvmYoY: numOrNull(r.fvm27) !== null && numOrNull(r.fvm26) !== null ? calcYoY(r.fvm27, r.fvm26) : null,
+      ocEst27: numOrNull(r.ocEst27),
     };
   };
 
@@ -1898,6 +1940,10 @@ const buildLiveAnalyticalTabsDataset = (pais) => {
       top8Colors: TOP8_COLORS,
       top8Monthly,
       top60Agencies: top60,
+      fvmYtd27: numOrNull(ag.fvmYtd27), fvmYtd26: numOrNull(ag.fvmYtd26),
+      fvmYoY: numOrNull(ag.fvmYtd27) !== null && numOrNull(ag.fvmYtd26) !== null ? calcYoY(ag.fvmYtd27, ag.fvmYtd26) : null,
+      ocEstYtd27: numOrNull(ag.ocEstYtd27),
+      ocBase: (L.agenciasMeta && L.agenciasMeta.ocBase) || null,
     };
   }
 
@@ -1979,10 +2025,12 @@ const buildLiveAnalyticalTabsDataset = (pais) => {
     });
   }
   const pt = L.productosTop && L.productosTop[pais];
+  // Aerolíneas: "Nombre (LA)" si el server separó código y nombre; si no (json viejo), el código solo
+  const nombreTop = (r) => (r.codigo && r.nombre && r.codigo !== r.nombre ? `${r.nombre} (${r.codigo})` : r.nombre);
   const mkTop = (blk) =>
     blk && Array.isArray(blk.top)
       ? blk.top.map((r, i) => ({
-          rank: i + 1, name: r.nombre, gb27: r.gb27 || 0, orders: r.ordenes27 || 0, orders26: numOrNull(r.ordenes26), yoy: numOrNull(r.yoy),
+          rank: i + 1, name: nombreTop(r), gb26: numOrNull(r.gb26), gb27: r.gb27 || 0, orders: r.ordenes27 || 0, orders26: numOrNull(r.ordenes26), yoy: numOrNull(r.yoy),
           ticket: r.ordenes27 > 0 ? r.gb27 / r.ordenes27 : null,
           sub: r.ordenes27 > 0 ? `Ticket ${formatUSD(r.gb27 / r.ordenes27, false)}` : '',
         }))
@@ -1994,6 +2042,9 @@ const buildLiveAnalyticalTabsDataset = (pais) => {
     productsMonthly,
     productDetails: { Hoteles: detail(pt && pt.hotel), Vuelos: detail(pt && pt.aerolinea), Actividades: detail(pt && pt.actividad) },
     topAvailable: !!pt,
+    // Top 25 rutas de vuelo (html_world.json tipo ruta): GB, LY, YoY y órdenes; no sumar con aerolíneas (son los mismos vuelos)
+    routesTop: mkTop(L.topRutas && L.topRutas[pais]),
+    routesOtros: (L.topRutas && L.topRutas[pais] && L.topRutas[pais].otros) || null,
   };
 
   // ---------------- TAB 5: EJECUTIVOS (KAM) ----------------
@@ -2009,6 +2060,7 @@ const buildLiveAnalyticalTabsDataset = (pais) => {
         agencies: k.agencias || 0, gb27: k.gb27 || 0, gb26: k.gb26 || 0, share: shareOf(k.gb27 || 0, total) || 0,
         gbPerAgency: k.agencias > 0 ? k.gb27 / k.agencias : null, yoy: calcYoY(k.gb27 || 0, k.gb26 || 0),
         nr27: k.nr27 || 0, commUSD: -(k.comision27 || 0), isNoKam: (k.kam || 'SIN KAM') === 'SIN KAM',
+        fvm27: numOrNull(k.fvm27), fvm26: numOrNull(k.fvm26), ocEst27: numOrNull(k.ocEst27),
       }))
       .sort((a, b) => (a.isNoKam - b.isNoKam) || b.gb27 - a.gb27);
     const withKam = kamRows.filter((k) => !k.isNoKam && k.gb27 > 0);
@@ -4836,7 +4888,7 @@ const YoYBadge = ({ value, darkMode, size = 'sm' }) => {
 const lastClosedIdx = () => CLOSED_N - 1;   // último mes real cerrado (lo fija hydrateLive)
 const KpiPeriodCard = ({ metric, monthlySeries, darkMode }) => {
   const [period, setPeriod] = useState('mtd'); // MTD es la vista principal
-  const label = { gb: 'GB', nr: 'NR', oc: 'OC' }[metric];
+  const label = { gb: 'GB', nr: 'NR', oc: METRIC_META.oc.short }[metric];   // base gestión: 'FVM'
   const pick = (key, field) => {
     const rows = monthlySeries[key] || [];
     if (period === 'mtd') return rows[lastClosedIdx()]?.[field] ?? 0;
@@ -4857,7 +4909,7 @@ const KpiPeriodCard = ({ metric, monthlySeries, darkMode }) => {
   } else if (metric === 'oc') {
     const nr = pick('nr', 'fy27');
     const nrLy = pick('nr', 'fy26');
-    ratio = { label: 'Margen OC/NR', cur: nr ? cur / nr : null, ly: nrLy ? ly / nrLy : null, kind: 'pct' };
+    ratio = { label: 'Margen ' + METRIC_META.oc.short + '/NR', cur: nr ? cur / nr : null, ly: nrLy ? ly / nrLy : null, kind: 'pct' };
   } else {
     const ord = pick('ord', 'fy27');
     const ordLy = pick('ord', 'fy26');
@@ -7598,15 +7650,19 @@ const CopilotoHomeView = ({
         oc: formatUSD(r.oc27),
       })),
       fuenteTabs2a6: tabsData.live
-        ? 'ecosystem: agencias/KAM/medios de pago/cuotas/top productos = html_world (fecha de reconocimiento); mix producto y comisiones = P&L contable'
+        ? 'ecosystem: agencias/KAM/FVM/medios de pago/cuotas/top productos/rutas = html_world (fecha de reconocimiento); OC por agencia = estimado (OC contable × share de FVM); mix producto y comisiones = P&L contable'
         : 'DEMO (mock): no citar como cifras reales',
       tab2_Agencias: tabsData.tab2.empty ? { sinDato: tabsData.tab2.reason } : {
         activasYTD: tabsData.tab2.activeAgenciesYTD,
         yoy: formatYoY(tabsData.tab2.activeAgenciesYoY),
         pareto80Agencias: tabsData.tab2.pareto80Count,
         paretoPctBase: formatPct(tabsData.tab2.paretoPctBase),
-        top5: tabsData.tab2.top60Agencies.slice(0, 5).map((a) => ({ agencia: a.name, gb: formatUSD(a.gb27), yoy: formatYoY(a.yoy) })),
+        top5: tabsData.tab2.top60Agencies.slice(0, 5).map((a) => ({ agencia: a.name, gb: formatUSD(a.gb27), yoy: formatYoY(a.yoy), fvm: fmtUsdN(a.fvm27), ocEstimado: fmtUsdN(a.ocEst27) })),
+        fvmYTD: fmtUsdN(tabsData.tab2.fvmYtd27), fvmYoY: formatYoY(tabsData.tab2.fvmYoY), ocEstimadoYTD: fmtUsdN(tabsData.tab2.ocEstYtd27),
       },
+      tab4_TopRutas: (tabsData.tab4.routesTop || []).slice(0, 10).map((r) => ({ ruta: r.name, gb: formatUSD(r.gb27), gbLY: fmtUsdN(r.gb26), yoy: formatYoY(r.yoy), ordenes: r.orders })),
+      tab4_TopAerolineas: ((tabsData.tab4.productDetails && tabsData.tab4.productDetails.Vuelos && tabsData.tab4.productDetails.Vuelos.listA) || []).slice(0, 5).map((r) => ({ aerolinea: r.name, gb: formatUSD(r.gb27), yoy: formatYoY(r.yoy) })),
+      basesDisponibles: { gestionFechaReserva: !!LIVE_ALT.gestion, organic: !!LIVE_ALT.organic, cierreP_L: DATA_STATE.meta && DATA_STATE.meta.cierre ? DATA_STATE.meta.cierre.fuente : null },
       tab3_Pagos: tabsData.tab3.empty ? { sinDato: tabsData.tab3.reason } : tabsData.tab3.paymentsYTD.map((p) => ({
         metodo: p.method,
         share: formatPct(p.share),
@@ -8215,6 +8271,12 @@ const Tab2AgenciesView = withLiveEmpty(({ data, selectedCountry, tableSearch, se
               <strong>{pareto80Count.toLocaleString('es-AR')} agencias</strong> (el{' '}
               <strong>{formatPct(paretoPctBase, 1)}</strong> de la base activa) explican el{' '}
               <strong>80.0% del Gross Bookings</strong> del período.
+              {data.live && data.fvmYtd27 !== null && data.fvmYtd27 !== undefined && (
+                <span title={FVM_TIP + ' ' + OC_EST_TIP}>
+                  {' '}FVM YTD de agencias: <strong>{formatUSD(data.fvmYtd27)}</strong> (<strong className={data.fvmYoY >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{formatYoY(data.fvmYoY)} YoY</strong>)
+                  {data.ocEstYtd27 !== null && data.ocEstYtd27 !== undefined ? <> · OC est.: <strong>{formatUSD(data.ocEstYtd27)}</strong></> : null}.
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -8472,6 +8534,8 @@ const Tab2AgenciesView = withLiveEmpty(({ data, selectedCountry, tableSearch, se
                 <th className="py-2.5 px-2 text-right">Acum.</th>
                 <th className="py-2.5 px-2 text-right">Órdenes</th>
                 {data.live && <th className="py-2.5 px-2 text-right">Ticket</th>}
+                {data.live && data.fvmYtd27 !== null && data.fvmYtd27 !== undefined && <th className="py-2.5 px-2 text-right" title={FVM_TIP}>FVM YTD</th>}
+                {data.live && data.fvmYtd27 !== null && data.fvmYtd27 !== undefined && <th className="py-2.5 px-2 text-right cursor-help" title={OC_EST_TIP}>OC est. ⓘ</th>}
               </tr>
             </thead>
             <tbody className={`divide-y ${darkMode ? 'divide-slate-800/70' : 'divide-slate-100'}`}>
@@ -8505,6 +8569,10 @@ const Tab2AgenciesView = withLiveEmpty(({ data, selectedCountry, tableSearch, se
                   <td className="py-2.5 px-2 text-right text-slate-400">{formatPct(ag.cumShare, 1)}</td>
                   <td className="py-2.5 px-2 text-right">{formatOrders(ag.orders)}</td>
                   {data.live && <td className="py-2.5 px-2 text-right">{formatUSD(ag.ticket, false)}</td>}
+                  {data.live && data.fvmYtd27 !== null && data.fvmYtd27 !== undefined && (
+                    <td className="py-2.5 px-2 text-right" title={ag.fvm26 !== null ? 'FVM LY: ' + fmtUsdN(ag.fvm26) + ' · YoY ' + formatYoY(ag.fvmYoY) : undefined}>{fmtUsdN(ag.fvm27)}</td>
+                  )}
+                  {data.live && data.fvmYtd27 !== null && data.fvmYtd27 !== undefined && <td className="py-2.5 px-2 text-right text-slate-400" title={OC_EST_TIP}>{fmtUsdN(ag.ocEst27)}</td>}
                 </tr>
               ))}
             </tbody>
@@ -8703,10 +8771,15 @@ const Tab4ProductsView = ({
   const listB = activeDetail.listB ? filterList(activeDetail.listB) : null;
   const maxA = activeDetail.listA[0]?.gb27 || 1;
   const maxB = activeDetail.listB?.[0]?.gb27 || 1;
-  const liveTitles = { Hoteles: 'Top 25 hoteles', Vuelos: 'Top 25 aerolíneas (código IATA)', Actividades: 'Top 25 actividades' };
-  const liveMissing = { Hoteles: 'destinos hoteleros', Vuelos: 'rutas aéreas', Actividades: 'destinos de actividades' };
+  const liveTitles = { Hoteles: 'Top 25 hoteles', Vuelos: 'Top 25 aerolíneas · Nombre (IATA)', Actividades: 'Top 25 actividades' };
+  const routes = data.live ? filterList(data.routesTop || []) : [];
+  const conRutas = data.live && (data.routesTop || []).length > 0;
+  const liveMissing = { Hoteles: 'destinos hoteleros (ciudad)', Vuelos: conRutas ? null : 'rutas aéreas', Actividades: 'destinos de actividades' };
   const panels = data.live
-    ? [{ title: liveTitles[productVertical], rows: listA, maxVal: maxA }]
+    ? [{ title: liveTitles[productVertical], rows: listA, maxVal: maxA },
+        ...(productVertical === 'Vuelos' && conRutas
+          ? [{ title: 'Top 25 rutas (Origen–Destino) · no sumar con aerolíneas: son los mismos vuelos', rows: routes, maxVal: (data.routesTop[0] && data.routesTop[0].gb27) || 1, otros: data.routesOtros }]
+          : [])]
     : [
         { title: titlesByVertical[productVertical].a, rows: listA, maxVal: maxA },
         { title: titlesByVertical[productVertical].b, rows: listB, maxVal: maxB },
@@ -8877,7 +8950,8 @@ const Tab4ProductsView = ({
             {activeDetail.otros
               ? `Resto fuera del Top 25: ${formatUSD(activeDetail.otros.gb27)} · ${formatOrders(activeDetail.otros.ordenes27)} órdenes. `
               : ''}
-            Sin dato de {liveMissing[productVertical]} en el endpoint.
+            {liveMissing[productVertical] ? `Sin dato de ${liveMissing[productVertical]} en el endpoint. ` : ''}
+            YTD {YTD_TXT} vs mismo período FY26 · html_world.json (fecha de reconocimiento).
           </div>
         )}
         <div className={`grid grid-cols-1 ${panels.length > 1 ? 'xl:grid-cols-2' : ''} gap-6`}>
@@ -8898,6 +8972,7 @@ const Tab4ProductsView = ({
                       <th className="py-2 px-1.5 text-left">#</th>
                       <th className="py-2 px-1.5 text-left">Ítem</th>
                       <th className="py-2 px-1.5 text-right min-w-[125px]">GB YTD</th>
+                      {data.live && <th className="py-2 px-1.5 text-right">GB LY</th>}
                       <th className="py-2 px-1.5 text-right">{data.live ? 'Ticket' : 'YoY'}</th>
                       {data.live && panel.rows.some((r) => r.yoy !== null && r.yoy !== undefined) && <th className="py-2 px-1.5 text-right">YoY</th>}
                       <th className="py-2 px-1.5 text-right">Órdenes</th>
@@ -8920,6 +8995,7 @@ const Tab4ProductsView = ({
                             />
                           </div>
                         </td>
+                        {data.live && <td className="py-2 px-1.5 text-right text-slate-400">{fmtUsdN(it.gb26)}</td>}
                         <td className="py-2 px-1.5 text-right">
                           {data.live ? formatUSD(it.ticket, false) : <YoYBadge value={it.yoy} darkMode={darkMode} size="xs" />}
                         </td>
@@ -8932,6 +9008,11 @@ const Tab4ProductsView = ({
                   </tbody>
                 </table>
               </div>
+              {panel.otros && (
+                <div className={`text-[10.5px] mt-2 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                  Resto fuera del Top 25: {formatUSD(panel.otros.gb27)} · {formatOrders(panel.otros.ordenes27)} órdenes
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -8966,6 +9047,7 @@ const Tab5KamsView = withLiveEmpty(({ data, selectedCountry, tableSearch, setTab
   }, [kamRows, tableSearch]);
 
   const maxKamGB = Math.max(...kamRows.map((k) => k.gb27), 1);
+  const conFvmKam = !!data.live && kamRows.some((k) => k.fvm27 !== null && k.fvm27 !== undefined);
 
   return (
     <div className="space-y-6">
@@ -9179,7 +9261,7 @@ const Tab5KamsView = withLiveEmpty(({ data, selectedCountry, tableSearch, setTab
           <div>
             <h3 className="text-base font-semibold">Cartera por Ejecutivo Comercial · YTD ({selectedCountry})</h3>
             <p className={`text-xs mt-0.5 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-              Incluye agencia principal gestionada, productividad GB/agencia y bolsa SIN KAM
+              Incluye agencia principal gestionada, productividad GB/agencia y bolsa SIN KAM{data.live ? ' · cada agencia × mes va al KAM de ese mes · FVM y OC estimado (OC contable × share de FVM)' : ''}
             </p>
           </div>
           <input
@@ -9203,6 +9285,8 @@ const Tab5KamsView = withLiveEmpty(({ data, selectedCountry, tableSearch, setTab
                 <th className="py-2.5 px-2 text-right">Share</th>
                 <th className="py-2.5 px-2 text-right">GB / Agencia</th>
                 <th className="py-2.5 px-2 text-right">YoY</th>
+                {conFvmKam && <th className="py-2.5 px-2 text-right" title={FVM_TIP}>FVM YTD</th>}
+                {conFvmKam && <th className="py-2.5 px-2 text-right cursor-help" title={OC_EST_TIP}>OC est. ⓘ</th>}
               </tr>
             </thead>
             <tbody className={`divide-y ${darkMode ? 'divide-slate-800/70' : 'divide-slate-100'}`}>
@@ -9242,6 +9326,8 @@ const Tab5KamsView = withLiveEmpty(({ data, selectedCountry, tableSearch, setTab
                   <td className="py-2.5 px-2 text-right">
                     <YoYBadge value={r.yoy} darkMode={darkMode} size="xs" />
                   </td>
+                  {conFvmKam && <td className="py-2.5 px-2 text-right" title={r.fvm26 !== null ? 'FVM LY: ' + fmtUsdN(r.fvm26) + ' · YoY ' + formatYoY(calcYoY(r.fvm27 || 0, r.fvm26)) : undefined}>{fmtUsdN(r.fvm27)}</td>}
+                  {conFvmKam && <td className="py-2.5 px-2 text-right text-slate-400" title={OC_EST_TIP}>{fmtUsdN(r.ocEst27)}</td>}
                 </tr>
               ))}
             </tbody>
@@ -9992,7 +10078,7 @@ const OpRankList = ({ title, rows, darkMode, limit = 4 }) => !Array.isArray(rows
   </div>
 );
 
-const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode }) => {
+const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = 'nominal' }) => {
   const { monthlySeries, activeKpis } = dataset;
   const { tab2, tab3, tab4, tab5, tab6 } = tabsData;
   const code = OP_COUNTRY_CODE[selectedCountry] || selectedCountry.slice(0, 3).toUpperCase();
@@ -10071,7 +10157,7 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode }) => {
               {activeKpis.flag} {selectedCountry === 'Total' ? 'Total Despegar B2B · Canal HTML' : selectedCountry}
             </div>
             <div className={`text-xs mt-0.5 ${muted}`}>
-              One Pager · FY27 YTD {YTD_TXT} (Real) · Run Rate {RR_TXT} (RR) · USD · {LIVE_MODE ? 'P&L contable (≈ fecha de reconocimiento)' : 'Gestión date'}
+              One Pager · FY27 YTD {YTD_TXT} (Real) · Run Rate {RR_TXT} (RR) · USD {fxMode === 'organic' ? 'organic (TC Budget FY27)' : LIVE_MODE ? 'nominal' : ''} · {LIVE_MODE ? 'P&L contable (≈ fecha de reconocimiento)' : 'Gestión date'}
             </div>
           </div>
         </div>
@@ -10090,7 +10176,7 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode }) => {
       </div>
 
       {/* 1. EVOLUCIÓN GB · NR · OC */}
-      <OpSection n="1" title="Evolución GB · NR · OC" subtitle="YTD {YTD_TXT} vs LY · barras translúcidas = Run Rate · línea = FY26" darkMode={darkMode}>
+      <OpSection n="1" title="Evolución GB · NR · OC" subtitle={`YTD ${YTD_TXT} vs LY · barras translúcidas = Run Rate · línea = FY26`} darkMode={darkMode}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {kpiDefs.map((k) => {
             const rt = ratioOf[k.key];
@@ -10328,7 +10414,7 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode }) => {
           <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-3 content-start">
             <OpRankList title="Hoteles (ciudad)" rows={pdList('Hoteles', 'listA')} darkMode={darkMode} />
             <OpRankList title="Destinos hoteleros" rows={pdList('Hoteles', 'listB')} darkMode={darkMode} />
-            <OpRankList title="Vuelos · rutas" rows={pdList('Vuelos', 'listA')} darkMode={darkMode} />
+            <OpRankList title={tab4.routesTop && tab4.routesTop.length ? "Vuelos · rutas" : "Vuelos · aerolíneas"} rows={tab4.routesTop && tab4.routesTop.length ? tab4.routesTop : pdList("Vuelos", "listA")} darkMode={darkMode} />
             <OpRankList title="Aerolíneas" rows={pdList('Vuelos', 'listB')} darkMode={darkMode} />
             <OpRankList title="Actividades" rows={pdList('Actividades', 'listA')} darkMode={darkMode} />
             <OpRankList title="Destinos de actividades" rows={pdList('Actividades', 'listB')} darkMode={darkMode} />
@@ -10488,6 +10574,46 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode }) => {
   );
 };
 
+// 'AAAA-MM' → 'Dic-26'
+const ymLabel = (ym) => {
+  if (!ym) return 's/d';
+  const m = Number(String(ym).slice(5, 7));
+  const mm = MONTHS.find((x) => x.idx === (m + 8) % 12);
+  return (mm ? mm.label : ym) + '-' + String(ym).slice(2, 4);
+};
+const ddmm = (d) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(2, 4)}` : 's/d');
+
+// Nota de la base elegida en la Pestaña 1 (live): de dónde sale, hasta cuándo hay real y qué es Run Rate
+const baseFechaNota = (basis, fx) => {
+  const fxTxt = fx === 'organic' ? ' · organic (TC Budget FY27: USD × TC real / TC Budget, por país; sin TC = nominal)' : ' · nominal';
+  if (basis !== 'gestion_real' || !LIVE_ALT.gestion) return 'Serie del P&L contable (AS REPORTED): se comporta como fecha de reconocimiento' + fxTxt + '.';
+  const m = LIVE_ALT.gestion.meta || {};
+  const cov = (k) => { const a = (m.escenarios || {})[k] || []; return a.length ? ymLabel(a[0]) + '–' + ymLabel(a[a.length - 1]) : 's/d'; };
+  const fuera = Object.keys(m.realFueraDeCorte || {});
+  const parcial = m.parcial ? ` ${ymLabel(m.parcial.mes)} en curso: real parcial hasta el ${ddmm(m.parcial.hasta)}.` : '';
+  const fueraTxt = fuera.length ? ` Real de gestión de ${fuera.map(ymLabel).join(', ')} disponible pero el gráfico muestra el Run Rate (${RR_TXT}) hasta el cierre del P&L.` : '';
+  return `Gestión (fecha de reserva) · Daily b2b_gd canal HTML · real hasta el ${ddmm(m.hasta)}${fxTxt}. Sin OC por fecha de reserva: se muestra el FVM (margen) en su lugar. `
+    + `Meses abiertos = Run Rate del Daily (si no hay, FC1). Escenarios del Daily: BGT ${cov('bgt')}, FC1 ${cov('fc1')}, RR ${cov('rr')}, LRR ${cov('lrr')}.${parcial}${fueraTxt}`;
+};
+
+// Toggle Nominal / Organic (Pestañas 1 y 7, live). Deshabilitado con el motivo si el ecosystem no mandó el organic.
+function FxModeToggle({ value, onChange, motivo, darkMode }) {
+  const opts = [{ id: 'nominal', label: 'Nominal' }, { id: 'organic', label: 'Organic (TC Budget FY27)', disabled: !!motivo }];
+  return (
+    <div role="group" aria-label="Tipo de cambio" className={`inline-flex p-1 rounded-xl border ${darkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200/80'}`}>
+      {opts.map((opt) => (
+        <button key={opt.id} type="button" disabled={opt.disabled} aria-pressed={value === opt.id}
+          title={opt.disabled ? 'No disponible: ' + motivo : opt.id === 'organic' ? 'USD nominal × TC real del mes / TC Budget FY27 del mes, por país (FX del consolidador). Países sin TC quedan nominales' : 'USD al tipo de cambio de cada mes'}
+          onClick={() => { if (!opt.disabled) onChange(opt.id); }}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${opt.disabled ? 'opacity-40 cursor-not-allowed ' : 'cursor-pointer '}${
+            value === opt.id ? 'bg-indigo-600 text-white shadow-sm' : darkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'}`}>
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // Franja de estado de la data: qué es real (ecosystem) y qué sigue siendo demo en la pestaña abierta.
 const TAB_DISP_KEY = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 };
 function DataStatusBar({ activeTab, darkMode }) {
@@ -10567,10 +10693,10 @@ export default function App() {
 
   // Dataset financiero centralizado y reconciliado (Tab 1 · The Hub)
   // Función pura: arma el dataset reconciliado para el país seleccionado
-  const computeDataset = (selectedCountry, dateBasis = 'gestion') => {
-    // Base de fecha: Gestión (fecha de reserva) o Recognition (fecha de consumo); incluye escenarios BGT/FC1/LRR
-    const MK = (DATA_BY_BASIS[dateBasis] || DATA_BY_BASIS.gestion).markets;
-    const OPS = (DATA_BY_BASIS[dateBasis] || DATA_BY_BASIS.gestion).ops;
+  const computeDataset = (selectedCountry, dateBasis = 'gestion', fxMode = 'nominal') => {
+    // Base de fecha: Gestión (fecha de reserva) o Recognition (fecha de consumo); incluye escenarios BGT/FC1/LRR. fxMode: nominal | organic (live)
+    const MK = basisData(dateBasis, fxMode).markets;
+    const OPS = basisData(dateBasis, fxMode).ops;
     const countryKeys = Object.keys(MK);
 
     const getCountrySeries = (cName) => {
@@ -10717,7 +10843,16 @@ export default function App() {
   const dataset = useMemo(() => computeDataset(selectedCountry), [selectedCountry]);
   // Base de fecha de la Pestaña 1 (Gestión / Recognition): solo afecta a la vista de evolución
   const [dateBasis, setDateBasis] = useState('gestion');
-  const tab1Dataset = useMemo(() => computeDataset(selectedCountry, dateBasis), [selectedCountry, dateBasis]);
+  // Nominal / Organic (TC Budget FY27) de las Pestañas 1 y 7 (solo live). Si la base elegida no tiene organic, se cae a nominal.
+  const [fxModeSel, setFxMode] = useState('nominal');
+  const fxMode = fxModeSel === 'organic' && !organicMotivo(dateBasis) ? 'organic' : 'nominal';
+  const tab1Dataset = useMemo(() => computeDataset(selectedCountry, dateBasis, fxMode), [selectedCountry, dateBasis, fxMode]);
+  const fx7 = fxModeSel === 'organic' && !organicMotivo('gestion') ? 'organic' : 'nominal';
+  const dataset7 = useMemo(() => (fx7 === 'organic' ? computeDataset(selectedCountry, 'gestion', 'organic') : null), [selectedCountry, fx7]);
+  // Base gestión: no hay OC por fecha de reserva, la serie "oc" trae el FVM → se rotula así en la Pestaña 1 (se restaura en el resto)
+  const fvmEnOc = activeTab === 1 && dateBasis === 'gestion_real';
+  METRIC_META.oc.short = fvmEnOc ? 'FVM' : 'OC';
+  METRIC_META.oc.label = fvmEnOc ? 'FVM (margen) · gestión' : 'Operating Contribution (OC)';
 
   // Dataset dinámico de las Pestañas 2 a 6 recalculado al cambiar País
   const tabsData = useMemo(
@@ -10911,12 +11046,12 @@ export default function App() {
               { key: 'country', label: 'País', value: selectedCountry, defaultValue: 'Total', onChange: setSelectedCountry,
                 options: COUNTRIES.map((c) => ({ value: c, label: c })) },
               { key: 'metric', label: 'Métrica', value: chartMetric, defaultValue: 'gb', onChange: setChartMetric,
-                options: [{ value: 'gb', label: 'GB' }, { value: 'nr', label: 'NR' }, { value: 'oc', label: 'OC' }, { value: 'ord', label: 'Órdenes' }] },
+                options: [{ value: 'gb', label: 'GB' }, { value: 'nr', label: 'NR' }, { value: 'oc', label: METRIC_META.oc.short }, { value: 'ord', label: 'Órdenes' }] },
               { key: 'vertical', label: 'Vertical', value: productVertical, defaultValue: 'Hoteles', onChange: setProductVertical,
                 options: ['Hoteles', 'Vuelos', 'Actividades'].map((v) => ({ value: v, label: v })) },
               { key: 'basis', label: 'Base de fecha', value: dateBasis, defaultValue: 'gestion', onChange: setDateBasis,
                 options: LIVE_MODE
-                  ? [{ value: 'gestion', label: 'P&L contable (≈ reconocimiento)' }]
+                  ? [{ value: 'gestion', label: 'P&L contable (≈ reconocimiento)' }, ...(LIVE_ALT.gestion ? [{ value: 'gestion_real', label: 'Gestión (fecha de reserva)' }] : [])]
                   : [{ value: 'gestion', label: 'Gestión date' }, { value: 'recognition', label: 'Recognition date' }] },
               { key: 'search', label: 'Búsqueda en tablas', type: 'text', value: tableSearch, defaultValue: '', onChange: setTableSearch,
                 placeholder: 'Agencia, KAM, método de pago…' },
@@ -10960,7 +11095,7 @@ export default function App() {
                 {(LIVE_MODE
                   ? [
                       { id: 'gestion', label: 'P&L contable (≈ fecha de reconocimiento)' },
-                      { id: 'gestion_real', label: 'Gestión date (reserva)', disabled: true },
+                      { id: 'gestion_real', label: 'Gestión date (reserva)', disabled: !LIVE_ALT.gestion, motivo: LIVE_ALT.gestionMotivo },
                     ]
                   : [
                       { id: 'gestion', label: 'Gestión date' },
@@ -10971,7 +11106,7 @@ export default function App() {
                     key={opt.id}
                     type="button"
                     disabled={!!opt.disabled}
-                    title={opt.disabled ? 'Base gestión real: próximamente (Daily b2b_gd)' : undefined}
+                    title={opt.disabled ? 'No disponible: ' + (opt.motivo || 'sin data') : undefined}
                     aria-pressed={dateBasis === opt.id}
                     onClick={() => { if (!opt.disabled) setDateBasis(opt.id); }}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
@@ -10988,9 +11123,10 @@ export default function App() {
                   </button>
                 ))}
               </div>
+              {LIVE_MODE && (<FxModeToggle value={fxMode} onChange={setFxMode} motivo={organicMotivo(dateBasis)} darkMode={darkMode} />)}
               <span className={`text-[11px] ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
                 {LIVE_MODE
-                  ? 'Serie del P&L contable: se comporta como fecha de reconocimiento. Base gestión real (fecha de reserva): próximamente (Daily b2b_gd).'
+                  ? baseFechaNota(dateBasis, fxMode)
                   : dateBasis === 'gestion'
                   ? 'Ventas imputadas a la fecha de reserva'
                   : 'Ventas imputadas a la fecha de consumo del viaje'}
@@ -11090,7 +11226,12 @@ export default function App() {
           />
         )}
         {/* TAB 7: ONE PAGER POR PAÍS */}
-        {activeTab === 7 && (<OnePagerPais dataset={dataset} tabsData={tabsData} selectedCountry={selectedCountry} darkMode={darkMode} />)}
+        {activeTab === 7 && (
+          <div className="space-y-3">
+            {LIVE_MODE && (<FxModeToggle value={fx7} onChange={setFxMode} motivo={organicMotivo('gestion')} darkMode={darkMode} />)}
+            <OnePagerPais dataset={dataset7 || dataset} tabsData={tabsData} selectedCountry={selectedCountry} darkMode={darkMode} fxMode={fx7} />
+          </div>
+        )}
       </main>
     </div>
     </>
