@@ -10013,7 +10013,7 @@ const OpRankList = ({ title, rows, darkMode, limit = 4 }) => !Array.isArray(rows
   </div>
 );
 
-const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = 'nominal', basis = 'gestion' }) => {
+const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = 'nominal', basis = 'gestion', tableSearch = '' }) => {
   const { monthlySeries, activeKpis } = dataset;
   const { tab2, tab3, tab4, tab5, tab6 } = tabsData;
   const code = OP_COUNTRY_CODE[selectedCountry] || selectedCountry.slice(0, 3).toUpperCase();
@@ -10042,7 +10042,10 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = '
     <div className={`text-[11.5px] py-6 text-center ${muted}`}>Sin data real para este bloque. {t.reason || ''}</div>
   );
   const agMonthly = tab2.agenciesMonthly || [];
-  const top5 = (tab2.top60Agencies || []).slice(0, 5);
+  // Búsqueda global del tablero ("Búsqueda en tablas"): filtra los rankings de agencias, KAM y comisiones de esta hoja
+  const sq = stripAccents((tableSearch || '').trim());
+  const hit = (...vals) => !sq || vals.some((v) => stripAccents(v || '').includes(sq));
+  const top5 = (tab2.top60Agencies || []).filter((a) => hit(a.name, a.code, a.kam, a.country)).slice(0, 5);
   const top5Spark = (tab2.top8Monthly || []).slice(0, CLOSED_N); // solo meses reales (meses reales)
   const top5Colors = tab2.top8Colors || [];
   const hasPareto = agMonthly.some((d) => d.paretoCount !== null && d.paretoCount !== undefined);
@@ -10060,11 +10063,11 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = '
 
   // 5. Ejecutivos (Tab 5): KPIs al cierre de Nov (MTD) y evolución mensual; en live: YTD y sin serie mensual por KAM
   const kpiK = tab5.kpisNov || {};
-  const kamTop = (tab5.kamRows || []).filter((k) => !k.isNoKam).sort((a, b) => b.gb27 - a.gb27).slice(0, 3);
+  const kamTop = (tab5.kamRows || []).filter((k) => !k.isNoKam && hit(k.kam, k.mainAgency, k.country)).sort((a, b) => b.gb27 - a.gb27).slice(0, 3);
   const kamChartRows = tab5.kamChart || [];
 
   // 6. Comisiones (Tab 6): top agencias por comisión, % sobre GB con 2 decimales
-  const commTop = [...(tab6.top60Agencies || [])].sort((a, b) => b.commUSD - a.commUSD).slice(0, 6);
+  const commTop = [...(tab6.top60Agencies || [])].filter((a) => hit(a.name, a.kam, a.country)).sort((a, b) => b.commUSD - a.commUSD).slice(0, 6);
   const ck = tab6.kpis || {};
   const pct2 = (v) => (v === null || v === undefined || Number.isNaN(v) ? '–' : `${(v * 100).toFixed(2)}%`);
 
@@ -11014,6 +11017,11 @@ export default function App() {
 
         {/* TAB 0 (PÁGINA DE ENTRADA): COPILOTO B2B CON AGENTE TOQAN */}
         <DataStatusBar activeTab={activeTab} darkMode={darkMode} />
+        {LIVE_MODE && activeTab >= 2 && activeTab <= 6 && dateBasis === 'gestion_real' && (
+          <div className={`mb-3 rounded-lg border px-3 py-2 text-xs ${darkMode ? 'border-slate-700 bg-slate-900 text-slate-300' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+            El filtro «Base de fecha: gestión» aplica a las Pestañas 1 y 7 (P&L). Esta pestaña sale de html_world.json por fecha de reconocimiento; País y Búsqueda en tablas sí se aplican (Vertical, solo en la Pestaña 4).
+          </div>
+        )}
         {activeTab === 0 && (
           <CopilotoHomeView
             dataset={dataset}
@@ -11149,8 +11157,9 @@ export default function App() {
               <DateBasisToggle value={dateBasis} onChange={setDateBasis} darkMode={darkMode} />
               {LIVE_MODE && (<FxBadge organic={fxMode === 'organic'} motivo={organicMotivo(dateBasis)} darkMode={darkMode} />)}
               {LIVE_MODE && dateBasis === 'gestion_real' && (<span className={`text-[11px] ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>Fecha de gestión: no hay OC por fecha de reserva, se muestra el FVM (margen) en su lugar.</span>)}
+              {tableSearch.trim() && (<span className={`text-[11px] ${darkMode ? 'text-indigo-300' : 'text-indigo-700'}`}>Búsqueda «{tableSearch.trim()}» aplicada a los rankings de agencias, KAM y comisiones.</span>)}
             </div>
-            <OnePagerPais dataset={tab1Dataset} tabsData={tabsData} selectedCountry={selectedCountry} darkMode={darkMode} fxMode={fxMode} basis={dateBasis} />
+            <OnePagerPais dataset={tab1Dataset} tabsData={tabsData} selectedCountry={selectedCountry} darkMode={darkMode} fxMode={fxMode} basis={dateBasis} tableSearch={tableSearch} />
           </div>
         )}
       </main>
