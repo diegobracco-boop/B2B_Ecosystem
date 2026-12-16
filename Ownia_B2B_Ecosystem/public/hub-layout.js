@@ -77,7 +77,7 @@
   // Pestañas de la barra. Por país, OKR, Operativo y Herramientas salieron del P&L Dashboard (2026-10-31): Por país era el
   // Apps Script de lob_country_one_pager; lo demás se abre desde el menú principal. "Slides mensuales" vive en el módulo Flow
   // (sección Mensual, contable); el deck sigue abriéndose con <base>/hub?slides=1.
-  var PRIMARY = ['h2h1', 'pnl', 'pnl_mgr'];
+  var PRIMARY = ['pnl'];   // H2 vs H1 y P&L Managerial sacados de las pestañas (2026-12-16)
   // Nombres cortos (el nombre completo queda como tooltip).
   var SHORT = { h2h1: 'H2 vs H1', pnl: 'P&L Contable', pnl_mgr: 'P&L Managerial' };
   // KPIs de la franja (ids de _state.pnl.rows) y comparación según el Goal elegido.
@@ -500,7 +500,7 @@
     var pnlSec = document.getElementById('pnl-title') && document.getElementById('pnl-title').closest('.sec');
     if (pnlSec && top.contains(pnlSec)) top.parentNode.insertBefore(pnlSec, top.nextSibling);
     html = okrBar() + html + readingHtml(st, goal) + deckHtml(st, goal, period) + '<div id="ohn-pnl-slot"></div>' + yearHtml();
-    html += '<div class="ohn-facts">' + marginHtml(st) + benchHtml(st) + okrHtml(st) + '</div>';
+    html += '<div class="ohn-facts">' + marginHtml(st) + benchHtml(st) + '</div>';
     top.innerHTML = html;
     top.classList.toggle('ohn-mode-cards', mode === 'cards');
     top.classList.toggle('ohn-mode-table', mode === 'table');
@@ -1111,7 +1111,7 @@
       else if (tot.gb >= 0 && oc < 0) s += ' ' + both + ': crece el volumen, pero la rentabilidad queda abajo.';
       else s += ' ' + both + '.';
     }
-    return '<p class="ohn-read">' + s + worstLine(st, goal) + yearLine() + '</p>';
+    return '<p class="ohn-read">' + s + worstLine(st, goal) + '</p>';
   }
 
   // Benchmark vs B2C en una línea: crecimiento del GB contra B2C y peso en Despegar (de _state.compPnl).

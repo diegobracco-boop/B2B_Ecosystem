@@ -19,7 +19,7 @@ const ESSENTIAL = ['daily', 'hub', 'krs', 'pnl-managerial', 'flow'];   // 2026-1
 // ni en QUICK_LINKS). Los respaldos con Drive (HIDDEN) NO tienen botón ni aparecen en el buscador: quedan ocultos (2026-11-18, Diego); si el
 // equipo ve una inconsistencia se valida contra los tableros viejos. Siguen registrados en modules.js (allowedUsers) solo para abrirlos por la URL directa.
 const OTHERS = ['travel-partners-hub', 'marketing-b2b', 'pipeline-hunting', 'agentes'];   // orden de "Otros tableros"
-const HIDDEN = ['hub-drive', 'pnl-accounting-drive', 'pnl-managerial-drive'];
+const HIDDEN = ['hub-drive', 'pnl-accounting-drive', 'pnl-managerial-drive', 'pnl-accounting', 'weekly-industry', 'monthly-industry'];   // los 3 últimos sacados del menú el 2026-12-16 (la ruta sigue andando)
 const MORE_ROWS = [
   [['P&L Detail', ['pnl-accounting', 'hub-consolidacion', 'rolling-projections', 'profit-sharing', 'fixed-cost']]],
   [['Industry', ['weekly-industry', 'monthly-industry']], ['Coming soon', ['b2b2c-tracker', 'cosechas-b2b']], ['Tribus Producto', ['okr-b2b2c']]],

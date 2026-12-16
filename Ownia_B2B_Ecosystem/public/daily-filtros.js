@@ -41,6 +41,10 @@
     // Barra: [Daily][B2B2C | B2B] [+ Filtros] … a la derecha [Benchmark vs B2C][B2B Tracker][Industry events] [tema]
     '#ow-nav-right{display:flex;align-items:center;gap:4px;margin-left:auto;flex-shrink:0}',
     '#ow-nav-right ~ .theme-btn{margin-left:8px}',
+    '#ow-nav-right{position:relative}',
+    '#ow-more-pop{display:none;position:absolute;top:calc(100% + 6px);right:0;z-index:1000;flex-direction:column;align-items:stretch;gap:2px;min-width:190px;padding:6px;background:var(--surface,#fff);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12)}',
+    '#ow-nav-right.open #ow-more-pop{display:flex}',
+    '#ow-more-pop .vnav-btn{text-align:left;width:100%;white-space:nowrap}',
     '.topbar .view-nav #daily-lob-toggle{margin-left:4px!important}',
   ].join('\n');
   (document.head || document.documentElement).appendChild(css);
@@ -145,8 +149,20 @@
     var right = document.createElement('div');
     right.id = 'ow-nav-right';
     right.className = 'view-nav';
-    Array.prototype.slice.call(nav.querySelectorAll('.vnav-btn')).forEach(function (b) { if (b !== daily) right.appendChild(b); });
+    // "Más tableros" (2026-12-16): Benchmark vs B2C / Tabla adhoc / B2B Tracker / Industry events en un desplegable.
+    // Son los mismos botones (mismos ids y clicks); el toggle se marca activo si alguno lo está.
+    right.innerHTML = '<button type="button" class="vnav-btn" id="ow-more-btn" aria-haspopup="true" aria-expanded="false">Más tableros ▾</button><div id="ow-more-pop" role="menu"></div>';
+    var mbtn = right.firstChild, pop = right.lastChild;
+    Array.prototype.slice.call(nav.querySelectorAll('.vnav-btn')).forEach(function (b) { if (b !== daily) pop.appendChild(b); });
     theme.parentNode.insertBefore(right, theme);
+    function setOpen(on) { right.classList.toggle('open', on); mbtn.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+    function syncActive() { mbtn.classList.toggle('active', !!pop.querySelector('.vnav-btn.active')); }
+    mbtn.addEventListener('click', function (e) { e.stopPropagation(); setOpen(!right.classList.contains('open')); });
+    pop.addEventListener('click', function (e) { if (e.target.closest('.vnav-btn')) setOpen(false); });
+    document.addEventListener('click', function (e) { if (!right.contains(e.target)) setOpen(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setOpen(false); });
+    new MutationObserver(syncActive).observe(pop, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    syncActive();
   }
 
   // Partner TBD: vive en "+ Filtros" (debajo de COI Brasil); se oculta el switch original de la barra de B2B2C
