@@ -2896,7 +2896,7 @@ const buildCopilotResponse = (analysis, dataset) => {
         const t = lt.tab2;
         if (t.empty) return noData(2, t);
         return {
-          narrative: `**[Tab 2 · Demanda Agencias · ${where}]** En el YTD ${YTD_TXT} compraron **${t.activeAgenciesYTD.toLocaleString('es-AR')} agencias** (**${formatYoY(t.activeAgenciesYoY)}** YoY vs ${t.activeAgenciesLY.toLocaleString('es-AR')}). **${t.pareto80Count.toLocaleString('es-AR')} agencias** (**${formatPct(t.paretoPctBase)}** de la base activa) explican el **80% del GB**.`,
+          narrative: `**[Tab 2 · Venta de agencias · ${where}]** En el YTD ${YTD_TXT} compraron **${t.activeAgenciesYTD.toLocaleString('es-AR')} agencias** (**${formatYoY(t.activeAgenciesYoY)}** YoY vs ${t.activeAgenciesLY.toLocaleString('es-AR')}). **${t.pareto80Count.toLocaleString('es-AR')} agencias** (**${formatPct(t.paretoPctBase)}** de la base activa) explican el **80% del GB**.`,
           syncAction: null,
           visual: {
             type: 'table',
@@ -3002,7 +3002,7 @@ const buildCopilotResponse = (analysis, dataset) => {
     if (topic === 'agencies') {
       const ag = CROSS_TAB_MOCK_DATA.agencies;
       return {
-        narrative: `**[Adelanto Tab 2 · Demanda Agencias]** En YTD compraron **${ag.activeYTD.toLocaleString(
+        narrative: `**[Adelanto Tab 2 · Venta de agencias]** En YTD compraron **${ag.activeYTD.toLocaleString(
           'es-AR'
         )} agencias activas** (**${formatYoY(ag.activeYoY)}** YoY). Por **Ley de Pareto (80/20)**, apenas **${ag.pareto80Count.toLocaleString(
           'es-AR'
@@ -10100,7 +10100,7 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = '
   });
   const ratioOf = { gb: null, nr: ['Take rate', 'nr', 'gb'], oc: ['Margen OC/NR', 'oc', 'nr'] };
 
-  // 2. Demanda: agencias con compra y agencias que concentran el 80% (Pareto), mensual (Tab 2)
+  // 2. Venta de agencias: agencias con compra y agencias que concentran el 80% (Pareto), mensual (Tab 2)
   // En live (ecosystem) algunos bloques pueden venir vacíos ({ empty, reason }) o con campos null: todo con fallback.
   const live = !!tabsData.live;
   const emptyNote = (t) => (
@@ -10218,7 +10218,7 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = '
         {/* 2. DEMANDA */}
         <OpSection
           n="2"
-          title="Demanda · Agencias"
+          title="Venta de agencias"
           subtitle="Agencias con compra y concentración 80% de la venta"
           darkMode={darkMode}
           className="xl:col-span-7"
@@ -10617,15 +10617,14 @@ function FxModeToggle({ value, onChange, motivo, darkMode }) {
 // Franja de estado de la data: qué es real (ecosystem) y qué sigue siendo demo en la pestaña abierta.
 const TAB_DISP_KEY = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 };
 function DataStatusBar({ activeTab, darkMode }) {
-  const [open, setOpen] = useState(false);
   const st = DATA_STATE;
   const disp = st.disponibilidad[TAB_DISP_KEY[activeTab]];
   let tone = 'amber'; let text;
   if (st.mode !== 'live') text = 'Modo demo: no se pudo leer la data del ecosystem' + (st.error ? ' (' + st.error + ')' : '') + '. Todo lo que ves es de ejemplo.';
   else if (activeTab === 0) { tone = 'emerald'; text = 'Copiloto con la data real del canal HTML (P&L contable + html_world.json).'; }
   else if (disp === 'real') { tone = 'emerald'; text = 'Data real del ecosystem · P&L contable canal HTML (MIN) · nominal, AS REPORTED' + (st.meta ? ' · último mes cerrado: ' + st.meta.ultimoCerrado.slice(0, 7) : '') + '.'; }
-  else if (disp === 'parcial') text = 'Data parcial: esta pestaña todavía muestra cifras demo; el ecosystem ya tiene una parte real (ver faltantes).';
-  else text = 'Sin data real en el ecosystem para esta pestaña: las cifras son DEMO (ver faltantes).';
+  else if (disp === 'parcial') text = 'Data parcial: esta pestaña todavía muestra cifras demo; el ecosystem ya tiene una parte real.';
+  else text = 'Sin data real en el ecosystem para esta pestaña: las cifras son DEMO.';
   const cls = tone === 'emerald'
     ? (darkMode ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-emerald-300 bg-emerald-50 text-emerald-800')
     : (darkMode ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-800');
@@ -10634,9 +10633,7 @@ function DataStatusBar({ activeTab, darkMode }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{st.mode === 'live' ? '● En vivo' : '○ Demo'}</span>
         <span className="flex-1">{text}</span>
-        {st.faltantes.length > 0 && (<button type="button" className="underline" onClick={() => setOpen((o) => !o)}>{open ? 'Ocultar' : 'Qué falta (' + st.faltantes.length + ')'}</button>)}
       </div>
-      {open && (<ul className="mt-2 list-disc space-y-0.5 pl-5">{st.faltantes.map((f, i) => (<li key={i}>{f}</li>))}</ul>)}
     </div>
   );
 }
@@ -10682,7 +10679,7 @@ export default function App() {
 
   const TABS = [
     { id: 1, label: '1. Evolución GB · NR · OC', icon: BarChart3 },
-    { id: 2, label: '2. Demanda · Agencias', icon: Building2 },
+    { id: 2, label: '2. Venta de agencias', icon: Building2 },
     { id: 3, label: '3. Métodos de pago', icon: CreditCard },
     { id: 4, label: '4. Qué vendemos', icon: Layers },
     { id: 5, label: '5. Ejecutivos (KAM)', icon: UserCheck },
