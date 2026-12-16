@@ -499,8 +499,7 @@
     // mismo lugar y el switch elige cuál se ve. El Cuadro Resumen se saca antes de reescribir #ohn-top para que no se pierda.
     var pnlSec = document.getElementById('pnl-title') && document.getElementById('pnl-title').closest('.sec');
     if (pnlSec && top.contains(pnlSec)) top.parentNode.insertBefore(pnlSec, top.nextSibling);
-    html = okrBar() + html + readingHtml(st, goal) + deckHtml(st, goal, period) + '<div id="ohn-pnl-slot"></div>' + yearHtml();
-    html += '<div class="ohn-facts">' + marginHtml(st) + benchHtml(st) + '</div>';
+    html = okrBar() + html + deckHtml(st, goal, period) + '<div id="ohn-pnl-slot"></div>' + yearHtml();
     top.innerHTML = html;
     top.classList.toggle('ohn-mode-cards', mode === 'cards');
     top.classList.toggle('ohn-mode-table', mode === 'table');

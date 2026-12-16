@@ -153,7 +153,11 @@
     // Son los mismos botones (mismos ids y clicks); el toggle se marca activo si alguno lo está.
     right.innerHTML = '<button type="button" class="vnav-btn" id="ow-more-btn" aria-haspopup="true" aria-expanded="false">Más tableros ▾</button><div id="ow-more-pop" role="menu"></div>';
     var mbtn = right.firstChild, pop = right.lastChild;
-    Array.prototype.slice.call(nav.querySelectorAll('.vnav-btn')).forEach(function (b) { if (b !== daily) pop.appendChild(b); });
+    Array.prototype.slice.call(nav.querySelectorAll('.vnav-btn')).forEach(function (b) {
+      if (b === daily) return;
+      if (b.id === 'vnav-realtime') right.insertBefore(b, mbtn);   // Real Time queda afuera del desplegable
+      else pop.appendChild(b);
+    });
     theme.parentNode.insertBefore(right, theme);
     function setOpen(on) { right.classList.toggle('open', on); mbtn.setAttribute('aria-expanded', on ? 'true' : 'false'); }
     function syncActive() { mbtn.classList.toggle('active', !!pop.querySelector('.vnav-btn.active')); }

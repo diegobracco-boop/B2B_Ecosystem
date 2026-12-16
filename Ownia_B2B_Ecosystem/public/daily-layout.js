@@ -1374,6 +1374,13 @@
     if (d === S.day) { render(); return; }
     S.day = d; S.data = null; S.state = 'loading'; S.goalTries = 0; render(); load();
   }
+  // Desde el gráfico de GB diario del Daily: abre Real Time en ese día y LoB (2026-12-16).
+  window.rtGoDay_ = function (day, lob) {
+    if (!el('vnav-realtime')) return;
+    S.lob = lob === 'b2b' ? 'b2b' : 'b2b2c'; S.canal = '';
+    S.day = day; S.data = null; S.state = 'loading'; S.goalTries = 0;
+    window.switchMainView('realtime');
+  };
   function buildView() {
     if (el('view-realtime')) return;
     var anchor = el('view-industry') || el('view-daily');
@@ -1436,8 +1443,9 @@
       var btn = document.createElement('button');
       btn.className = 'vnav-btn'; btn.id = 'vnav-realtime'; btn.textContent = 'Real Time';
       btn.addEventListener('click', function () { window.switchMainView('realtime'); });
-      var ind = el('vnav-industry');
-      nav.insertBefore(btn, ind ? ind.nextSibling : null);
+      var ind = el('vnav-industry'), more = el('ow-more-btn');
+      if (more && more.parentNode) more.parentNode.insertBefore(btn, more);   // Real Time va afuera de "Más tableros"
+      else nav.insertBefore(btn, ind && ind.parentNode === nav ? ind.nextSibling : null);
     }
   }
 

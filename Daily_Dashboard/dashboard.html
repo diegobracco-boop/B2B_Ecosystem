@@ -3334,7 +3334,7 @@ function renderMetrics(all) {
     var isPct = def.key !== 'gb' && _b2bcMarginMode === 'pct';
     if (isPct && cAll.gb) chartDaily = toPctDaily_(chartDaily, b2bcSeries_('gb', gran, cAll));
     var b2cSeries = (_showB2C_b2bc && !isPct && !foc) ? computeB2C_(_rawB2BC, def.key, d.viewDate, gran, _orgTargetB2BC_()) : null;
-    renderChart(def.key, def.chartId, chartDaily, d.viewDate, def.color, gran, undefined, {pctMode:isPct, b2c:b2cSeries});
+    renderChart(def.key, def.chartId, chartDaily, d.viewDate, def.color, gran, undefined, {pctMode:isPct, b2c:b2cSeries, rtLob:def.key==='gb'?'b2b2c':''});
     var tblGroups = (gl_tbl_period === 'ytd' && dTbl.groups_ytd) ? dTbl.groups_ytd : dTbl.groups;
     renderGroupedTable3(def.tblId, tblGroups, {newFlagKey:'isNew', focusable:true});
     var periodLbl = gl_tbl_period === 'ytd' ? ('YTD' + (d.ytd_from ? ' ('+d.ytd_from+')' : '')) : 'MTD';
@@ -3440,6 +3440,13 @@ function toggleLyw_() {
   }); });
   document.querySelectorAll('.leg-lyw').forEach(function(el){ el.style.opacity = _showLyw_ ? '1' : '.45'; });
 }
+// Fecha (YYYY-MM-DD) de la barra bajo el mouse si es un día real del GB diario; '' si no hay click posible.
+function rtDayAt_(ch, evt) {
+  if (!ch._rtLob || ch._rtGran !== 'daily' || typeof window.rtGoDay_ !== 'function' || !document.getElementById('vnav-realtime')) return '';
+  var el = ch.getElementsAtEventForMode(evt, 'index', { intersect: false }, false)[0];
+  var p = el && ch._rtDaily && ch._rtDaily[el.index];
+  return (p && !p.projected && p.v != null && /^\d{4}-\d{2}-\d{2}$/.test(p.date || '')) ? p.date : '';
+}
 function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMap, opts) {
   opts = opts || {};
   var isPct = !!opts.pctMode;
@@ -3501,6 +3508,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
   if (existing && existing._isLight === tv.isLight && existing._isPct === isPct && existing._hasB2C === hasB2C && existing._isAggYoy === isAggYoy && existing._hasLyw === hasLyw) {
     var ds = existing.data.datasets;
     existing._flYoy = yoyVals;
+    existing._rtDaily = daily; existing._rtGran = gran; existing._rtLob = opts.rtLob || '';
     existing.data.labels  = labels;
     ds[0].data            = vals;
     ds[0].backgroundColor = barColors;
@@ -3545,6 +3553,16 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
     options: {
       responsive: true,
       layout: { padding: { bottom: isAggYoy ? 14 : (hasLyw ? 24 : 0) } },
+      // Click en una barra del GB diario (MTD) -> solapa Real Time de ese día (rtGoDay_ la define public/daily-layout.js)
+      onHover: function (evt, els, ch) {
+        var d = rtDayAt_(ch, evt);
+        evt.native.target.style.cursor = d ? 'pointer' : 'default';
+        ch.canvas.title = d ? 'Ver detalle del día en pantalla Real Time' : '';
+      },
+      onClick: function (evt, els, ch) {
+        var d = rtDayAt_(ch, evt);
+        if (d && typeof window.rtGoDay_ === 'function') window.rtGoDay_(d, ch._rtLob);
+      },
       plugins: {
         legend: { display: false },
         tooltip: { enabled: false }
@@ -3552,6 +3570,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
       scales: _scales
     }
   });
+  chart._rtDaily = daily; chart._rtGran = gran; chart._rtLob = opts.rtLob || '';
   chart._isLight      = tv.isLight;
   chart._isPct        = isPct;
   chart._hasB2C       = hasB2C;
@@ -4714,7 +4733,7 @@ function renderB2BMetrics(all) {
     var isPctB2b = def.key !== 'gb' && _b2bMarginMode === 'pct';
     if (isPctB2b && all.gb) chartDailyB2b = toPctDaily_(chartDailyB2b, b2bSeries_('gb', gran, all));
     var b2cSeriesB2b = (_showB2C_b2b && !isPctB2b) ? computeB2C_(_rawB2B, def.key, d.viewDate, gran, _orgTargetB2B_()) : null;
-    renderChart(def.key, def.chartId, chartDailyB2b, d.viewDate, def.color, gran, _b2bCharts, {pctMode:isPctB2b, b2c:b2cSeriesB2b});
+    renderChart(def.key, def.chartId, chartDailyB2b, d.viewDate, def.color, gran, _b2bCharts, {pctMode:isPctB2b, b2c:b2cSeriesB2b, rtLob:def.key==='gb'?'b2b':''});
     var tblGroupsB2b = (gl_tbl_period === 'ytd' && d.groups_ytd) ? d.groups_ytd : d.groups;
     renderGroupedTableB2B_(def.tblId, tblGroupsB2b);
     var periodLblB2b = gl_tbl_period === 'ytd' ? ('YTD' + (d.ytd_from ? ' ('+d.ytd_from+')' : '')) : 'MTD';

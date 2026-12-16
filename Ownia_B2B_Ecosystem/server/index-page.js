@@ -20,12 +20,13 @@ const ESSENTIAL = ['daily', 'hub', 'krs', 'pnl-managerial', 'flow'];   // 2026-1
 // equipo ve una inconsistencia se valida contra los tableros viejos. Siguen registrados en modules.js (allowedUsers) solo para abrirlos por la URL directa.
 const OTHERS = ['travel-partners-hub', 'marketing-b2b', 'pipeline-hunting', 'agentes'];   // orden de "Otros tableros"
 const HIDDEN = ['hub-drive', 'pnl-accounting-drive', 'pnl-managerial-drive', 'pnl-accounting', 'weekly-industry', 'monthly-industry'];   // los 3 últimos sacados del menú el 2026-12-16 (la ruta sigue andando)
+// Filas de 4 columnas sin huecos (2026-12-16): 4 | 2 + 1 + 1 | 4. Si cambia la cantidad de tableros, rearmar para que cada fila sume 4.
 const MORE_ROWS = [
-  [['P&L Detail', ['pnl-accounting', 'hub-consolidacion', 'rolling-projections', 'profit-sharing', 'fixed-cost']]],
-  [['Industry', ['weekly-industry', 'monthly-industry']], ['Coming soon', ['b2b2c-tracker', 'cosechas-b2b']], ['Tribus Producto', ['okr-b2b2c']]],
-  [['Manual', ['manual']], ['Otros tableros', OTHERS]],
+  [['P&L Detail', ['hub-consolidacion', 'rolling-projections', 'profit-sharing', 'fixed-cost']]],
+  [['Coming soon', ['b2b2c-tracker', 'cosechas-b2b']], ['Tribus Producto', ['okr-b2b2c']], ['Manual', ['manual']]],
+  [['Otros tableros', OTHERS]],
 ];
-const MORE_COLS = 5;
+const MORE_COLS = 4;
 const MORE = MORE_ROWS.flat().flatMap(([, s]) => s);
 
 // Accesos directos de un bloque hacia OTROS tableros (además de las vistas propias, `quickViews`). Esos tableros no se repiten en "Más tableros".
@@ -456,7 +457,7 @@ function shell(inner, { title = 'The B2B Ecosystem · Despegar', left = '<span c
      ocupa tantas columnas como tableros tiene (--n), así los grupos chicos comparten fila y hay menos scroll. */
   /* Cada grupo va en su propia tarjeta con marco (mismo fondo que los bloques de "Lo esencial"). */
   .more-g { --mw: min(1360px, calc(100vw - 64px)); --gap: 16px; width: var(--mw); margin-left: calc(50% - var(--mw) / 2); }
-  .more-g .grow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gap); }
+  .more-g .grow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
   .more-g .grow + .grow { margin-top: var(--gap); }
   .more-g .grp { grid-column: span var(--n); min-width: 0; padding: 16px 18px 8px; border-radius: 18px; background: var(--tile); border: 1px solid var(--line); }
   .more-g .grp-t { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin: 0 2px 4px; }
