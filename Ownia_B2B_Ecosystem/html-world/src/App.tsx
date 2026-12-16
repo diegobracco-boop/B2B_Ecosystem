@@ -5230,7 +5230,7 @@ const MonthlyEvolutionChart = ({
               tickLine={false}
               width={58}
             />
-            <Tooltip content={<CustomTooltip />} cursor={{ fill: darkMode ? 'rgba(99,102,241,0.08)' : 'rgba(99,102,241,0.05)' }} />
+            <Tooltip content={<CustomTooltip />} cursor={{ fill: darkMode ? 'rgba(99,102,241,0.12)' : 'rgba(99,102,241,0.06)', stroke: 'none' }} />
             <ReferenceLine y={0} stroke={darkMode ? '#475569' : '#94a3b8'} strokeWidth={1} />
             <ReferenceArea
               x1="Dic"
@@ -5436,7 +5436,7 @@ const MarketYoYChart = ({ marketRows, selectedCountry, onSelectCountry, darkMode
               axisLine={false}
               tickLine={false}
             />
-            <Tooltip content={<CustomYoYTooltip />} cursor={{ fill: darkMode ? 'rgba(99,102,241,0.1)' : 'rgba(99,102,241,0.06)' }} />
+            <Tooltip content={<CustomYoYTooltip />} cursor={{ fill: darkMode ? 'rgba(99,102,241,0.14)' : 'rgba(99,102,241,0.06)', stroke: 'none' }} />
             <ReferenceLine x={0} stroke={darkMode ? '#475569' : '#94a3b8'} strokeWidth={1.2} />
             <Bar dataKey="yoyGB" radius={[0, 3, 3, 0]} className="cursor-pointer">
               {chartData.map((entry, idx) => {
@@ -6008,12 +6008,7 @@ const CopilotVisualCard = ({ visual, syncAction, onSyncDashboard, darkMode }) =>
                   const mm = visual.customMetricMeta?.[key] || METRIC_META[key];
                   return [mm?.format(val) ?? val, mm?.short ?? key];
                 }}
-                contentStyle={{
-                  backgroundColor: darkMode ? '#0f172a' : '#ffffff',
-                  borderColor: darkMode ? '#334155' : '#cbd5e1',
-                  fontSize: '11px',
-                  borderRadius: '8px',
-                }}
+                {...tipProps(darkMode)}
               />
               <ReferenceLine y={0} stroke={darkMode ? '#475569' : '#94a3b8'} />
               {visual.metrics.map((mk) => {
@@ -6050,12 +6045,7 @@ const CopilotVisualCard = ({ visual, syncAction, onSyncDashboard, darkMode }) =>
                   METRIC_META[visual.metric].format(val),
                   key === 'fy27' ? 'FY27' : 'FY26 (LY)',
                 ]}
-                contentStyle={{
-                  backgroundColor: darkMode ? '#0f172a' : '#ffffff',
-                  borderColor: darkMode ? '#334155' : '#cbd5e1',
-                  fontSize: '11px',
-                  borderRadius: '8px',
-                }}
+                {...tipProps(darkMode)}
               />
               <Bar dataKey="fy27" radius={[3, 3, 0, 0]} maxBarSize={20}>
                 {visual.data.map((entry, index) => (
@@ -6111,12 +6101,7 @@ const CopilotVisualCard = ({ visual, syncAction, onSyncDashboard, darkMode }) =>
                     p.isTotal ? 'Total' : 'Variación YoY',
                   ];
                 }}
-                contentStyle={{
-                  backgroundColor: darkMode ? '#0f172a' : '#ffffff',
-                  borderColor: darkMode ? '#334155' : '#cbd5e1',
-                  fontSize: '11px',
-                  borderRadius: '8px',
-                }}
+                {...tipProps(darkMode)}
               />
               <Bar dataKey="base" stackId="wf" fill="transparent" isAnimationActive={false} />
               <Bar dataKey="span" stackId="wf" radius={[3, 3, 3, 3]} maxBarSize={24}>
@@ -6148,12 +6133,7 @@ const CopilotVisualCard = ({ visual, syncAction, onSyncDashboard, darkMode }) =>
                 </Pie>
                 <Tooltip
                   formatter={(v) => METRIC_META[visual.metric].format(v)}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#ffffff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    fontSize: '11px',
-                    borderRadius: '8px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -6194,7 +6174,7 @@ const CopilotVisualCard = ({ visual, syncAction, onSyncDashboard, darkMode }) =>
               />
               <ZAxis type="number" dataKey="gbM" range={[45, 240]} />
               <Tooltip
-                cursor={{ strokeDasharray: '3 3' }}
+                cursor={{ strokeDasharray: '3 3', stroke: darkMode ? '#64748b' : '#94a3b8' }}
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
                   const p = payload[0].payload;
@@ -8302,12 +8282,7 @@ const Tab2AgenciesView = withLiveEmpty(({ data, selectedCountry, tableSearch, se
                     Number(v).toLocaleString('es-AR'),
                     k === 'active27' ? 'Agencias FY27' : 'Agencias FY26 (LY)',
                   ]}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 {rrStartLabel() && <ReferenceLine x={rrStartLabel()} stroke="#6366f1" strokeDasharray="4 4" />}
                 <Bar dataKey="active27" radius={[4, 4, 0, 0]} maxBarSize={30}>
@@ -8361,12 +8336,7 @@ const Tab2AgenciesView = withLiveEmpty(({ data, selectedCountry, tableSearch, se
                     k === 'paretoPct' ? `${v}%` : Number(v).toLocaleString('es-AR'),
                     k === 'paretoPct' ? '% Base Activa' : 'N° Agencias (80% GB)',
                   ]}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 {rrStartLabel() && <ReferenceLine yAxisId="left" x={rrStartLabel()} stroke="#06b6d4" strokeDasharray="4 4" />}
                 <Bar yAxisId="left" dataKey="paretoCount" radius={[4, 4, 0, 0]} maxBarSize={30}>
@@ -8411,12 +8381,7 @@ const Tab2AgenciesView = withLiveEmpty(({ data, selectedCountry, tableSearch, se
                 <Tooltip
                   formatter={(v) => [`${v}%`, '% GB Acumulado']}
                   labelFormatter={(lbl) => `Top ${Number(lbl).toLocaleString('es-AR')} agencias`}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 <ReferenceLine
                   y={80}
@@ -8473,12 +8438,7 @@ const Tab2AgenciesView = withLiveEmpty(({ data, selectedCountry, tableSearch, se
                     const idx = parseInt(key.replace('ag', ''), 10);
                     return [formatUSD(v), top8Agencies[idx]?.name || key];
                   }}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '11px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 {rrStartLabel() && <ReferenceLine x={rrStartLabel()} stroke="#6366f1" strokeDasharray="4 4" />}
                 {top8Agencies.map((ag, idx) => (
@@ -8627,12 +8587,7 @@ const Tab3PaymentsView = withLiveEmpty(({ data, selectedCountry, tableSearch, da
                     const found = paymentsYTD.find((p) => p.key === k);
                     return [`${v}%`, found?.method || k];
                   }}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 {rrStartLabel() && <ReferenceLine x={rrStartLabel()} stroke="#fff" strokeDasharray="3 3" />}
                 {paymentsYTD.map((p, i) => (
@@ -8721,12 +8676,7 @@ const Tab3PaymentsView = withLiveEmpty(({ data, selectedCountry, tableSearch, da
               <YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11, fill: darkMode ? '#94a3b8' : '#64748b' }} axisLine={false} tickLine={false} />
               <Tooltip
                 formatter={(v, k) => [`${v}% ${data.live ? 'del GB' : 'del GB Tarjeta'}`, k === 'shareLY' ? 'FY26 (LY)' : 'Participación']}
-                contentStyle={{
-                  backgroundColor: darkMode ? '#0f172a' : '#fff',
-                  borderColor: darkMode ? '#334155' : '#cbd5e1',
-                  borderRadius: '10px',
-                  fontSize: '12px',
-                }}
+                {...tipProps(darkMode)}
               />
               <Bar dataKey="share" radius={[6, 6, 0, 0]} maxBarSize={54}>
                 {installmentsData.map((entry, idx) => (
@@ -8830,12 +8780,7 @@ const Tab4ProductsView = ({
                     const found = productsYTD.find((p) => p.key === k);
                     return [formatUSD(v), found?.prod || k];
                   }}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 {rrStartLabel() && <ReferenceLine x={rrStartLabel()} stroke="#6366f1" strokeDasharray="4 4" />}
                 {productsYTD.map((p, i) => (
@@ -9122,12 +9067,7 @@ const Tab5KamsView = withLiveEmpty(({ data, selectedCountry, tableSearch, setTab
                     <YAxis tickFormatter={(v) => formatUSD(v)} tick={{ fontSize: 11, fill: darkMode ? '#94a3b8' : '#64748b' }} axisLine={false} tickLine={false} />
                     <Tooltip
                       formatter={(v, k) => [formatUSD(v), k === 'gb27' ? `GB YTD FY27` : 'GB mismo período FY26']}
-                      contentStyle={{
-                        backgroundColor: darkMode ? '#0f172a' : '#fff',
-                        borderColor: darkMode ? '#334155' : '#cbd5e1',
-                        borderRadius: '10px',
-                        fontSize: '12px',
-                      }}
+                      {...tipProps(darkMode)}
                     />
                     <Bar dataKey="gb27" fill="#6366f1" radius={[4, 4, 0, 0]} maxBarSize={26} />
                     <Bar dataKey="gb26" fill={darkMode ? '#64748b' : '#cbd5e1'} radius={[4, 4, 0, 0]} maxBarSize={26} />
@@ -9198,12 +9138,7 @@ const Tab5KamsView = withLiveEmpty(({ data, selectedCountry, tableSearch, setTab
                     v === null || v === undefined ? 's/d' : v,
                     k === 'kamsCount' ? 'Ejecutivos KAM' : k === 'kamsCountLY' ? 'Ejecutivos KAM (FY26)' : k === 'agPerKamLY' ? 'Agencias / KAM (FY26)' : 'Agencias / KAM',
                   ]}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 {!live && rrStartLabel() && <ReferenceLine yAxisId="left" x={rrStartLabel()} stroke="#6366f1" strokeDasharray="4 4" />}
                 <Bar yAxisId="left" dataKey="agPerKam" radius={[4, 4, 0, 0]} maxBarSize={30}>
@@ -9233,12 +9168,7 @@ const Tab5KamsView = withLiveEmpty(({ data, selectedCountry, tableSearch, setTab
                 <YAxis tickFormatter={(v) => formatUSD(v)} tick={{ fontSize: 11, fill: darkMode ? '#94a3b8' : '#64748b' }} axisLine={false} tickLine={false} />
                 <Tooltip
                   formatter={(v, k) => [formatUSD(v), k === 'gbPerKam' ? 'GB/KAM FY27' : 'GB/KAM FY26 (LY)']}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 {rrStartLabel() && <ReferenceLine x={rrStartLabel()} stroke="#10b981" strokeDasharray="4 4" />}
                 <Bar dataKey="gbPerKam" radius={[4, 4, 0, 0]} maxBarSize={30}>
@@ -9444,12 +9374,7 @@ const Tab6CommissionsView = withLiveEmpty(({ data, selectedCountry, tableSearch,
                     k === 'commPct' ? `${Number(v).toFixed(2)}%` : formatUSD(v),
                     k === 'commPct' ? '% Comisión / GB' : 'Comisión USD',
                   ]}
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#fff',
-                    borderColor: darkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  {...tipProps(darkMode)}
                 />
                 {rrStartLabel() && <ReferenceLine yAxisId="left" x={rrStartLabel()} stroke="#8b5cf6" strokeDasharray="4 4" />}
                 <Bar yAxisId="left" dataKey="commUSD" radius={[4, 4, 0, 0]} maxBarSize={30}>
@@ -9993,13 +9918,23 @@ const OpSection = ({ n, title, subtitle, darkMode, className = '', children }) =
   </section>
 );
 
-const opTooltipStyle = (darkMode) => ({
-  backgroundColor: darkMode ? '#0f172a' : '#ffffff',
-  borderColor: darkMode ? '#334155' : '#cbd5e1',
-  fontSize: '11px',
-  borderRadius: '8px',
-  padding: '6px 8px',
+// Estilo único de tooltips Recharts, dark-aware: fondo slate-900, texto claro (también el color de cada ítem, que por
+// defecto toma el de la serie y puede quedar oscuro sobre oscuro), borde sutil y cursor translúcido.
+const tipProps = (darkMode) => ({
+  contentStyle: {
+    backgroundColor: darkMode ? '#0f172a' : '#ffffff',
+    borderColor: darkMode ? '#334155' : '#cbd5e1',
+    color: darkMode ? '#e2e8f0' : '#0f172a',
+    fontSize: '11px',
+    borderRadius: '8px',
+    padding: '6px 8px',
+    boxShadow: darkMode ? '0 4px 14px rgba(0,0,0,0.5)' : '0 4px 14px rgba(15,23,42,0.12)',
+  },
+  labelStyle: { color: darkMode ? '#f1f5f9' : '#0f172a', fontWeight: 600 },
+  itemStyle: { color: darkMode ? '#e2e8f0' : '#334155' },
+  cursor: { fill: darkMode ? 'rgba(148,163,184,0.12)' : 'rgba(100,116,139,0.08)', stroke: darkMode ? '#475569' : '#cbd5e1' },
 });
+const opTooltipStyle = (darkMode) => tipProps(darkMode).contentStyle;
 
 // Mini gráfico mensual: barras FY27 (Real sólido · RR translúcido con borde punteado) + línea LY opcional
 const OpMiniChart = ({ data: dataIn, k27, k26, color, fmt, darkMode, height = 104, label27 = 'FY27', label26 = 'FY26' }) => {
@@ -10017,7 +9952,7 @@ const OpMiniChart = ({ data: dataIn, k27, k26, color, fmt, darkMode, height = 10
         fillOpacity={darkMode ? 0.1 : 0.14}
       />
       <Tooltip
-        contentStyle={opTooltipStyle(darkMode)}
+        {...tipProps(darkMode)}
         formatter={(v, name, p) => [fmt(v), name === label27 && p?.payload?.isRR ? `${name} (RR)` : name]}
       />
       <Bar dataKey={k27} name={label27} radius={[3, 3, 0, 0]} isAnimationActive={false}>
@@ -10303,7 +10238,7 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = '
                 fillOpacity={0.45}
               />
               <Tooltip
-                contentStyle={opTooltipStyle(darkMode)}
+                {...tipProps(darkMode)}
                 formatter={(v, name) => [`${Number(v).toFixed(1)}%`, name]}
               />
               {payRows.map((p) => (
@@ -10372,7 +10307,7 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = '
                   fillOpacity={darkMode ? 0.12 : 0.16}
                 />
                 <Tooltip
-                  contentStyle={opTooltipStyle(darkMode)}
+                  {...tipProps(darkMode)}
                   formatter={(v, name) => [formatUSD(v), name]}
                 />
                 {prodRows.map((p) => (
@@ -10470,7 +10405,7 @@ const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = '
                   <BarChart data={kamChartRows.slice(0, 8)} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
                     <XAxis dataKey="kam" tick={{ fontSize: 8, fill: '#94a3b8' }} axisLine={false} tickLine={false} interval={0} tickFormatter={(v) => String(v).split(' ')[0]} />
                     <YAxis hide />
-                    <Tooltip contentStyle={opTooltipStyle(darkMode)} formatter={(v, name) => [formatUSD(v), name === 'gb27' ? 'FY27' : 'FY26']} />
+                    <Tooltip {...tipProps(darkMode)} formatter={(v, name) => [formatUSD(v), name === 'gb27' ? 'FY27' : 'FY26']} />
                     <Bar dataKey="gb27" fill="#06b6d4" radius={[3, 3, 0, 0]} isAnimationActive={false} />
                     <Bar dataKey="gb26" fill="#94a3b8" radius={[3, 3, 0, 0]} isAnimationActive={false} />
                   </BarChart>
