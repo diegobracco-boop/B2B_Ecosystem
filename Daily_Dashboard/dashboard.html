@@ -6809,7 +6809,7 @@ var _flYoyPlugin_={id:'flYoy', afterDraw:function(chart){
   var pp=!!chart._flYoyPp;
   var x=chart.scales.x, ctx=chart.ctx, y0=x.bottom+2;
   ctx.save(); ctx.font='700 '+(chart._flYoyFs||9)+'px Poppins, sans-serif'; ctx.textBaseline='top';
-  ctx.textAlign='right'; ctx.fillStyle=chart._flYoyLbl||'#6b6b85'; ctx.fillText('YoY', chart.chartArea.left-4, y0);
+  ctx.textAlign='right'; ctx.fillStyle=chart._flYoyLbl||'#6b6b85'; ctx.fillText(chart._flYoyTitle||'YoY', chart.chartArea.left-4, y0);
   ctx.textAlign='center';
   // _flYoyStagger (gráficos diarios): días impares una línea más abajo, para que la letra pueda ser más grande sin pisarse
   var stg=!!chart._flYoyStagger, lh=(chart._flYoyFs||9)+2;
