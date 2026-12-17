@@ -13,7 +13,7 @@ Saravia) rehizo el 2026-12-02 sobre la tabla lake.bi_sourcing_reporte_altas_resu
     (2026-11-30 a 2026-12-01) se sumaba un baseline fijo (~1.439, distinct de lake.bi_sou_reporte_altas_stg_baseline_oct26mar27) y
     daba de mas: nov-26 = 3.528 en vez de 3.290.
 La tabla trae tambien filas de antes del H2 (semanas 27/31/36/40, cortes mensuales de solo altas viejas): se descartan
-(process_date < 2026-10-01). Los targets del KR (1650 ... 7400) incluyen las altas viejas. El process_date de cada semana es domingo: la semana cubre de
+(process_date < 2026-10-01). Los targets del KR (1650 ... 8500) incluyen las altas viejas. El process_date de cada semana es domingo: la semana cubre de
 process_date - 7 a process_date - 1 (domingo a sabado). Ej.: semana 44 = 25/10 a 31/10 (process_date 01/11).
 
 Valor de cada mes (regla del equipo):
