@@ -1495,7 +1495,7 @@ var GLOBALES_KRS_DEF = [
   // actual: lo calcula el cliente desde el daily (API · Hoteles · todos los países), MTD
   { id:'net_revenues_api_hoteles',        kr:'net revenues api hoteles',                          name:'Net Revenues API Hoteles',                          weight:0.15, unit:'$M', scale:1e6 },
   // 2026-12-01 (Diego): reemplaza a New Onboarded Properties Global & Regional Chains (manual); okr.json trae las filas Globales del KR.
-  { id:'new_direct_properties',           kr:'+6k new direct properties',                         name:'+6k New Direct Properties',                         weight:0.15, unit:'# Hoteles' },
+  { id:'new_direct_properties',           kr:'new direct properties',                         name:'New Direct Properties',                         weight:0.15, unit:'# Hoteles' },
   { id:'price_competitiveness_ex_latam',  kr:'price competitiveness ex-latam (destino gl)',       name:'Price Competitiveness ex-Latam (Destino GL)',       weight:0.20, unit:'%', inverse:true,
     baseline:50, baseline_label:"Ago'26", medicion:'Medición a mes cerrado' }
 ];
@@ -1507,7 +1507,7 @@ var GLOBALES_MESES_LABEL = ["Oct'26","Nov'26","Dic'26","Ene'27","Feb'27","Mar'27
 // KR Global B2B API — set NUEVO en propuesta (slide "B2B PoS Global API Hotels · Become a Global Bedbank", owner JP Martorell,
 // 2026-11-25, pedido de antonella.difranco). Convive con el vigente (GLOBALES_KRS_DEF) detrás de un switch "Vigentes | Nuevos" en
 // cada vista hasta que confirmen qué set queda; el vigente no se toca. Los targets son los de la slide (en el código, no en Input_OKR).
-// Actuals: actual_fuente = fuente propia (globalesNuevosFuentes_: Grow ← partners API, +6k New Direct Properties ← altas de Sourcing,
+// Actuals: actual_fuente = fuente propia (globalesNuevosFuentes_: Grow ← partners API, New Direct Properties ← altas de Sourcing,
 // OC ← OKR_H2_FY27.json, Price Competitiveness ← Metabase 180311, que conserva el id del vigente para la escala no lineal de pcRatio_);
 // Sales Density ← raw.b2b_kpi_sales_density; actual_de = PROVISORIO, el actual del KR vigente equivalente (hoy ninguno).
 //   end_game: target "End Game" de la slide (texto, no entra al score) · tag: rótulo de la slide (Scope + Ambition, New KR...).
@@ -1522,7 +1522,7 @@ var GLOBALES_KRS_NUEVOS_DEF = [
     actual_fuente:'partners_hoteles_global', medicion:'Mes en curso: últimos 30 días' },
   // actual_fuente 'altas_directas': altas_directas_okr.json (altas_directas_sync.py = Metabase 180230, tabla _kr de Sourcing: altas nuevas + altas viejas vigentes por semana, cadenas NO
   // Latam): mes cerrado = última semana completa del mes; mes en curso = última semana del mes (RR). Oct-26 = semana 44.
-  { id:'new_direct_properties', name:'+6k New Direct Properties', calc:'Altas de cadenas NO Latam, nuevas + viejas (Metabase 180230)',
+  { id:'new_direct_properties', name:'New Direct Properties', calc:'Altas de cadenas NO Latam, nuevas + viejas (Metabase 180230)',
     weight:0.20, unit:'# Hoteles', owner:'Ivan Lovisolo', tag:'Ambition', baseline:1200, baseline_label:"Sep'26", end_game:'100.000',
     targets:{ '2026-10':1650, '2026-11':2800, '2026-12':3700, '2027-01':4900, '2027-02':6100, '2027-03':8500 },
     actual_fuente:'altas_directas', medicion:'Mes cerrado: última semana completa · mes en curso: última semana' },
@@ -1681,7 +1681,7 @@ function getGlobalesKRTargets() {
       meta: { titulo: GLOBALES_NUEVOS_META.titulo, objetivo: GLOBALES_NUEVOS_META.objetivo, owner: GLOBALES_NUEVOS_META.owner,
               periodo: 'H2-FY27', meses: GLOBALES_MESES, meses_label: GLOBALES_MESES_LABEL,
               actualizado: file.getLastUpdated().toISOString().substring(0, 10), placeholder: true,
-              nota: 'Set oficial desde 2026-11-25. Fuentes: Grow API Global Clients (partners API), +6k New Direct Properties (altas de Sourcing), Price Competitiveness (Metabase 180311), Sales Density (raw.b2b_kpi_sales_density) y OC (contable, solo Globales).' },
+              nota: 'Set oficial desde 2026-11-25. Fuentes: Grow API Global Clients (partners API), New Direct Properties (altas de Sourcing), Price Competitiveness (Metabase 180311), Sales Density (raw.b2b_kpi_sales_density) y OC (contable, solo Globales).' },
       krs: buildGlobalesNuevos_(krs, globalesNuevosFuentes_())
     }
   };

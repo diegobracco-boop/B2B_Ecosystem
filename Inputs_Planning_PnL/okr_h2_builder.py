@@ -462,7 +462,7 @@ PARTNERS_API_KR = "Accelerate Hunting Partners API"
 # 2026-11-27 (pedido de antonella.difranco) también van a okr.json y OKR_H2_FY27.json con LoB 'Globales', Pais/Producto 'Total',
 # en el mismo lugar que el set anterior, para quien los toma de esos archivos. Mismas fuentes y reglas que el Daily; los targets
 # son los de la slide (copiados de GLOBALES_KRS_NUEVOS_DEF: si cambian allá, cambiarlos acá). OC en USD (no $M), como el resto.
-GN_GROW, GN_ALTAS, GN_PRICE, GN_DENSITY, GN_OC = ("Grow +44% API Global Clients Portfolio", "+6k New Direct Properties",
+GN_GROW, GN_ALTAS, GN_PRICE, GN_DENSITY, GN_OC = ("Grow +44% API Global Clients Portfolio", "New Direct Properties",
                                                   "Price Competitiveness Destino Globales", "Sales Density on Top 100 Hotels",
                                                   "Operating Contribution")
 GLOBALES_NUEVOS_TARGETS = {

@@ -2878,9 +2878,9 @@ try:
 except (Exception, SystemExit) as e:
     print(f"  WARN Partners API fallo ({e}) — queda el partners_api_snapshots.json anterior en Drive")
 
-# Altas directas (KR "+6k New Direct Properties" del set nuevo del KR Global B2B API): reporte semanal de altas de Sourcing, cadenas
+# Altas directas (KR "New Direct Properties" del set nuevo del KR Global B2B API): reporte semanal de altas de Sourcing, cadenas
 # NO Latam; mes cerrado = ultima semana completa, mes en curso = ultima semana (ver altas_directas_sync.py). No corta la sync.
-print("\n--- Altas directas (KR +6k New Direct Properties) ---")
+print("\n--- Altas directas (KR New Direct Properties) ---")
 try:
     import altas_directas_sync as _alt
     _alt_payload = _alt.build_payload(fetch)

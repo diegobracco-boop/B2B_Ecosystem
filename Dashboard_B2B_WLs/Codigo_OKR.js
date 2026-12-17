@@ -80,9 +80,9 @@ var OKR_CONFIG_H2 = {
       { kr: 'hoteles directos vendidos destino latam',            label: 'Hoteles Directos vendidos destino LATAM',            weight: 15, cumulative: true },
       { kr: '% hoteles directos vendidos destino globales',       label: '% Hoteles Directos vendidos destino Globales',       weight: 15, cumulative: true, pct: true },
       { kr: 'net revenues api hoteles',                           label: 'Net Revenues API Hoteles',                           weight: 15 },
-      // 2026-12-01 (Diego): New Onboarded Properties Global & Regional Chains (manual, Input_OKR) se reemplaza por +6k New Direct Properties
+      // 2026-12-01 (Diego): New Onboarded Properties Global & Regional Chains (manual, Input_OKR) se reemplaza por New Direct Properties
       // (altas de Sourcing, query; mismas filas Globales de OKR_H2_FY27.json que el set nuevo), mismo peso.
-      { kr: '+6k new direct properties',                          label: '+6k New Direct Properties',                          weight: 15, cumulative: true },
+      { kr: 'new direct properties',                          label: 'New Direct Properties',                          weight: 15, cumulative: true },
       { kr: 'price competitiveness ex-latam (destino gl)',        label: 'Price Competitiveness ex-Latam (Destino GL)',        weight: 20, cumulative: true, pct: true, inverse: true }
     ]
   },
@@ -95,7 +95,7 @@ var OKR_CONFIG_H2 = {
     label: 'KR Global B2B API',
     krs: [
       { kr: 'grow +44% api global clients portfolio',  label: 'Grow +44% API Global Clients Portfolio',  weight: 20, cumulative: true },
-      { kr: '+6k new direct properties',               label: '+6k New Direct Properties',               weight: 20, cumulative: true },
+      { kr: 'new direct properties',               label: 'New Direct Properties',               weight: 20, cumulative: true },
       { kr: 'price competitiveness destino globales',  label: 'Price Competitiveness Destino Globales',  weight: 20, cumulative: true, pct: true, inverse: true },
       { kr: 'sales density on top 100 hotels',         label: 'Sales Density on Top 100 Hotels',         weight: 20, cumulative: true, pct: true },
       { kr: 'oc - costos atribuibles',                 label: 'Operating Contribution', weight: 20 }
@@ -107,7 +107,7 @@ var OKR_CONFIG_H2 = {
 // (lob 'globales') del que se copia el actual mientras no haya fuente propia (hoy ninguno: todos tienen fuente o están sin dato).
 var GLOBALES_NUEVOS_TARGETS = {
   'grow +44% api global clients portfolio': { t: { '2026-10':150, '2026-11':160, '2026-12':170, '2027-01':180, '2027-02':190, '2027-03':200 } },
-  '+6k new direct properties':              { t: { '2026-10':1650, '2026-11':2800, '2026-12':3700, '2027-01':4900, '2027-02':6100, '2027-03':8500 } },
+  'new direct properties':              { t: { '2026-10':1650, '2026-11':2800, '2026-12':3700, '2027-01':4900, '2027-02':6100, '2027-03':8500 } },
   'price competitiveness destino globales': { t: { '2026-10':52.2, '2026-11':50.1, '2026-12':46.7, '2027-01':42.8, '2027-02':40.2, '2027-03':39.2 } },
   'sales density on top 100 hotels':        { t: { '2026-10':16, '2026-11':17, '2026-12':18, '2027-01':18.5, '2027-02':19.5, '2027-03':20 } }
 };
@@ -120,7 +120,7 @@ var GLOBALES_NUEVOS_TARGETS = {
 // Mismas fuentes que el Daily (globalesNuevosFuentes_ en Daily_Dashboard/Codigo.js).
 var PARTNERS_API_FOLDER_ID = '1lWzfqweyV6Kz1ERkL85ikFcmzmKwGwwh';   // carpeta de los JSON del Daily (misma que WEEKLY_INSIGHTS_FOLDER_ID)
 var PARTNERS_API_FILENAME  = 'partners_api_snapshots.json';
-// +6k New Direct Properties: altas_directas_okr.json (Daily_Dashboard/altas_directas_sync.py, reporte semanal de altas de Sourcing,
+// New Direct Properties: altas_directas_okr.json (Daily_Dashboard/altas_directas_sync.py, reporte semanal de altas de Sourcing,
 // cadenas NO Latam). Mes cerrado = última semana completa del mes (Estado Real); mes en curso = última semana del mes (MTD, el RR).
 var ALTAS_DIRECTAS_FILENAME = 'altas_directas_okr.json';
 function globalesNuevosAltasRows_() {
@@ -132,7 +132,7 @@ function globalesNuevosAltasRows_() {
     Object.keys(meses).forEach(function(ym) {
       var m = meses[ym];
       if (typeof m.valor !== 'number') return;
-      out.push({ ym: ym, escenario: 'run rate/actuals', lob: 'globales_nuevos', kr: '+6k new direct properties',
+      out.push({ ym: ym, escenario: 'run rate/actuals', lob: 'globales_nuevos', kr: 'new direct properties',
                  valor: m.valor, estado: m.estado === 'Cierre' ? 'Real' : 'MTD' });
     });
   } catch (e) { Logger.log('globalesNuevosAltasRows_: ' + e.message); }
@@ -302,7 +302,7 @@ var OKR_NOFILL_ = {
   // Set nuevo del KR Global B2B API (placeholder): sin fuente todavía; sin actual se ve "— / target", no un 100% falso.
   // Los dos con actual provisorio tampoco: un mes sin dato del KR vigente queda "—", igual que en el Daily y el Tracker.
   'grow +44% api global clients portfolio': true,
-  '+6k new direct properties': true,
+  'new direct properties': true,
   'price competitiveness destino globales': true,
   'sales density on top 100 hotels': true,
   'oc - costos atribuibles': true   // cierre contable o Run Rate todos los meses; igual, un mes sin dato no toma el target

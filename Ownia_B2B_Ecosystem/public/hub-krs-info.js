@@ -28,7 +28,7 @@
       a: 'Partners (grupos de la cartera B2B) con al menos 1 reserva de Hoteles no cancelada, canal API, PoS Global (país «OT»; Paraguay y KUALITY fuera). Mes cerrado = valor congelado el primer día hábil del mes siguiente. Mes en curso = últimos 30 días (hoy-30 a ayer), no el mes calendario. Mes sin congelar = «—».',
       f: 'partners_api_snapshots.json (Drive) ← partners_api_sync.py · analytics.bi_sales_fact_sales_recognition + raw.cartera_b2b_v1 (lógica de la card Metabase 148050).',
       l: [['Metabase · card 148050', MB + '148050']] },
-    'global|+6k new direct properties': {
+    'global|new direct properties': {
       t: 'Fijo en código: Oct 1.650 · Nov 2.800 · Dic 3.700 · Ene 4.900 · Feb 6.100 · Mar 8.500 (incluye altas viejas).',
       a: 'Altas nuevas + altas viejas vigentes por semana, cadenas NO Latam. Mes cerrado = última semana completa dentro del mes. Mes en curso = última semana que termina en el mes (RR): sin dato hasta que cierra la primera semana. La semana va de process_date-7 a process_date-1.',
       f: 'altas_directas_okr.json ← altas_directas_sync.py · Metabase 180230 «Tabla Altas No Latam» (lake.bi_sourcing_reporte_altas_resultados_cumplimientos_kr_oct26mar27; segmento = NO Latam, tipo_hotel = cadena).',

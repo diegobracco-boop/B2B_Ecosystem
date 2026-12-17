@@ -2,7 +2,7 @@
 """
 altas_directas_sync.py
 ======================
-KR "+6k New Direct Properties" del set NUEVO del KR Global B2B API (propuesta "B2B PoS Global API Hotels", 2026-11-25,
+KR "New Direct Properties" del set NUEVO del KR Global B2B API (propuesta "B2B PoS Global API Hotels", 2026-11-25,
 definido por el equipo de Sourcing via antonella.difranco).
 
 Fuente (desde 2026-12-02, pedido de antonella.difranco): pregunta Metabase 180230 "Tabla Altas No Latam", que Sourcing (Elsa
@@ -95,7 +95,7 @@ def valores_por_mes(semanas, hoy):
 
 def build_payload(fetch, hoy=None):
     hoy = hoy or date.today()
-    df = fetch(SQL.strip(), "Altas directas cadenas NO Latam (KR +6k New Direct Properties)")
+    df = fetch(SQL.strip(), "Altas directas cadenas NO Latam (KR New Direct Properties)")
     semanas = semanas_desde_df(df)
     viejas = df["altas_viejas"].iloc[-1] if "altas_viejas" in df.columns and len(df) else None
     if viejas is None or viejas != viejas or viejas < 1000:   # ~1.201 al 2026-12-02: si cae, el KR queda sin las altas viejas

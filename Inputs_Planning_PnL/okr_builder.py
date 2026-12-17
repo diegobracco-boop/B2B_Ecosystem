@@ -653,7 +653,7 @@ GLOBALES_TARGET_DEFAULT = {
 # Targets (Budget) que PISAN lo que traiga Input_OKR para esos meses (pedido de antonella.difranco, 2026-11-17:
 # nuevo target de New Onboarded Properties, mismos valores que el cambio de la slide del OKR; Oct queda en 250
 # como la sheet). A diferencia de GLOBALES_TARGET_DEFAULT, acá gana este dict: para volver a la sheet, borrar la entrada.
-# 2026-12-01 (Diego): New Onboarded Properties se dio de baja (lo reemplaza +6k New Direct Properties): sin overrides.
+# 2026-12-01 (Diego): New Onboarded Properties se dio de baja (lo reemplaza New Direct Properties): sin overrides.
 GLOBALES_TARGET_OVERRIDE = {}
 
 
