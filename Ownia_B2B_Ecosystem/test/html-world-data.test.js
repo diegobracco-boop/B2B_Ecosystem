@@ -189,3 +189,203 @@ test('html_world.json con fvm: OC estimado por agencia desde el OC contable del 
   assert.ok(!out.faltantes.some((f) => /solo con código IATA|sin la columna fvm|sin el tipo ruta|foto de cartera de hoy/.test(f)));
   assert.ok(out.faltantes.some((f) => /OC por agencia y por KAM: es un estimado/.test(f)));
 });
+
+// Venta (2026-12-17): html_venta.json → `venta` (formato de los JSON del API) + disponibilidad.venta; venta_mtd.oc sale del P&L contable
+function ventaJson(corte) {
+  const t = (cols, rows = []) => ({ cols, rows });
+  const m = ['orders', 'gb', 'nr', 'fvm'];
+  return {
+    daily: { meta: { corte }, actuals: { gd: { cy: t(['fecha', 'pais', 'producto', 'proveedor', 'destino_reg', ...m], [['2026-12-01', 'Brasil', 'Hotels', 'PAM', 'LATAM', 1, 100, 10, 5]]) } }, metas: {} },
+    venta_mtd: { meta: { corte }, agencias: { A1: { nombre: 'Uno' } }, ventas: t(['vista', 'periodo', 'pais', 'partner_id', 'producto', 'proveedor', 'destino_reg', ...m], [['gd', 'cy', 'Brasil', 'A1', 'Hotels', 'PAM', 'LATAM', 1, 100, 10, 5]]), oc: null },
+    venta_mensual: { meta: { corte }, dic: {}, agencias: {}, ventas: { gd: t(['mes', 'pais', 'partner_id', 'producto', 'proveedor', 'destino_reg', ...m]) } },
+    daily_agencia: null, ajustes: { fx: null, coi: {}, coi_metas: null },
+  };
+}
+const storeVenta = (json, sha = 'v1') => {
+  const buf = Buffer.from(JSON.stringify(json));
+  return { findByName: (_f, name) => (name === 'html_venta.json' ? [{ buf, meta: { updatedAt: sha, sha256: sha } }] : []), get: () => null };
+};
+
+test('Venta: html_venta.json va en `venta`, el OC de venta_mtd sale del P&L contable (canal MIN, nominal, hasta el último cierre) y los avisos dicen lo que falta', async () => {
+  const out = await htmlWorldApi(storeVenta(ventaJson('2026-12-16'), 'v1'), new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+  assert.equal(out.disponibilidad.venta, 'real');
+  assert.deepEqual(Object.keys(out.venta).sort(), ['ajustes', 'daily', 'venta_mensual', 'venta_mtd']);   // daily_agencia null no va
+  const oc = out.venta.venta_mtd.oc;
+  assert.deepEqual(oc.meses.cols, ['mes', 'oc', 'nr', 'gb']);
+  assert.equal(oc.ultimo_cierre, '2026-10');                                          // último cerrado 2026-10-01
+  assert.deepEqual(oc.meses.rows[0], ['2026-04', 3, -1, 100]);                        // OC Brasil 3, NR (OPS+RG) -1, GB Brasil 100
+  assert.equal(oc.meses.rows.length, 7);
+  assert.deepEqual(oc.meses_ly.rows[0], ['2025-04', 0, 0, 80]);
+  assert.equal(out.venta.venta_mtd.ventas.rows.length, 1);
+  assert.ok(out.faltantes.some((f) => /Venta: sin tipos de cambio en html_venta\.json/.test(f)));
+  assert.ok(out.faltantes.some((f) => /Venta: html_venta\.json sin daily_agencia/.test(f)));
+});
+
+test('Venta: html_venta.json atrasado (corte > 2 días) → parcial + faltante; sin archivo → `venta` ausente y aviso, sin romper', async () => {
+  const viejo = await htmlWorldApi(storeVenta(ventaJson('2026-12-10'), 'v2'), new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+  assert.equal(viejo.disponibilidad.venta, 'parcial');
+  assert.ok(viejo.faltantes.some((f) => /html_venta\.json atrasado \(corte 2026-12-10\)/.test(f)));
+  const sin = await htmlWorldApi(null, new URLSearchParams(), { pnlFuente: fuente() });
+  assert.equal(sin.venta, undefined);
+  assert.equal(sin.disponibilidad.venta, 'sin_datos');
+  assert.ok(sin.faltantes.some((f) => /Venta: falta html_venta\.json/.test(f)));
+  const roto = await htmlWorldApi({ findByName: (_f, n) => (n === 'html_venta.json' ? [{ buf: Buffer.from('{no es json'), meta: { updatedAt: 'x', sha256: 'x' } }] : []) },
+    new URLSearchParams(), { pnlFuente: fuente() });
+  assert.equal(roto.venta, undefined);
+  assert.ok(roto.faltantes.some((f) => /^Venta: html_venta\.json — /.test(f)));
+  assert.equal(roto.disponibilidad[1], 'real');   // el resto sigue
+});
+
+test('Venta: HTML_VENTA_DIR (solo validar en local) lee daily.json / venta_mtd.json / venta_mensual.json con los nombres del API', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hv-'));
+  const j = ventaJson('2026-12-16');
+  for (const k of ['daily', 'venta_mtd', 'venta_mensual']) fs.writeFileSync(path.join(dir, k + '.json'), JSON.stringify(j[k]));
+  process.env.HTML_VENTA_DIR = dir;
+  try {
+    const out = await htmlWorldApi(null, new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+    assert.equal(out.disponibilidad.venta, 'real');
+    assert.equal(out.venta.venta_mtd.ventas.rows[0][3], 'A1');
+    assert.ok(!out.venta.daily_agencia);
+  } finally { delete process.env.HTML_VENTA_DIR; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Producto (2026-12-17): html_producto.json → `producto` { actual, meses_idx, meses } (formato de producto.json / producto_meses.json / producto_mes_N.json del API) + disponibilidad.producto
+function productoJson(corte) {
+  const m = ['orders', 'gb', 'nr', 'fvm'];
+  const hot = { cols: ['vista', 'periodo', 'pais', 'cadena', 'destino_pais', 'destino_ciudad', 'hotel', 'kam', 'conector', 'tarifa', 'proveedor', 'agencia', ...m], rows: [['gd', 'cy', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 100, 10, 5]] };
+  const dic = Object.fromEntries(['pais', 'cadena', 'destino_pais', 'destino_ciudad', 'hotel', 'kam', 'conector', 'tarifa', 'proveedor', 'agencia'].map((k) => [k, ['x']]));
+  const archivo = (extra = {}) => ({ meta: { corte, compactado: { tops: { hotel: 400, cadena: 80, ag: 500 } }, ...extra }, dic, hoteles: hot,
+    vuelos: { cols: ['vista', 'periodo', 'pais', 'aerolinea', 'aerolinea_nombre', 'ruta', 'origen_ciudad', 'destino_ciudad', 'kam', 'conector', 'tarifa', 'agencia', ...m], rows: [] }, ds: { dic: {}, cols: [], rows: [] } });
+  return { actual: archivo(), meses_idx: { meta: { corte, meses: [{ mes: '2026-11', archivo: 'producto_mes_1' }] } }, meses: { producto_mes_1: archivo({ mes: '2026-11' }) } };
+}
+const storeProducto = (json, sha = 'p1') => {
+  const buf = Buffer.from(JSON.stringify(json));
+  return { findByName: (_f, name) => (name === 'html_producto.json' ? [{ buf, meta: { updatedAt: sha, sha256: sha } }] : []), get: () => null };
+};
+
+test('Producto: html_producto.json va en `producto` (actual, meses_idx, meses) y avisa la compactación', async () => {
+  const out = await htmlWorldApi(storeProducto(productoJson('2026-12-16'), 'p1'), new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+  assert.equal(out.disponibilidad.producto, 'real');
+  assert.deepEqual(Object.keys(out.producto).sort(), ['actual', 'meses', 'meses_idx']);
+  assert.equal(out.producto.actual.hoteles.rows.length, 1);
+  assert.deepEqual(Object.keys(out.producto.meses), ['producto_mes_1']);
+  assert.ok(out.faltantes.some((f) => /Producto: rankings compactados por tamaño/.test(f)));
+});
+
+test('Producto: atrasado (corte > 2 días) → parcial; sin archivo → `producto` ausente y aviso; archivo roto no rompe el resto', async () => {
+  const viejo = await htmlWorldApi(storeProducto(productoJson('2026-12-10'), 'p2'), new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+  assert.equal(viejo.disponibilidad.producto, 'parcial');
+  assert.ok(viejo.faltantes.some((f) => /html_producto\.json atrasado \(corte 2026-12-10\)/.test(f)));
+  const sin = await htmlWorldApi(null, new URLSearchParams(), { pnlFuente: fuente() });
+  assert.equal(sin.producto, undefined);
+  assert.equal(sin.disponibilidad.producto, 'sin_datos');
+  assert.ok(sin.faltantes.some((f) => /Producto: falta html_producto\.json/.test(f)));
+  const roto = await htmlWorldApi({ findByName: (_f, n) => (n === 'html_producto.json' ? [{ buf: Buffer.from('{no es json'), meta: { updatedAt: 'x', sha256: 'x' } }] : []) },
+    new URLSearchParams(), { pnlFuente: fuente() });
+  assert.equal(roto.producto, undefined);
+  assert.ok(roto.faltantes.some((f) => /^Producto: html_producto\.json — /.test(f)));
+  assert.equal(roto.disponibilidad[1], 'real');
+});
+
+test('Producto: HTML_PRODUCTO_DIR (solo validar en local) lee producto.json / producto_meses.json / producto_mes_N.json con los nombres del API', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-'));
+  const j = productoJson('2026-12-16');
+  fs.writeFileSync(path.join(dir, 'producto.json'), JSON.stringify(j.actual));
+  fs.writeFileSync(path.join(dir, 'producto_meses.json'), JSON.stringify(j.meses_idx));
+  fs.writeFileSync(path.join(dir, 'producto_mes_1.json'), JSON.stringify(j.meses.producto_mes_1));
+  process.env.HTML_PRODUCTO_DIR = dir;
+  try {
+    const out = await htmlWorldApi(null, new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+    assert.equal(out.disponibilidad.producto, 'real');
+    assert.deepEqual(Object.keys(out.producto.meses), ['producto_mes_1']);
+    assert.equal(out.producto.meses.producto_mes_1.meta.mes, '2026-11');
+    assert.equal(out.producto.meses_idx.meta.meses[0].archivo, 'producto_mes_1');
+  } finally { delete process.env.HTML_PRODUCTO_DIR; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Recurrencia (2026-12-17): recurrencia_agencias.json + recurrencia_b2b.json → `recurrencia` { agencias, serie, targets } + disponibilidad.recurrencia
+function recAgencias(ultHasta = '2026-12-13', control = { ok: true, diferencias: [] }) {
+  const cortes = [
+    { id: 'prev', semana_desde: '2026-11-30', semana_hasta: '2026-12-06', foto: '2026-12-07', estado: 'CIERRE', mes_comercial: '2026-12', semana_del_mes: 1, semanas_del_mes: 5, lunes_ventana: ['2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30'] },
+    { id: 'ult', semana_desde: '2026-12-07', semana_hasta: ultHasta, foto: '2026-12-14', estado: 'CIERRE', mes_comercial: '2026-12', semana_del_mes: 2, semanas_del_mes: 5, lunes_ventana: ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07'] },
+    { id: 'cur', semana_desde: '2026-12-14', semana_hasta: '2026-12-20', foto: '2026-12-17', estado: 'EN_CURSO', mes_comercial: '2026-12', semana_del_mes: 3, semanas_del_mes: 5, lunes_ventana: ['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'] },
+  ];
+  return { meta: { control }, cortes, semanas: ['2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'], cols: ['agencia', 'nombre', 'pais', 'kam', 'director', 'm', 'gb'],
+    rows: [['AG1', 'Uno', 'Brasil', 'ana.perez', 'Sin director', [7, 7, 11], [0, 10, 10, 10, 10, 5]], ['AG2', 'Dos', 'México', 'SIN KAM', 'Sin director', [7, 3, 1], [0, 0, 5, 5, 0, 0]]] };
+}
+const recSerie = () => ({ meta: {}, cols: ['semana_desde', 'pais', 'estado', 'mes_comercial', 'roll_frecuentes_vivas'], rows: [['2026-12-07', 'Brasil', 'CIERRE', '2026-12', 5], ['2026-12-14', 'Brasil', 'EN_CURSO', '2026-12', 4]] });
+function storeRec(ag, serie) {
+  const meta = (s) => ({ updatedAt: s, sha256: s });
+  return { findByName: (_f, n) => (n === 'recurrencia_agencias.json' && ag ? [{ buf: Buffer.from(JSON.stringify(ag)), meta: meta('a' + JSON.stringify(ag).length) }]
+    : n === 'recurrencia_b2b.json' && serie ? [{ buf: Buffer.from(JSON.stringify(serie)), meta: meta('s1') }] : []), get: () => null };
+}
+
+test('Recurrencia: va en `recurrencia` (agencias, serie, targets) y avisa lo que falta (sin Input_OKR → sin target)', async () => {
+  const out = await htmlWorldApi(storeRec(recAgencias(), recSerie()), new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+  assert.equal(out.disponibilidad.recurrencia, 'real');
+  assert.equal(out.recurrencia.agencias.rows.length, 2);
+  assert.equal(out.recurrencia.serie.rows.length, 2);
+  assert.equal(out.recurrencia.targets, null);
+  assert.ok(out.faltantes.some((f) => /^Recurrencia: sin target \(Input_OKR\)/.test(f)));
+  const atras = await htmlWorldApi(storeRec(recAgencias('2026-12-13'), recSerie()), new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-30' });
+  assert.equal(atras.disponibilidad.recurrencia, 'parcial');
+  assert.ok(atras.faltantes.some((f) => /recurrencia_agencias\.json atrasado/.test(f)));
+  const malo = await htmlWorldApi(storeRec(recAgencias('2026-12-13', { ok: false, diferencias: ['ult Brasil: agencias 1 vs card 2'] }), recSerie()), new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+  assert.equal(malo.disponibilidad.recurrencia, 'parcial');
+  assert.ok(malo.faltantes.some((f) => /no cuadra con recurrencia_b2b\.json/.test(f)));
+  const sin = await htmlWorldApi(null, new URLSearchParams(), { pnlFuente: fuente() });
+  assert.equal(sin.recurrencia, undefined);
+  assert.equal(sin.disponibilidad.recurrencia, 'sin_datos');
+  assert.ok(sin.faltantes.some((f) => /Recurrencia: falta recurrencia_agencias\.json/.test(f)));
+  const roto = await htmlWorldApi({ findByName: (_f, n) => (n === 'recurrencia_agencias.json' ? [{ buf: Buffer.from('{no es json'), meta: { updatedAt: 'x', sha256: 'x' } }] : []) }, new URLSearchParams(), { pnlFuente: fuente() });
+  assert.equal(roto.recurrencia, undefined);
+  assert.ok(roto.faltantes.some((f) => /^Recurrencia: /.test(f)));
+  assert.equal(roto.disponibilidad[1], 'real');
+});
+
+test('Recurrencia: HTML_RECURRENCIA_DIR (solo validar en local) lee los dos JSON', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hr-'));
+  fs.writeFileSync(path.join(dir, 'recurrencia_agencias.json'), JSON.stringify(recAgencias()));
+  fs.writeFileSync(path.join(dir, 'recurrencia_b2b.json'), JSON.stringify(recSerie()));
+  process.env.HTML_RECURRENCIA_DIR = dir;
+  try {
+    const out = await htmlWorldApi(null, new URLSearchParams(), { pnlFuente: fuente(), hoy: '2026-12-17' });
+    assert.equal(out.disponibilidad.recurrencia, 'real');
+    assert.equal(out.recurrencia.serie.rows[0][1], 'Brasil');
+  } finally { delete process.env.HTML_RECURRENCIA_DIR; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Recurrencia: el target de "No Gestionadas" se reparte por país con suma exacta (mismos pesos que getRecurTargets)', () => {
+  const { repartir } = require('../server/html-world-recurrencia');
+  const r = repartir(400, '2026-12');
+  assert.equal(Object.values(r).reduce((a, b) => a + b, 0), 400);
+  assert.ok(r['Brasil'] > r['México'] && r['México'] > r['Chile']);
+  assert.deepEqual(repartir(0, '2026-12'), {});
+});
+
+test('Recurrencia (motor del tablero): cumple / en riesgo / cayó / se sumó por corte, meta por país y parser de la barra', async () => {
+  const { pathToFileURL } = require('url'), path = require('path');
+  const core = await import(pathToFileURL(path.join(__dirname, '..', 'html-world', 'src', 'recurrenciaCore.js')).href);
+  const ag = recAgencias();
+  ag.rows.push(['AG3', 'Tres', 'Brasil', 'ana.perez', 'Sin director', [3, 7, 7], [0, 1, 1, 1, 1, 1]]);   // prev 2/4 → ult 3/4: se sumó
+  const eng = core.createRecurrenciaEngine({ agencias: ag, serie: recSerie(), targets: { '2026-12': { Total: 4, Brasil: 3, 'México': 1 } } });
+  const v = eng.compute({ ...core.DEFAULT_RSTATE });   // corte ult
+  // ult: AG1 7 (3/4 cumple, ya cumplía), AG2 3 (2/4 en riesgo, cayó: prev 3/4), AG3 7 (3/4, se sumó)
+  assert.deepEqual([v.tally.cumple, v.tally.riesgo, v.tally.cayo, v.tally.nuevo], [2, 1, 1, 1]);
+  assert.equal(v.target, 4); assert.equal(v.cumpl, 0.5);
+  assert.equal(v.delta, 2 - 2);   // prev: AG1 3/4 y AG2 3/4 cumplían
+  assert.equal(v.byPais.find((r) => r.pais === 'Brasil').cumple, 2);
+  assert.equal(v.byPais.find((r) => r.pais === 'Brasil').target, 3);
+  const cay = eng.compute({ ...core.DEFAULT_RSTATE, estado: 'cayo' });
+  assert.deepEqual(cay.rows.map((r) => r.a.id), ['AG2']);
+  const porKam = eng.compute({ ...core.DEFAULT_RSTATE, kam: 'ana.perez' });
+  assert.equal(porKam.target, null);   // la meta es por país: con KAM no se compara
+  assert.equal(porKam.tally.cumple, 2);
+  const p = core.parseRecurrenciaQuery('en riesgo mexico semana en curso por gb', eng, core.DEFAULT_RSTATE);
+  assert.deepEqual(p.patch, { corte: 'cur', estado: 'riesgo', orden: 'gb', pais: 'México' });
+  assert.equal(core.parseRecurrenciaQuery('kam ana', eng).patch.kam, 'ana.perez');
+  assert.equal(eng.patchState({ ...core.DEFAULT_RSTATE, estado: 'cayo' }, { corte: 'prev' }).estado, 'all');
+});

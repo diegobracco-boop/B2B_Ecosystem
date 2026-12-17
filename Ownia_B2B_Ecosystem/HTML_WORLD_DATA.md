@@ -224,3 +224,90 @@ KPIs de NR usar F1; `html_world.json` para cortes por agencia, KAM, producto, cu
   abr–ago-25 sin foto de cartera (KAM de la del 19-08-25) y director = foto de hoy; medios de pago en base reconocimiento ("Reservá y pagá
   después" ≈0% porque el 72% se cancela; el embudo por venta da 21,5%); Top productos sin autos, seguros ni cruceros; hoteles y actividades
   sin destino (ciudad); la detección del cierre depende de que conso copie el RR en el ACT de los meses abiertos (si no, queda el secreto).
+
+## 7. Contrato de `html_venta.json` (pestaña "Venta", 2026-12-17)
+
+Los mismos datos de la pestaña Venta del tablero de API (`Dashboard_Managerial_B2B/b2b-api/data/CONTRACT.md`) del canal HTML, para
+copiar su front. Pipeline: `Daily_Dashboard/html_world_sync.py` (`armar_venta`; `daily_sync.py` lo corre solo, aparte de `html_world.json`:
+si falla o no cuadra queda el `html_venta.json` anterior). Un archivo en la carpeta del Daily de Drive (+ Ownia, `drive-manifest.json`).
+Standalone: `py Daily_Dashboard/html_world_sync.py --solo-venta --dry-run | --venta-out <archivo> | --venta-dir <carpeta> | --upload` (con
+`DATALAKE_HOST`; ~8 min, 26 queries).
+
+- **Qué es**: `{canal, nota, daily, venta_mtd, venta_mensual, daily_agencia, ajustes}`; cada clave = su JSON del API (mismas cols, `dic`, `T`,
+  vistas `gd` / `ri`, períodos `cy` / `ly`, ventanas de fechas). Mismas CTEs / componentes / joins / WHERE del Daily para HTML
+  (`parent_channel = 'Agencias afiliadas'`; gd = fecha de reserva, ri = reconocimiento); metas `raw.b2b_budget_*`, `raw.b2brr_*`, `raw.b2bfc1_*`
+  con `lob_canal IN ('B2B-MIN', 'HTML')` (el API usa B2B-MAY). Países con los nombres del Daily (Mexico, Peru, Other Countries...), NO los del tablero.
+  `partner_id` nulo = `SIN_ID`. `ajustes` = `{meta, fx, coi: {dia, mes}, coi_metas}` (Organic + COI Brasil, como `ajustes.json` del API; `fx` null si no se pudo leer
+  `tc_plana_flat.xlsx`). `daily_agencia` puede venir `null` con `omitido.daily_agencia` (ver Tamaño).
+- **`venta_mtd.oc` lo arma el server** (`server/html-world-data.js`, `ocContable`): del P&L contable B2B/MIN (nominal, todos los países + OPS+RG), meses del FY27
+  hasta el último cierre y el mismo mes un año antes; `null` si no hay P&L.
+- **Server**: `/html-world/data` trae `venta` (mismas claves; las nulas no van) y `disponibilidad.venta` (`real` | `parcial` si el `corte` tiene más de 2 días | `sin_datos`).
+  Sin el archivo: `venta` ausente y aviso en `faltantes`. Local: `HTML_VENTA_DIR` = carpeta con `daily.json`, `venta_mtd.json`, `venta_mensual.json`, `daily_agencia.json`,
+  `ajustes.json` (`--venta-dir` del pipeline las escribe con esos nombres).
+- **Tamaño (compactación; los totales no cambian)**: HTML tiene ~18 mil agencias y ~770 proveedores de Dest. Serv. (API, unas decenas): tal cual el API, `venta_mensual` pesaría
+  ~55 MB. Por eso: `proveedor` = top 10 por GB + `Otros proveedores` (todos los archivos); `venta_mensual` y el COI mensual traen las 300 agencias con más GB (≈24% del GB) y el resto
+  sumado en agencias sintéticas `OTRAS|<kam>` (con el KAM y el director del KAM, así los filtros de KAM / director siguen exactos; `meta.agencias_top`, `agencias_resto`,
+  `cobertura_gb_agencias_top`); `venta_mtd` igual con las 1.500 primeras. El COI Brasil diario lleva agencia solo dentro del mes en curso y del mismo mes LY; el resto del año va con
+  `partner_id = '*'`. `daily_agencia` (todas las agencias del mes, ~9 MB) se omite si el total pasa de 25 MB. Perillas (env del proceso): `HTML_VENTA_TOP_PROV`, `HTML_VENTA_TOP_AG`, `HTML_VENTA_TOP_AG_MTD`.
+- **Cuadre** (corre en cada sync, si no cierra no se publica): `daily.json` = filas por agencia del mes en curso y del mes LY (GB / orders / NR / FVM, 0,1%); `venta_mensual` GD = `daily.json` en los meses
+  completos. El `mensual` baja el piso de partición como el API (enero-feb 2024 incompletos en órdenes / NR).
+
+## 9. Contrato de `recurrencia_agencias.json` (pestaña "Recurrencia", 2026-12-17)
+
+KR "Accelerate Recurrence" (H2, solo HTML): **agencia frecuente = compró en ≥ 3 de las últimas 4 semanas comerciales** (compra = orden no cancelada a la foto del corte, o sea
+`roll_frecuentes_vivas` de la card Metabase 171400, la misma que lee el Tracker). Lo arma `Daily_Dashboard/recurrencia_sync.py` (`build_recurrencia_agencias`; también lo corre
+`daily_sync.py` con "Actualizar reales"): reusa tal cual los CTE `cal / sem / bo / ord / pais` de `recurrencia_alta_frecuencia.sql` y les antepone la cola `recurrencia_agencias.sql`,
+así la definición vive en un solo lugar. Solo: `py recurrencia_sync.py --no-upload --out <carpeta>` (deja los dos JSON y compara contra la card).
+
+- `cortes` (3, del más viejo al más nuevo): `prev` (anteúltima semana cerrada), `ult` (última cerrada = el corte que se mide contra la meta), `cur` (semana en curso, parcial). Cada uno
+  con `semana_desde / semana_hasta / foto / estado / mes_comercial / semana_del_mes / semanas_del_mes / lunes_ventana` (los 4 lunes de su ventana).
+- `rows[]` = `[agencia, nombre, pais, kam, director, m, gb]`: `m = [prev, ult, cur]`, una máscara de 4 bits por corte (bit w = compró en la semana w de la ventana; w = 0 la más vieja);
+  `gb` = USD (`bi_pnlop_fact_current_model`, órdenes vivas hoy, por fecha de reserva) de las 6 semanas que cubren los tres cortes (`semanas`; la última = semana en curso). País = el de la
+  card (más órdenes de la agencia) con nombre del tablero (Otros = Other Countries); nombre / KAM / director = cartera más reciente (`cartera_b2b`). ~10,5 mil agencias, ~1,2 MB.
+- `meta.control`: frecuentes por corte y país contra `roll_frecuentes_vivas` de `recurrencia_b2b.json` (`ok`, `diferencias`); si no cuadra la pestaña queda `parcial`.
+
+El server (`server/html-world-recurrencia.js`) lo expone en `/html-world/data` como `recurrencia` `{ agencias, serie, targets }` (+ `disponibilidad.recurrencia`): `serie` = `recurrencia_b2b.json`
+(semana × país) y `targets` = target mensual del KR por país desde la hoja `Input_OKR` del "Input dashboard B2B+WLs" (espejada; KR Accelerate Recurrence, Budget, Producto Total), con el target
+de "No Gestionadas" repartido por país con los pesos de `getRecurTargets` (`Daily_Dashboard/Codigo.js`). `HTML_RECURRENCIA_DIR` = carpeta local con los dos JSON, solo para validar.
+
+## 8. Contrato de `html_producto.json` (pestaña "Producto", 2026-12-17)
+
+Los rankings de la pestaña Producto del tablero de API (`Dashboard_Managerial_B2B/b2b-api/data/CONTRACT.md`: `producto.json`, `producto_meses.json`, `producto_mes_N.json`) del
+canal HTML, más un bloque `otros` para los productos que el API no abre. Pipeline: `Daily_Dashboard/html_world_sync.py` (`armar_producto`; `daily_sync.py` lo corre solo,
+después de Venta, bloque opcional: si falla o no cuadra queda el `html_producto.json` anterior). Standalone (con `DATALAKE_HOST`; ~25 min la primera vez, ~64 queries
++ 4 de ranking; `HTML_PRODUCTO_CACHE=<carpeta>` guarda el crudo de cada query para probar otros topes en 10 s, solo dev):
+`py Daily_Dashboard/html_world_sync.py --solo-producto --dry-run | --producto-out <archivo> | --producto-dir <carpeta> | --upload`.
+
+- **Archivo**: `{canal, nota, actual, meses_idx, meses: {producto_mes_1..N}}`. `actual` = `producto.json` del API (mes en curso vs mismo tramo LY), `meses_idx` = `producto_meses.json`,
+  `meses.producto_mes_N` = `producto_mes_N.json` (mes cerrado completo vs mismo mes LY). `/html-world/data` lo expone como `producto` (mismas tres claves) + `disponibilidad.producto`
+  (`real` | `parcial` si el corte tiene más de 2 días | `sin_datos`). Local: `HTML_PRODUCTO_DIR` = carpeta con `producto.json`, `producto_meses.json`, `producto_mes_N.json` (nombres del
+  API; `scripts/hw-env.js` la toma sola de `_store/_producto_dev`).
+- **Tablas de formato API** (idéntico, `vista` gd/ri, `periodo` cy/ly, países del Daily): `hoteles` (dic: pais, cadena, destino_pais, destino_ciudad, hotel, kam, conector, tarifa, proveedor, agencia),
+  `vuelos` (texto, sin dic: pais, aerolinea, aerolinea_nombre, ruta, origen_ciudad, destino_ciudad, kam, conector, tarifa, agencia), `ds` (dic propio: pais, tipo, destino_pais, destino_ciudad,
+  actividad, kam, conector, proveedor, agencia). Hoteles = `buy_type_code = 'Hoteles'` (incluye los alquileres de buy_type Hoteles, como el Daily), Vuelos = 'Vuelos', ds = Actividades / Traslados /
+  Circuito / Servicios en Destino. `conector` viene vacío en HTML (la tabla de conectores casi no cubre este canal).
+- **Bloque `otros`** (genérico, para lo que el API no abre; se puede reutilizar para cualquier producto): `{dic, cols, rows}` con
+  `cols = [vista, periodo, pais, producto, destino_pais, destino_ciudad, entidad, grupo, agencia, kam, conector, orders, gb, nr, fvm]`; las 9 dimensiones de texto son índices a `otros.dic`
+  (`dic.entidad` y `dic.grupo` son listas únicas compartidas entre productos). Una fila por vista·período·país·producto·destino·entidad·grupo·agencia·kam·conector. Productos (7 en total en HTML):
+  | producto | tabla | entidad | grupo |
+  |---|---|---|---|
+  | Hotels | `hoteles` | hotel | cadena |
+  | Flights | `vuelos` | aerolínea / ruta | — |
+  | Dest. Serv. | `ds` | actividad | proveedor / tipo |
+  | Cars (Autos) | `otros` | empresa (`p.provider_description`: Avis, Foco, Movida...) | modelo (`p.car_model`; sin modelo, ACRISS) |
+  | Insurance (Asistencia al viajero) | `otros` | plan (`fh.ds_service_name`: "Asistencia Oro") | aseguradora (`p.provider_description`) |
+  | Vacation Rentals (Alquileres) | `otros` | propiedad (`p.hotel_name`) | tipo de propiedad (`p.hotel_type`) |
+  | Packages General (Carrito) | `otros` | ítem del componente: hotel (`hotel_name`) / aerolínea (nombre) / parque, excursión o traslado (`ds_service_name`) / empresa de autos | componente (`p.product_type`: Hoteles, Vuelos, Universal, Disney, Excursiones, Traslados...) |
+
+  Los 4 productos de `otros` y los 3 de las tablas API cuadran contra el `daily.json` de la venta (gb / nr / fvm, 0,1% o US$ 50) en cada archivo; si no, no se publica. `orders` de Packages se cuenta por
+  grupo (una venta de hotel + vuelo suma una orden en cada componente: no sumar órdenes entre grupos). Solo `destino` es confiable en los 4 productos; sin destino no hay otras dimensiones fuera de las listadas. "Corporate"
+  no es un producto: no existe en el canal HTML. Sí hay una fila `Bundles` en el `daily.json` (US$ 607 en todo 2026 en gd; se deja en los totales de Venta y no se ofrece como producto).
+- **Tamaño (compactación; los totales no cambian)**: tal cual el API pesaría ~52 MB para 4 meses. Cada dimensión de texto se recorta a un top por GB y el resto va a una fila "Otros ..." (el KAM y el director
+  de la fila se conservan, así que los filtros de KAM / director siguen exactos; el de Agencia solo es exacto para las top 500, 31% del GB). Perillas (env, `HTML_PRODUCTO_*`): `TOP_HOTEL` 400, `TOP_CADENA` 80,
+  `TOP_CIUDAD` 150, `TOP_AG` 500, `TOP_AG_VUELOS` 100, `TOP_PROV` 15 (Dest. Serv.), `TOP_ACT` 100, `TOP_AEROLINEA` 40, `TOP_RUTA` 150, `TOP_CIUDAD_VUELO` 30, `TOP_ENTIDAD` 150 (por producto; en Packages por
+  componente), `TOP_GRUPO` 40, `TOP_CIUDAD_OTROS` 80, `MESES` 2, `MES_ESCALA` 0.25 (los meses cerrados usan los topes × esta escala), `MAX_MB` 25. Filas de relleno: 'Otros hoteles', 'Otras cadenas',
+  'Otras ciudades · <país destino>' (hoteles / ds / otros; en vuelos 'Otras ciudades, <país>'), 'Otras rutas', 'Otras' / 'Otras aerolíneas', 'Otras actividades', 'Otros proveedores',
+  'OTRAS|<kam>' (agencia), 'Otras empresas' / 'Otros planes' / 'Otras propiedades' / 'Otros ítems' (entidad) y 'Otros modelos' / 'Otras aseguradoras' / 'Otros tipos' / 'Otros componentes' (grupo).
+  `actual.meta.compactado` y `producto_mes_N.meta.compactado` traen los topes usados, la cobertura de GB de cada top y los valores distintos antes de compactar. Medido con corte 2026-12-16 (default): `actual` 6,1 MB,
+  `producto_mes_1` 8,2 MB (hoteles 2,4 · vuelos 3,6 · ds 0,5 · otros 1,7), `producto_mes_2` 8,3 MB = 22,6 MB. Con 3 meses ~29 MB, con 4 ~37 MB (aun con `MES_ESCALA` 0,1: 33 MB): el costo es estructural
+  (país × destino × KAM × tarifa × proveedor × vista), no de los topes; subir `MESES` exige subir `MAX_MB`.

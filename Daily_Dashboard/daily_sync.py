@@ -2251,6 +2251,13 @@ try:
 except Exception as e:
     print(f"  WARN Accelerate Recurrence failed: {e} — queda el {RECUR_FILE_NAME} anterior en Drive")
     recurrencia_payload = None
+# Detalle por agencia (pestania Recurrencia de HTML WORLD): misma query + KAM / pais / GB; mismo criterio (no corta la sync).
+from recurrencia_sync import build_recurrencia_agencias, AGENCIAS_FILE_NAME
+try:
+    recurrencia_ag_payload = build_recurrencia_agencias(fetch, recurrencia_payload)
+except Exception as e:
+    print(f"  WARN Recurrencia por agencia failed: {e} — queda el {AGENCIAS_FILE_NAME} anterior en Drive")
+    recurrencia_ag_payload = None
 
 print("\n--- Overs Media Sales (P&L Dashboard B2B > Marketing & Media Investment) ---")
 # Overs (sobrecomision) por mes negociado, real y forecast, en USD. La query es copia del modelo Metabase 94359 con el filtro de la
@@ -2828,6 +2835,13 @@ elif recurrencia_payload is not None:
         upload_recurrencia(recurrencia_payload, _get_drive_service())
     except Exception as e:
         print(f"  WARN no se pudo subir {RECUR_FILE_NAME}: {e}")
+if recurrencia_ag_payload is not None and DRY_RUN_DIR:
+    upload_to_drive(json.dumps(recurrencia_ag_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), AGENCIAS_FILE_NAME)
+elif recurrencia_ag_payload is not None:
+    try:
+        upload_recurrencia(recurrencia_ag_payload, _get_drive_service(), file_name=AGENCIAS_FILE_NAME)
+    except Exception as e:
+        print(f"  WARN no se pudo subir {AGENCIAS_FILE_NAME}: {e}")
 if overs_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(overs_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), OVERS_FILE_NAME)
 elif overs_payload is not None:
@@ -2941,6 +2955,37 @@ try:
         upload_to_drive(json.dumps(_hw_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), _hw.FILE_NAME)
 except (Exception, SystemExit) as e:
     print(f"  WARN HTML WORLD fallo ({e}) — queda el html_world.json anterior en Drive")
+
+# HTML WORLD > Venta: los mismos JSON de la pestaña Venta del tablero de API (daily, venta_mtd, venta_mensual, daily_agencia, ajustes) del canal HTML,
+# en un solo archivo (html_venta.json). Opcional y aparte: si falla (o no cuadra) queda el html_venta.json anterior y el resto de la sync sigue.
+print("\n--- HTML WORLD: Venta ---")
+try:
+    import html_world_sync as _hwv
+    _hv_payload, _hv_lineas = _hwv.armar_venta(fetch, globals(), YESTERDAY)
+    _hwv.validar_venta(_hv_payload)
+    print("\n".join(_hv_lineas))
+    upload_to_drive(json.dumps(_hv_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), _hwv.VENTA_FILE_NAME)
+    _hv_daily = _hv_payload["daily"]   # lo único que usa Producto (control de totales); el resto se libera (memoria del contenedor de Ownia)
+    del _hv_payload
+except (Exception, SystemExit) as e:
+    print(f"  WARN HTML WORLD Venta fallo ({e}) — queda el html_venta.json anterior en Drive")
+
+# HTML WORLD > Producto: los rankings de la pestaña Producto del tablero de API (producto.json, producto_meses.json, producto_mes_1..4.json) del canal HTML,
+# en un solo archivo (html_producto.json). Opcional y aparte (~25-30 min): si falla, no cuadra contra el daily.json de la venta (o la venta falló y no
+# hay con qué controlar) queda el html_producto.json anterior y el resto de la sync sigue. HTML_PRODUCTO_MESES=0 lo saltea.
+print("\n--- HTML WORLD: Producto ---")
+try:
+    import html_world_sync as _hwp
+    if _hwp.MESES_PRODUCTO <= 0:
+        print("  HTML_PRODUCTO_MESES=0: Producto salteado")
+    else:
+        _hp_payload, _hp_lineas = _hwp.armar_producto(fetch, globals(), YESTERDAY, daily=globals().get("_hv_daily"), exigir_control=True)
+        _hwp.validar_producto(_hp_payload)
+        print("\n".join(_hp_lineas))
+        upload_to_drive(json.dumps(_hp_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), _hwp.PRODUCTO_FILE_NAME)
+        del _hp_payload
+except (Exception, SystemExit) as e:
+    print(f"  WARN HTML WORLD Producto fallo ({e}) — queda el html_producto.json anterior en Drive")
 
 # okr.json (OKR del Hub + KR Global B2B API del Daily/Tracker) toma de daily_b2b2c_data.json los
 # actuals que salen del Datalake (hoteles directos, Unique Buyers, Hunting/Existing): se regenera acá

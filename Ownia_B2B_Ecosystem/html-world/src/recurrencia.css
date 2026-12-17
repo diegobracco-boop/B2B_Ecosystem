@@ -1,0 +1,23 @@
+/* Pestaña Recurrencia: tarjetas, medidor, grilla de semanas por agencia. Reutiliza las variables y clases de .vt (index.css) y de Producto (producto.css) */
+.vt .kpi-card.accent-red::before { background: var(--danger); }
+.vt .kpi-card.accent-green::before { background: var(--success); }
+.vt button.kpi-card { text-align: left; font: inherit; color: inherit; }
+.vt .kpi-card:disabled { opacity: .45; cursor: not-allowed; }
+.vt .rc-meter { flex-basis: 100%; height: 3px; margin-top: 6px; background: var(--elevated); border-radius: 2px; overflow: hidden; }
+.vt .rc-meter b { display: block; height: 100%; border-radius: 2px; }
+.vt .rc-cols { align-items: stretch; }
+.vt .rc-chart { height: 250px; }
+.vt table.rc-table th:first-child, .vt table.rc-table td:first-child { min-width: 120px; }
+.vt table.rc-table td.rc-txt { font-family: var(--font); font-size: 11px; color: var(--text-2); max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.vt table.rc-table td.rc-txt.st-good, .vt table.rc-table td.rc-txt.st-warn, .vt table.rc-table td.rc-txt.st-bad { font-weight: 700; }
+.vt table.rc-ag th:not(:first-child), .vt table.rc-ag td:not(:first-child) { text-align: left; }
+.vt table.rc-ag th:nth-child(5), .vt table.rc-ag td:nth-child(5) { text-align: right; }
+.vt table.rc-ag td:first-child { max-width: 280px; }
+.vt .rc-wk-h small { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.vt .rc-wk { white-space: nowrap; }
+.vt .rc-grid { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
+.vt .rc-sq { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--elevated); }
+.vt .rc-sq.on { background: var(--primary); }
+.vt .rc-sq.rc-next { margin-left: 6px; background: transparent; border: 1px dashed var(--pill-bd-2); }
+.vt .rc-sq.rc-next.on { background: var(--secondary); border-color: var(--secondary); opacity: .7; }
+.vt .rc-n { margin-left: 8px; font-family: var(--mono); font-size: 11px; color: var(--text-3); }

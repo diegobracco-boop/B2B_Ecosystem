@@ -9,12 +9,18 @@
 // - Agencias (2), KAMs (5), medios de pago (3, mensual), cuotas y Top N de productos: salen de html_world.json (Drive) vía server/html-world-agencias.js.
 //   Si algún bloque no llega, `disponibilidad` lo dice y el tablero lo muestra como "sin datos" (sin inventar). Si html_world.json está atrasado
 //   (su `hasta` es anterior al fin del último mes cerrado del P&L), las pestañas 2, 3, 5 y 6 pasan a 'parcial' y se agrega un faltante.
+// - Venta (2026-12-17): html_venta.json (Daily_Dashboard/html_world_sync.py, bloque "Venta HTML") = los JSON de la pestaña Venta del tablero de API
+//   (daily, venta_mtd, venta_mensual, daily_agencia, ajustes; contrato en Dashboard_Managerial_B2B/b2b-api/data/CONTRACT.md) del canal HTML. Va en la
+//   respuesta como `venta` (+ disponibilidad.venta); venta_mtd.oc se completa acá con el P&L contable (canal MIN, nominal). HTML_VENTA_DIR = carpeta
+//   local con daily.json, venta_mtd.json, venta_mensual.json, daily_agencia.json, ajustes.json (nombres del API), solo para validar.
 // Estado de cada pestaña en `disponibilidad` ('real' | 'parcial' | 'sin_datos') + `faltantes`: así la UI y el equipo ven qué falta.
 const fs = require('fs');
+const path = require('path');
 const embudo = require('./embudo-b2b');
 const { agregarHtmlWorld, ocPorMesPaisDesdeMarkets } = require('./html-world-agencias');
 const { crearOrganic, gestionApi, detectarCierre, BASE_ORGANIC, ymFiscal, FY_INI } = require('./html-world-bases');
 const { fxDesdeXlsx, FX_FILE_ID } = require('./pnl-fx');
+const { cargarRecurrencia } = require('./html-world-recurrencia');
 const DAILY_FOLDER_ID = '1lWzfqweyV6Kz1ERkL85ikFcmzmKwGwwh';
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -149,6 +155,83 @@ function cargarAgencias(fileStore, cerrados, { pnlMarkets = null, pnlKey = '' } 
   return CACHE_AG.out;
 }
 
+// html_venta.json → { daily, venta_mtd, venta_mensual, daily_agencia, ajustes } (cada clave ya viene en el formato de su JSON del API). null si no hay.
+const VENTA_CLAVES = ['daily', 'venta_mtd', 'venta_mensual', 'daily_agencia', 'ajustes'];
+let CACHE_VENTA = { key: null, out: null };
+function cargarVenta(fileStore) {
+  const f = fileStore && fileStore.findByName ? fileStore.findByName(DAILY_FOLDER_ID, 'html_venta.json')[0] : null;
+  if (f) {
+    const key = `${f.meta.updatedAt}:${f.meta.sha256 || f.buf.length}`;
+    if (CACHE_VENTA.key !== key) {
+      const j = JSON.parse(f.buf.toString('utf8'));
+      const out = {}; for (const k of VENTA_CLAVES) if (j[k]) out[k] = j[k];
+      if (j.omitido) out.omitido = j.omitido;
+      CACHE_VENTA = { key, out: out.daily && out.venta_mtd && out.venta_mensual ? out : null };
+    }
+    return CACHE_VENTA.out;
+  }
+  const dir = process.env.HTML_VENTA_DIR;
+  if (dir && fs.existsSync(dir)) {
+    const arch = VENTA_CLAVES.map((k) => [k, require('path').join(dir, k + '.json')]).filter(([, a]) => fs.existsSync(a));
+    const key = 'local:' + arch.map(([, a]) => { const st = fs.statSync(a); return st.size + ':' + st.mtimeMs; }).join('|');
+    if (CACHE_VENTA.key !== key) {
+      const out = {}; for (const [k, a] of arch) out[k] = JSON.parse(fs.readFileSync(a, 'utf8'));
+      CACHE_VENTA = { key, out: out.daily && out.venta_mtd && out.venta_mensual ? out : null };
+    }
+    return CACHE_VENTA.out;
+  }
+  return null;
+}
+
+// html_producto.json → { actual (producto.json del API), meses_idx (producto_meses.json), meses: { producto_mes_N: <producto_mes_N.json> } } (2026-12-17; ver
+// Daily_Dashboard/html_world_sync.py, sección "Producto", y HTML_WORLD_DATA.md §8). null si no hay. HTML_PRODUCTO_DIR = carpeta local con producto.json,
+// producto_meses.json y producto_mes_N.json (nombres del API), solo para validar.
+let CACHE_PROD = { key: null, out: null };
+const prodValido = (o) => (o && o.actual && o.actual.hoteles && o.actual.dic && o.meses_idx && o.meses ? o : null);
+function cargarProducto(fileStore) {
+  const f = fileStore && fileStore.findByName ? fileStore.findByName(DAILY_FOLDER_ID, 'html_producto.json')[0] : null;
+  if (f) {
+    const key = `${f.meta.updatedAt}:${f.meta.sha256 || f.buf.length}`;
+    if (CACHE_PROD.key !== key) {
+      const j = JSON.parse(f.buf.toString('utf8'));
+      CACHE_PROD = { key, out: prodValido({ actual: j.actual, meses_idx: j.meses_idx, meses: j.meses }) };
+    }
+    return CACHE_PROD.out;
+  }
+  const dir = process.env.HTML_PRODUCTO_DIR;
+  if (dir && fs.existsSync(path.join(dir, 'producto.json'))) {
+    const nombres = fs.readdirSync(dir).filter((n) => /^producto_mes_\d+\.json$/.test(n)).sort();
+    const arch = ['producto.json', 'producto_meses.json', ...nombres].filter((n) => fs.existsSync(path.join(dir, n)));
+    const key = 'local:' + arch.map((n) => { const st = fs.statSync(path.join(dir, n)); return n + ':' + st.size + ':' + st.mtimeMs; }).join('|');
+    if (CACHE_PROD.key !== key) {
+      const leer = (n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+      const meses = {}; for (const n of nombres) meses[n.slice(0, -5)] = leer(n);
+      CACHE_PROD = { key, out: prodValido({ actual: leer('producto.json'), meses_idx: arch.includes('producto_meses.json') ? leer('producto_meses.json') : { meta: { meses: [] } }, meses }) };
+    }
+    return CACHE_PROD.out;
+  }
+  return null;
+}
+
+// venta_mtd.oc (OC contable mensual, solo meses cerrados, sin apertura por agencia): del P&L contable del canal MIN (pnl().markets + OPS+RG), nominal.
+// Mismo formato que `oc` de venta_mtd.json del API: meses (año fiscal en curso, hasta el último cierre) y meses_ly (los mismos meses un año antes).
+function ocContable(p, uc) {
+  if (!p || !uc || !p.markets) return null;
+  const ult = Math.floor((+uc.slice(0, 4) - 2026) * 12 + (+uc.slice(5, 7) - 4));   // índice fiscal (abr = 0) del último mes cerrado
+  if (ult < 0) return null;
+  const suma = (suf) => (k, i) => Object.values(p.markets).concat(p.ops ? [p.ops] : []).reduce((a, m) => a + ((m[k + suf] || [])[i] || 0), 0);
+  const cy = suma('27'), ly = suma('26');
+  const ym = (anio0, i) => { const t = 3 + i; return `${anio0 + Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
+  const cols = ['mes', 'oc', 'nr', 'gb'];
+  const meses = [], mesesLy = [];
+  for (let i = 0; i <= Math.min(ult, 11); i++) {
+    meses.push([ym(2026, i), Math.round(cy('oc', i)), Math.round(cy('nr', i)), Math.round(cy('gb', i))]);
+    mesesLy.push([ym(2025, i), Math.round(ly('oc', i)), Math.round(ly('nr', i)), Math.round(ly('gb', i))]);
+  }
+  return { fuente: 'P&L contable (consolidador), LoB b2b canal min (HTML), nominal', ultimo_cierre: meses.length ? meses[meses.length - 1][0] : null,
+    meses: { cols, rows: meses }, meses_ly: { cols, rows: mesesLy } };
+}
+
 let CACHE = { key: null, out: null };
 
 // Avisos que se levantan cuando llega html_world.json (agencias por comisión, Top productos, cuotas)
@@ -165,10 +248,10 @@ function finMesCerrado(uc) {
 
 async function htmlWorldApi(fileStore, params, { log = () => {}, pnlFuente = null, hoy = new Date().toISOString().slice(0, 10) } = {}) {   // eslint-disable-line
   const faltantes = [];
-  const disp = { 1: 'sin_datos', 2: 'sin_datos', 3: 'sin_datos', 4: 'sin_datos', 5: 'sin_datos', 6: 'sin_datos', 7: 'sin_datos' };
+  const disp = { 1: 'sin_datos', 2: 'sin_datos', 3: 'sin_datos', 4: 'sin_datos', 5: 'sin_datos', 6: 'sin_datos', 7: 'sin_datos', venta: 'sin_datos', producto: 'sin_datos', recurrencia: 'sin_datos' };
   const out = { generadoEn: new Date().toISOString(), fuente: 'ecosystem', disponibilidad: disp, faltantes };
   if (process.env.HTML_WORLD_FUENTE === 'drive') pnlFuente = fuenteDesdeStore(fileStore);
-  let org = null; let ucFinal = null; let pnlKeyAg = '';
+  let org = null; let ucFinal = null; let pnlKeyAg = ''; let pnlNominal = null;
   if (!pnlFuente) { faltantes.push('P&L contable: el consolidador no está configurado en este server'); }
   else {
     await pnlFuente.listo();   // 503 con el motivo si no hay datos: no se cae al mock en silencio
@@ -190,7 +273,7 @@ async function htmlWorldApi(fileStore, params, { log = () => {}, pnlFuente = nul
       if (o) { const q = pnl(pnlFuente, o.conv); p.organic = { markets: q.markets, ops: q.ops }; }
       CACHE = { key, out: p };
     }
-    org = p.org; ucFinal = p.meta.ultimoCerrado; pnlKeyAg = `${key}|${ucFinal}`;
+    pnlNominal = p; org = p.org; ucFinal = p.meta.ultimoCerrado; pnlKeyAg = `${key}|${ucFinal}`;
     Object.assign(out, { meta: p.meta, markets: p.markets, ops: p.ops });
     if (p.organic) {
       out.organic = { disponible: true, base: BASE_ORGANIC, regla: 'USD nominal × TC real del mes / TC Budget FY27 del mes, por país (FX del consolidador). LY: al TC Budget del mismo mes fiscal FY27. Países sin TC quedan nominales; OPS + RG con el TC de Brasil',
@@ -239,6 +322,56 @@ async function htmlWorldApi(fileStore, params, { log = () => {}, pnlFuente = nul
       faltantes.push('Pestañas 2 y 5 (agencias, Pareto, KAMs) y Top productos / cuotas: falta html_world.json en el almacén (correr Daily_Dashboard/html_world_sync.py --upload)');
     }
   } catch (e) { log({ level: 'error', msg: 'html-world: sin html_world.json', error: e.message }); faltantes.push('html_world.json: ' + e.message); }
+  // Venta (pestaña "Venta"): html_venta.json, mismo formato que el tablero de API. Opcional: sin el archivo, `venta` no va y queda el aviso.
+  try {
+    const v = cargarVenta(fileStore);
+    if (v) {
+      const oc = ocContable(pnlNominal, ucFinal);
+      out.venta = { ...v, venta_mtd: { ...v.venta_mtd, oc } };
+      disp.venta = 'real';
+      const corte = v.venta_mtd.meta && v.venta_mtd.meta.corte ? String(v.venta_mtd.meta.corte).slice(0, 10) : null;
+      const limite = new Date(Date.parse(hoy + 'T00:00:00Z') - 2 * 86400000).toISOString().slice(0, 10);
+      if (!corte || corte < limite) { disp.venta = 'parcial'; faltantes.push(`Venta: html_venta.json atrasado (corte ${corte || 's/d'}). Correr "Actualizar reales"`); }
+      if (!oc) faltantes.push('Venta: sin OC contable (falta el P&L contable en este server): el bloque oc de venta_mtd queda vacío');
+      if (!v.ajustes) faltantes.push('Venta: html_venta.json sin ajustes (switches Organic y COI Brasil deshabilitados)');
+      else if (!v.ajustes.fx) faltantes.push('Venta: sin tipos de cambio en html_venta.json (switch Organic deshabilitado)');
+      if (!v.daily_agencia) faltantes.push('Venta: ' + ((v.omitido && v.omitido.daily_agencia) || 'html_venta.json sin daily_agencia (el gráfico diario y el D-1 no responden al filtro de agencias)'));
+    } else {
+      faltantes.push('Venta: falta html_venta.json en el almacén (correr Daily_Dashboard/html_world_sync.py --solo-venta --upload, o "Actualizar reales")');
+    }
+  } catch (e) { log({ level: 'error', msg: 'html-world: sin html_venta.json', error: e.message }); faltantes.push('Venta: html_venta.json — ' + e.message); }
+  // Producto (pestaña "Producto"): html_producto.json, mismo formato que producto.json / producto_meses.json / producto_mes_N.json del tablero de API. Opcional.
+  try {
+    const pr = cargarProducto(fileStore);
+    if (pr) {
+      out.producto = pr;
+      disp.producto = 'real';
+      const corte = pr.actual.meta && pr.actual.meta.corte ? String(pr.actual.meta.corte).slice(0, 10) : null;
+      const limite = new Date(Date.parse(hoy + 'T00:00:00Z') - 2 * 86400000).toISOString().slice(0, 10);
+      if (!corte || corte < limite) { disp.producto = 'parcial'; faltantes.push(`Producto: html_producto.json atrasado (corte ${corte || 's/d'}). Correr "Actualizar reales"`); }
+      const cmp = pr.actual.meta && pr.actual.meta.compactado;
+      if (cmp) faltantes.push(`Producto: rankings compactados por tamaño (totales exactos): top ${cmp.tops.hotel} hoteles, ${cmp.tops.cadena} cadenas, ${cmp.tops.ag} agencias (el resto en filas "Otros ..." / "OTRAS|<kam>"; el filtro de Agencia solo es exacto para las top)`);
+    } else {
+      faltantes.push('Producto: falta html_producto.json en el almacén (correr Daily_Dashboard/html_world_sync.py --solo-producto --upload, o "Actualizar reales")');
+    }
+  } catch (e) { log({ level: 'error', msg: 'html-world: sin html_producto.json', error: e.message }); faltantes.push('Producto: html_producto.json — ' + e.message); }
+  // Recurrencia (pestaña "Recurrencia"): recurrencia_agencias.json + recurrencia_b2b.json + target de Input_OKR (server/html-world-recurrencia.js). Opcional.
+  try {
+    const rc = cargarRecurrencia(fileStore);
+    if (rc) {
+      out.recurrencia = rc;
+      disp.recurrencia = 'real';
+      const ult = rc.agencias.cortes[rc.agencias.cortes.length - 2];   // última semana cerrada
+      const limite = new Date(Date.parse(hoy + 'T00:00:00Z') - 9 * 86400000).toISOString().slice(0, 10);
+      if (!ult || ult.semana_hasta < limite) { disp.recurrencia = 'parcial'; faltantes.push(`Recurrencia: recurrencia_agencias.json atrasado (última semana cerrada ${ult ? ult.semana_hasta : 's/d'}). Correr "Actualizar reales"`); }
+      const ctl = rc.agencias.meta && rc.agencias.meta.control;
+      if (ctl && ctl.ok === false) { disp.recurrencia = 'parcial'; faltantes.push('Recurrencia: el detalle por agencia no cuadra con recurrencia_b2b.json — ' + ctl.diferencias.slice(0, 3).join('; ')); }
+      if (!rc.targets) faltantes.push('Recurrencia: sin target (Input_OKR): ' + (rc.errTargets || 's/d'));
+      if (!rc.serie) faltantes.push('Recurrencia: sin recurrencia_b2b.json (la evolución semanal no se muestra)');
+    } else {
+      faltantes.push('Recurrencia: falta recurrencia_agencias.json en el almacén (correr Daily_Dashboard/recurrencia_sync.py, o "Actualizar reales")');
+    }
+  } catch (e) { log({ level: 'error', msg: 'html-world: sin recurrencia', error: e.message }); faltantes.push('Recurrencia: ' + e.message); }
   // Base gestión (fecha de reserva) de la Pestaña 1: daily_b2b_data.json, que se actualiza solo con "Actualizar reales"
   if (ucFinal) {
     try {
@@ -260,4 +393,4 @@ async function htmlWorldApi(fileStore, params, { log = () => {}, pnlFuente = nul
   return out;
 }
 
-module.exports = { htmlWorldApi, agregar, idxFiscal, PAIS };
+module.exports = { htmlWorldApi, agregar, idxFiscal, PAIS, cargarVenta, cargarProducto, ocContable };

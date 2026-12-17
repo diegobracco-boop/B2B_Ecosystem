@@ -1,4 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { VentaTab, PnlContableTab, VentaFilterPanel, EvolFilterPanel, EvolCards, EvolMarketTable, useVenta, setVentaRaw, loadVentaDev, parseTab1Query, ventaChips } from './Venta.tsx';
+import { ProductoTab, ProductoFilterPanel, useProducto, setProductoRaw, productoActiveCount, parseProductoQuery } from './Producto.tsx';
+import { RecurrenciaTab, RecurrenciaFilterPanel, useRecurrencia, setRecurrenciaRaw, recurrenciaActiveCount, parseRecurrenciaQuery } from './Recurrencia.tsx';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -560,8 +563,13 @@ const loadLiveData = async () => {
   try {
     const r = await fetch(HW_BASE + '/data', { credentials: 'same-origin' });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
-    hydrateLive(await r.json());
+    const live = await r.json();
+    setRecurrenciaRaw(live.recurrencia);   // pestaña Recurrencia (agencias que compran ≥ 3 de las últimas 4 semanas)
+    setProductoRaw(live.producto);   // pestaña Producto: { actual, meses_idx, meses } (los 7 productos del canal HTML + meses cerrados)
+    setVentaRaw(live.venta);   // pestaña Venta (tablas del contrato de API filtradas a HTML); va antes que el P&L para no depender de él. Si no llega, loadVentaDev prueba fixtures locales
+    hydrateLive(live);
   } catch (e) { DATA_STATE.error = e.message || String(e); }
+  await loadVentaDev(HW_BASE);
 };
 
 export { loadLiveData, DATA_STATE };
@@ -837,7 +845,26 @@ const CANONICAL_VOCAB = [
   'comparar', 'waterfall', 'alerta', 'ranking', 'simular', 'eficiencia', 'embudo',
   'agencias', 'pareto', 'pagos', 'cuotas', 'productos', 'hoteles', 'vuelos', 'actividades',
   'kams', 'comisiones', 'glosario', 'ficha', 'resumen', 'mensual',
+  // Filtros de la pestaña Venta (Resumen / Evolución): corrección de tipeo
+  'presupuesto', 'budget', 'forecast', 'reconocimiento', 'gestion', 'organic', 'nominal', 'proveedor', 'conector', 'director',
+  'destino', 'latam', 'semanal', 'diario', 'trimestre', 'evolucion', 'copiloto', 'ejecutivos', 'agencia', 'producto', 'seguros',
+  'alquileres', 'bundles', 'contable', 'ecuador', 'uruguay', 'paraguay', 'globales',
+  // Producto (pestaña 8): rankings, vistas, filtros
+  'cadena', 'cadenas', 'aerolineas', 'aerolinea', 'rutas', 'independientes', 'rankings', 'participacion', 'traslados', 'excursiones', 'mercado', 'relativo', 'peso',
+  'autos', 'seguros', 'paquetes', 'alquileres', 'rentals', 'empresa', 'plan', 'planes', 'aseguradora', 'modelo', 'propiedad', 'componente', 'insurance', 'packages',
 ];
+
+// Vocabulario dinámico (agencias, KAM, directores, proveedores, productos, destinos, medios de pago reales de la data): estas palabras no se
+// "corrigen" hacia el vocabulario fijo (ej. un KAM llamado "marcia" no se convierte en "margen") y los typos a 1 letra se reparan hacia ellas.
+const DYN_VOCAB = new Set();
+const registerDynamicVocab = (words) => {
+  (words || []).forEach((raw) => {
+    stripAccents(String(raw || ''))
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 4 && !/^\d+$/.test(w))
+      .forEach((w) => DYN_VOCAB.add(w));
+  });
+};
 
 const damerauLevenshtein = (a, b) => {
   const m = a.length;
@@ -1015,6 +1042,11 @@ const classifyQueryHybrid = (rawQuery = '', memory = null) => {
       normalizedTokens.push(target);
       return;
     }
+    // Palabra conocida de la data (agencia, KAM, proveedor, destino…): se respeta tal cual
+    if (DYN_VOCAB.has(tok)) {
+      normalizedTokens.push(tok);
+      return;
+    }
     // Fuzzy Damerau-Levenshtein para palabras >= 4 letras que no estén en vocabulario exacto
     if (tok.length >= 4 && !CANONICAL_VOCAB.includes(tok) && !/^\d+$/.test(tok)) {
       let bestWord = null;
@@ -1025,6 +1057,14 @@ const classifyQueryHybrid = (rawQuery = '', memory = null) => {
         if (d <= maxAllowed && d < bestDist) {
           bestDist = d;
           bestWord = cand;
+        }
+      }
+      if (!bestWord && tok.length >= 7 && /^[a-z]+$/.test(tok)) {
+        for (const cand of DYN_VOCAB) {
+          if (cand.length >= 7 && Math.abs(cand.length - tok.length) <= 1 && damerauLevenshtein(tok, cand) === 1) {
+            bestWord = cand;
+            break;
+          }
         }
       }
       if (bestWord) {
@@ -4886,105 +4926,6 @@ const YoYBadge = ({ value, darkMode, size = 'sm' }) => {
 };
 
 // Gráfico Principal Mensual (Recharts ComposedChart: Barras Real + Barras Rayadas RR + Línea LY)
-// Card KPI de Tab 1 con pill MTD / YTD.
-// MTD = último mes real cerrado (Nov, índice 7) vs mismo mes LY · YTD = Abr–Nov (índices 0..7) vs LY.
-const lastClosedIdx = () => CLOSED_N - 1;   // último mes real cerrado (lo fija hydrateLive)
-const KpiPeriodCard = ({ metric, monthlySeries, darkMode }) => {
-  const [period, setPeriod] = useState('mtd'); // MTD es la vista principal
-  const label = { gb: 'GB', nr: 'NR', oc: METRIC_META.oc.short }[metric];   // base gestión: 'FVM'
-  const pick = (key, field) => {
-    const rows = monthlySeries[key] || [];
-    if (period === 'mtd') return rows[lastClosedIdx()]?.[field] ?? 0;
-    return rows.slice(0, lastClosedIdx() + 1).reduce((s, r) => s + (r[field] || 0), 0);
-  };
-  const cur = pick(metric, 'fy27');
-  const ly = pick(metric, 'fy26');
-  const yoy = calcYoY(cur, ly);
-  const delta = cur - ly;
-  const monthLabel = monthlySeries[metric]?.[lastClosedIdx()]?.month || 'Nov';
-
-  // Ratio de apoyo: Take Rate en NR, Margen OC/NR en OC, Ticket en GB
-  let ratio = null;
-  if (metric === 'nr') {
-    const gb = pick('gb', 'fy27');
-    const gbLy = pick('gb', 'fy26');
-    ratio = { label: 'Take Rate', cur: gb ? cur / gb : null, ly: gbLy ? ly / gbLy : null, kind: 'pct' };
-  } else if (metric === 'oc') {
-    const nr = pick('nr', 'fy27');
-    const nrLy = pick('nr', 'fy26');
-    ratio = { label: 'Margen ' + METRIC_META.oc.short + '/NR', cur: nr ? cur / nr : null, ly: nrLy ? ly / nrLy : null, kind: 'pct' };
-  } else {
-    const ord = pick('ord', 'fy27');
-    const ordLy = pick('ord', 'fy26');
-    ratio = { label: 'Ticket', cur: ord ? cur / ord : null, ly: ordLy ? ly / ordLy : null, kind: 'usd' };
-  }
-  const fmtRatio = (v) => (v === null ? '–' : ratio.kind === 'pct' ? formatPct(v) : formatUSD(v, false));
-
-  return (
-    <div
-      className={`rounded-2xl border p-4 ${
-        darkMode ? 'bg-slate-900/90 border-slate-800 shadow-lg shadow-black/20' : 'bg-white border-slate-200/90 shadow-sm'
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          {label} {period === 'mtd' ? `MTD · ${monthLabel}` : `YTD · ${YTD_TXT}`}
-        </span>
-        <div
-          role="group"
-          aria-label={`Período ${label}`}
-          className={`inline-flex p-0.5 rounded-full border text-[10.5px] font-semibold ${
-            darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-100 border-slate-200'
-          }`}
-        >
-          {['mtd', 'ytd'].map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPeriod(p)}
-              aria-pressed={period === p}
-              className={`px-2.5 py-0.5 rounded-full uppercase transition-colors cursor-pointer ${
-                period === p
-                  ? 'bg-indigo-600 text-white'
-                  : darkMode
-                  ? 'text-slate-400 hover:text-slate-200'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="mt-2.5 flex items-center justify-between gap-2">
-        <span className={`text-2xl font-bold tracking-tight tabular-nums ${cur < 0 ? 'text-rose-400' : ''}`}>
-          {formatUSD(cur)}
-        </span>
-        <YoYBadge value={yoy} darkMode={darkMode} />
-      </div>
-      <div
-        className={`mt-2.5 pt-2 border-t flex items-center justify-between text-xs tabular-nums ${
-          darkMode ? 'border-slate-800 text-slate-400' : 'border-slate-100 text-slate-500'
-        }`}
-      >
-        <span>LY: {formatUSD(ly)}</span>
-        <span className={`font-semibold ${delta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-          Δ {formatDeltaUSD(delta)}
-        </span>
-      </div>
-      <div className={`mt-1.5 flex items-center justify-between text-xs tabular-nums ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-        <span>{ratio.label}</span>
-        <span>
-          <span className={`font-semibold ${ratio.cur !== null && ratio.cur < 0 ? 'text-rose-400' : darkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-            {fmtRatio(ratio.cur)}
-          </span>{' '}
-          <span className="text-[11px]">(LY {fmtRatio(ratio.ly)})</span>
-        </span>
-      </div>
-    </div>
-  );
-};
-
 // Redondea hacia arriba a un valor "lindo" × 10^n (ejes con ticks parejos)
 const niceCeil = (v) => {
   if (!Number.isFinite(v) || v <= 0) return 0;
@@ -4996,25 +4937,29 @@ const niceCeil = (v) => {
 const MonthlyEvolutionChart = ({
   monthlySeries,
   metric,
-  onMetricChange,
+  compare = 'bgt',
   darkMode,
   countryLabel,
+  rangeFrom = 0,
+  rangeTo = 11,
 }) => {
   const currentMeta = METRIC_META[metric] || METRIC_META.gb;
   const data = monthlySeries[metric];
-  // Comparación de la serie FY27 contra LY, BGT, FC1, RR o LRR
-  const [compare, setCompare] = useState('ly');
-  const cmpMeta = SCENARIO_META[compare];
-  const cmpKey = compare === 'ly' ? 'fy26' : compare;
-  // Con RR la línea ya es la proyección: las barras quedan solo con los meses reales
+  // Siempre 3 series: barras de actuals (RR en meses futuros), barras de la meta elegida (Budget por defecto) y LY como línea.
+  const cmpKey = SCENARIO_META[compare] && compare !== 'ly' ? compare : 'bgt';
+  const cmpMeta = SCENARIO_META[cmpKey];
+  const cLy = '#f59e0b';
+  const cBar = '#6366f1', cCmpBar = darkMode ? 'rgba(107,107,125,.3)' : 'rgba(0,0,0,.12)', cCmpBdr = darkMode ? 'rgba(107,107,125,.6)' : 'rgba(0,0,0,.28)';
+  // En los meses de Run Rate la barra de actuals es el RR (fy27 ya trae real + RR)
   const chartData = data.map((d) => {
     const cmp = d[cmpKey];
     return {
       ...d,
-      bar: compare === 'rr' && d.isRR ? null : d.fy27,
+      bar: d.fy27,
       cmp,
       cmpDelta: cmp === null || cmp === undefined ? null : d.fy27 - cmp,
       cmpVar: cmp === null || cmp === undefined ? null : calcYoY(d.fy27, cmp),
+      lyVar: calcYoY(d.fy27, d.fy26),
     };
   });
 
@@ -5059,7 +5004,7 @@ const MonthlyEvolutionChart = ({
           </div>
           <div className="flex items-center justify-between gap-6">
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: cmpMeta.color }} />
+              <span className="w-2.5 h-2.5 rounded-xs inline-block border" style={{ background: cCmpBar, borderColor: cCmpBdr }} />
               {cmpMeta.label}:
             </span>
             <span className="font-semibold">{d.cmp === null || d.cmp === undefined || Number.isNaN(d.cmp) ? 's/d' : currentMeta.format(d.cmp)}</span>
@@ -5069,6 +5014,16 @@ const MonthlyEvolutionChart = ({
             <div className="flex items-center gap-1.5">
               <span className="font-medium">{d.cmpDelta === null || d.cmpDelta === undefined || Number.isNaN(d.cmpDelta) ? 's/d' : currentMeta.deltaFmt(d.cmpDelta)}</span>
               <YoYBadge value={d.cmpVar} darkMode={darkMode} size="xs" />
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-6">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-0.5 inline-block" style={{ background: cLy }} />
+              LY:
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="font-semibold">{d.fy26 === null || d.fy26 === undefined || Number.isNaN(d.fy26) ? 's/d' : currentMeta.format(d.fy26)}</span>
+              <YoYBadge value={d.lyVar} darkMode={darkMode} size="xs" />
             </div>
           </div>
         </div>
@@ -5084,108 +5039,35 @@ const MonthlyEvolutionChart = ({
           : 'bg-white border-slate-200/90 shadow-sm'
       }`}
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className={`text-base font-semibold tracking-tight ${darkMode ? 'text-white' : 'text-slate-900'}`}>
-              Evolución Mensual FY27 vs {cmpMeta.short} · {currentMeta.label}
-            </h2>
-            <span
-              className={`text-xs font-semibold px-2.5 py-0.5 rounded-md ${
-                darkMode ? 'bg-indigo-500/15 text-indigo-300' : 'bg-indigo-50 text-indigo-700'
-              }`}
-            >
-              {countryLabel}
-            </span>
-          </div>
-          <p className={`text-xs mt-0.5 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-            Año fiscal Abr–Mar · Barras índigo = YTD Real ({YTD_TXT}) · Barras grises rayadas = Run Rate ({RR_TXT})
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className={`text-base font-semibold tracking-tight ${darkMode ? 'text-white' : 'text-slate-900'}`}>
+            Evolución Mensual FY27 vs {cmpMeta.short} · {currentMeta.label}
+          </h2>
+          <span
+            className={`text-xs font-semibold px-2.5 py-0.5 rounded-md ${
+              darkMode ? 'bg-indigo-500/15 text-indigo-300' : 'bg-indigo-50 text-indigo-700'
+            }`}
+          >
+            {countryLabel}
+          </span>
         </div>
-
-        <div
-          className={`inline-flex p-1 rounded-xl border self-start sm:self-auto ${
-            darkMode ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200/80'
-          }`}
-        >
-          {[
-            { id: 'gb', label: 'GB' },
-            { id: 'nr', label: 'NR' },
-            { id: 'oc', label: 'OC' },
-            { id: 'ord', label: 'Órdenes' },
-          ].map((tab) => {
-            const active = metric === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => onMetricChange(tab.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  active
-                    ? darkMode
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'bg-white text-indigo-700 shadow-sm'
-                    : darkMode
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Leyenda */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 text-xs">
-        <div className="flex flex-wrap items-center gap-5">
+        <div className="flex flex-wrap items-center gap-5 text-xs">
           <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-xs bg-indigo-500 inline-block" />
-            <span className={darkMode ? 'text-slate-300' : 'text-slate-700'}>FY27 Real ({YTD_TXT})</span>
+            <span className="w-3 h-3 rounded-xs inline-block" style={{ background: cBar }} />
+            <span className="w-3 h-3 rounded-xs inline-block border border-dashed" style={{ background: 'rgba(86,38,233,.35)', borderColor: cBar }} />
+            <span className={darkMode ? 'text-slate-300' : 'text-slate-700'}>Actuals · RR</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span
-              className={`w-3 h-3 rounded-xs inline-block border border-dashed ${
-                darkMode ? 'bg-slate-700 border-slate-400' : 'bg-slate-300 border-slate-500'
-              }`}
-            />
-            <span className={darkMode ? 'text-slate-300' : 'text-slate-700'}>FY27 Run Rate ({RR_TXT})</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3.5 h-0.5 inline-block relative" style={{ background: cmpMeta.color }}>
-              <span className="w-2 h-2 rounded-full absolute -top-[3px] left-[3px]" style={{ background: cmpMeta.color }} />
-            </span>
+            <span className="w-3 h-3 rounded-xs inline-block border" style={{ background: cCmpBar, borderColor: cCmpBdr }} />
             <span className={darkMode ? 'text-slate-300' : 'text-slate-700'}>{cmpMeta.label}</span>
             {!chartData.some((d) => d.cmp !== null && d.cmp !== undefined && !Number.isNaN(d.cmp)) && (
               <span className="text-[11px] font-semibold text-amber-500" title="Este escenario no tiene dato real para el país / métrica elegidos">s/d</span>
             )}
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className={`text-[11px] font-semibold ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>Comparar vs</span>
-          <div
-            role="group"
-            aria-label="Escenario de comparación"
-            className={`inline-flex p-0.5 rounded-full border ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-100 border-slate-200'}`}
-          >
-            {['ly', 'bgt', 'fc1', 'rr', 'lrr'].map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={compare === k}
-                title={SCENARIO_META[k].label}
-                onClick={() => setCompare(k)}
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
-                  compare === k
-                    ? 'bg-indigo-600 text-white'
-                    : darkMode
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                {SCENARIO_META[k].short}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <span className="w-3.5 h-0.5 inline-block rounded" style={{ background: cLy }} />
+            <span className={darkMode ? 'text-slate-300' : 'text-slate-700'}>LY</span>
           </div>
         </div>
       </div>
@@ -5201,15 +5083,8 @@ const MonthlyEvolutionChart = ({
                 patternTransform="rotate(45 0 0)"
                 patternUnits="userSpaceOnUse"
               >
-                <rect width="6" height="6" fill={darkMode ? '#334155' : '#cbd5e1'} />
-                <line
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="6"
-                  stroke={darkMode ? '#64748b' : '#94a3b8'}
-                  strokeWidth="2.2"
-                />
+                <rect width="6" height="6" fill="rgba(99,102,241,.22)" />
+                <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(99,102,241,.75)" strokeWidth="2.2" />
               </pattern>
             </defs>
             <CartesianGrid
@@ -5235,29 +5110,24 @@ const MonthlyEvolutionChart = ({
             />
             <Tooltip content={<CustomTooltip />} cursor={{ fill: darkMode ? 'rgba(99,102,241,0.12)' : 'rgba(99,102,241,0.06)', stroke: 'none' }} />
             <ReferenceLine y={0} stroke={darkMode ? '#475569' : '#94a3b8'} strokeWidth={1} />
-            <ReferenceArea
-              x1="Dic"
-              x2="Mar"
-              fill={darkMode ? '#64748b' : '#94a3b8'}
-              fillOpacity={darkMode ? 0.08 : 0.12}
-              stroke="none"
-              ifOverflow="extendDomain"
-              label={{
-                value: `Run Rate (${RR_TXT})`,
-                position: 'top',
-                offset: 8,
-                fill: darkMode ? '#94a3b8' : '#64748b',
-                fontSize: 11,
-                fontWeight: 600,
-              }}
-            />
-            <Bar dataKey="bar" radius={[5, 5, 0, 0]} maxBarSize={38}>
+            {CLOSED_N < 12 && (
+              <ReferenceArea
+                x1={MONTHS[CLOSED_N].label}
+                x2="Mar"
+                fill={darkMode ? '#64748b' : '#94a3b8'}
+                fillOpacity={darkMode ? 0.08 : 0.12}
+                stroke="none"
+                ifOverflow="extendDomain"
+              />
+            )}
+            <Bar dataKey="bar" name="Real" radius={[5, 5, 0, 0]} maxBarSize={26}>
               {chartData.map((entry, index) => (
                 <Cell
                   key={`cell-${index}`}
                   fill={entry.isRR ? 'url(#rrStripeMain)' : '#6366f1'}
-                  stroke={entry.isRR ? (darkMode ? '#64748b' : '#94a3b8') : 'none'}
+                  stroke={entry.isRR ? '#6366f1' : 'none'}
                   strokeDasharray={entry.isRR ? '3 2' : '0'}
+                  opacity={index >= rangeFrom && index <= rangeTo ? 1 : 0.35}
                 />
               ))}
               {/* Valor sobre cada barra: real en índigo, Run Rate en gris */}
@@ -5285,16 +5155,24 @@ const MonthlyEvolutionChart = ({
                 }}
               />
             </Bar>
-            <Line
-              type="monotone"
-              dataKey="cmp"
-              stroke={cmpMeta.color}
-              strokeWidth={2.5}
-              strokeDasharray={compare === 'ly' ? undefined : '6 3'}
-              connectNulls
-              dot={{ r: 3.5, fill: darkMode ? '#0f172a' : '#ffffff', stroke: cmpMeta.color, strokeWidth: 2 }}
-              activeDot={{ r: 5.5, fill: cmpMeta.color }}
-            />
+            <Bar dataKey="cmp" name={cmpMeta.label} radius={[5, 5, 0, 0]} maxBarSize={26} fill={cCmpBar} stroke={cCmpBdr}>
+              {chartData.map((_, index) => (
+                <Cell key={`cmp-${index}`} fill={cCmpBar} stroke={cCmpBdr} opacity={index >= rangeFrom && index <= rangeTo ? 1 : 0.35} />
+              ))}
+              <LabelList
+                dataKey="cmp"
+                content={({ x, y, width, height, value }) => {
+                  if (value === null || value === undefined || Number.isNaN(value)) return null;
+                  const ty = value < 0 ? y + Math.abs(height) + 12 : y - 6;
+                  return (
+                    <text x={x + width / 2} y={ty} textAnchor="middle" fontSize={10} fontWeight={600} fill={darkMode ? '#94a3b8' : '#64748b'} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {currentMeta.format(value)}
+                    </text>
+                  );
+                }}
+              />
+            </Bar>
+            <Line type="monotone" dataKey="fy26" name="LY" stroke={cLy} strokeWidth={2} dot={{ r: 2.5, fill: cLy, stroke: cLy }} isAnimationActive={false} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -5462,271 +5340,6 @@ const MarketYoYChart = ({ marketRows, selectedCountry, onSelectCountry, darkMode
             </Bar>
           </BarChart>
         </ResponsiveContainer>
-      </div>
-    </div>
-  );
-};
-
-// Tabla Detalle por Mercado YTD (Ordenable + OPS + RG y Total fijos al pie)
-const MarketDetailTable = ({
-  marketRows,
-  opsRgRow,
-  totalRow,
-  selectedCountry,
-  onSelectCountry,
-  darkMode,
-}) => {
-  const [sortConfig, setSortConfig] = useState({ key: 'gb27', direction: 'desc' });
-
-  const handleSort = (key) => {
-    setSortConfig((prev) => ({
-      key,
-      direction: prev.key === key && prev.direction === 'desc' ? 'asc' : 'desc',
-    }));
-  };
-
-  const sortedRows = useMemo(() => {
-    const copy = [...marketRows];
-    copy.sort((a, b) => {
-      const valA = a[sortConfig.key];
-      const valB = b[sortConfig.key];
-      if (typeof valA === 'string') {
-        return sortConfig.direction === 'asc'
-          ? valA.localeCompare(valB)
-          : valB.localeCompare(valA);
-      }
-      const numA = valA ?? -Infinity;
-      const numB = valB ?? -Infinity;
-      return sortConfig.direction === 'asc' ? numA - numB : numB - numA;
-    });
-    return copy;
-  }, [marketRows, sortConfig]);
-
-  const SortIcon = ({ colKey }) => {
-    if (sortConfig.key !== colKey) {
-      return <ArrowUpDown className="w-3 h-3 opacity-35 inline ml-1" />;
-    }
-    return sortConfig.direction === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-indigo-500 inline ml-1" />
-    ) : (
-      <ArrowDown className="w-3 h-3 text-indigo-500 inline ml-1" />
-    );
-  };
-
-  const columns = [
-    { key: 'country', label: 'País', align: 'left' },
-    { key: 'gb27', label: 'GB', align: 'right' },
-    { key: 'yoyGB', label: 'YoY', align: 'right' },
-    { key: 'nr27', label: 'NR', align: 'right' },
-    { key: 'yoyNR', label: 'YoY', align: 'right' },
-    { key: 'takeRate', label: 'NR/GB', align: 'right' },
-    { key: 'oc27', label: 'OC', align: 'right' },
-    { key: 'yoyOC', label: 'YoY', align: 'right' },
-    { key: 'ocMargin', label: 'OC/NR', align: 'right' },
-    { key: 'ord27', label: 'Órdenes', align: 'right' },
-    { key: 'yoyOrd', label: 'YoY', align: 'right' },
-  ];
-
-  const renderYoYCell = (val) => {
-    if (val === null || val === undefined || Number.isNaN(val)) {
-      return <span className={darkMode ? 'text-slate-500' : 'text-slate-400'}>–</span>;
-    }
-    const isPos = val > 0.0005;
-    const isNeg = val < -0.0005;
-    return (
-      <span
-        className={`font-medium tabular-nums ${
-          isPos
-            ? darkMode
-              ? 'text-emerald-400'
-              : 'text-emerald-600'
-            : isNeg
-            ? darkMode
-              ? 'text-rose-400'
-              : 'text-rose-600'
-            : darkMode
-            ? 'text-slate-400'
-            : 'text-slate-500'
-        }`}
-      >
-        {formatYoY(val)}
-      </span>
-    );
-  };
-
-  return (
-    <div
-      className={`rounded-2xl border p-5 flex flex-col justify-between h-full transition-colors ${
-        darkMode
-          ? 'bg-slate-900/90 border-slate-800 shadow-lg shadow-black/20'
-          : 'bg-white border-slate-200/90 shadow-sm'
-      }`}
-    >
-      <div>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-          <div>
-            <h3 className={`text-base font-semibold tracking-tight ${darkMode ? 'text-white' : 'text-slate-900'}`}>
-              Detalle por Mercado · YTD ({YTD_TXT})
-            </h3>
-            <p className={`text-xs mt-0.5 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-              Ordenable por cualquier columna · Filas fijas: OPS + RG y Total B2B HTML
-            </p>
-          </div>
-          {selectedCountry !== 'Total' && (
-            <button
-              onClick={() => onSelectCountry('Total')}
-              className={`text-xs font-medium px-2.5 py-1 rounded-lg border self-start cursor-pointer transition-colors ${
-                darkMode
-                  ? 'bg-slate-800 border-slate-700 text-indigo-300 hover:bg-slate-700'
-                  : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
-              }`}
-            >
-              Ver Total ({selectedCountry} ✕)
-            </button>
-          )}
-        </div>
-
-        <div className="overflow-x-auto -mx-2 px-2">
-          <table className="w-full text-xs border-collapse">
-            <thead>
-              <tr
-                className={`border-b text-[11px] uppercase tracking-wider ${
-                  darkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'
-                }`}
-              >
-                {columns.map((col, i) => (
-                  <th
-                    key={`${col.key}-${i}`}
-                    onClick={() => handleSort(col.key)}
-                    className={`py-2.5 px-2 font-semibold cursor-pointer select-none whitespace-nowrap transition-colors ${
-                      col.align === 'left' ? 'text-left' : 'text-right'
-                    } ${darkMode ? 'hover:text-slate-200' : 'hover:text-slate-900'}`}
-                  >
-                    {col.label}
-                    <SortIcon colKey={col.key} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-
-            <tbody className={`divide-y ${darkMode ? 'divide-slate-800/80' : 'divide-slate-100'}`}>
-              {sortedRows.map((row) => {
-                const isSelected = selectedCountry === row.country;
-                return (
-                  <tr
-                    key={row.country}
-                    onClick={() => onSelectCountry(isSelected ? 'Total' : row.country)}
-                    className={`cursor-pointer transition-colors tabular-nums ${
-                      isSelected
-                        ? darkMode
-                          ? 'bg-indigo-600/20 text-white'
-                          : 'bg-indigo-50/90 text-slate-900'
-                        : darkMode
-                        ? 'hover:bg-slate-800/60 text-slate-200'
-                        : 'hover:bg-slate-50/90 text-slate-700'
-                    }`}
-                  >
-                    <td
-                      className={`py-2.5 px-2 font-semibold whitespace-nowrap ${
-                        isSelected ? 'border-l-2 border-indigo-500' : ''
-                      }`}
-                    >
-                      <span className="mr-1.5">{row.flag}</span>
-                      {row.country}
-                    </td>
-                    <td className="py-2.5 px-2 text-right font-semibold whitespace-nowrap">
-                      {formatUSD(row.gb27)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                      {renderYoYCell(row.yoyGB)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right font-medium whitespace-nowrap">
-                      {formatUSD(row.nr27)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                      {renderYoYCell(row.yoyNR)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                      {formatPct(row.takeRate)}
-                    </td>
-                    <td
-                      className={`py-2.5 px-2 text-right font-medium whitespace-nowrap ${
-                        row.oc27 < 0 ? (darkMode ? 'text-rose-400' : 'text-rose-600') : ''
-                      }`}
-                    >
-                      {formatUSD(row.oc27)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                      {renderYoYCell(row.yoyOC)}
-                    </td>
-                    <td
-                      className={`py-2.5 px-2 text-right whitespace-nowrap ${
-                        (row.ocMargin ?? 0) < 0 ? (darkMode ? 'text-rose-400' : 'text-rose-600') : ''
-                      }`}
-                    >
-                      {formatPct(row.ocMargin)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                      {formatOrders(row.ord27, true)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                      {renderYoYCell(row.yoyOrd)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-
-            <tfoot className={`border-t-2 tabular-nums ${darkMode ? 'border-slate-700' : 'border-slate-300'}`}>
-              {!opsRgRow.na && (
-              <tr className={`text-xs ${darkMode ? 'bg-slate-800/40 text-slate-400' : 'bg-slate-50/80 text-slate-500'}`}>
-                <td className="py-2.5 px-2 font-medium whitespace-nowrap">
-                  OPS + RG <span className="text-[10px] opacity-75">(Central)</span>
-                </td>
-                <td className="py-2.5 px-2 text-right">–</td>
-                <td className="py-2.5 px-2 text-right">–</td>
-                <td className={`py-2.5 px-2 text-right font-medium ${darkMode ? 'text-rose-400/90' : 'text-rose-600'}`}>
-                  {formatUSD(opsRgRow.nr27)}
-                </td>
-                <td className="py-2.5 px-2 text-right">{renderYoYCell(opsRgRow.yoyNR)}</td>
-                <td className="py-2.5 px-2 text-right">–</td>
-                <td className={`py-2.5 px-2 text-right font-medium ${darkMode ? 'text-rose-400/90' : 'text-rose-600'}`}>
-                  {formatUSD(opsRgRow.oc27)}
-                </td>
-                <td className="py-2.5 px-2 text-right">{renderYoYCell(opsRgRow.yoyOC)}</td>
-                <td className="py-2.5 px-2 text-right">–</td>
-                <td className="py-2.5 px-2 text-right">–</td>
-                <td className="py-2.5 px-2 text-right">–</td>
-              </tr>
-              )}
-
-              <tr
-                onClick={() => onSelectCountry('Total')}
-                className={`font-bold cursor-pointer transition-colors ${
-                  selectedCountry === 'Total'
-                    ? darkMode
-                      ? 'bg-indigo-600/25 text-white'
-                      : 'bg-indigo-100/70 text-slate-950'
-                    : darkMode
-                    ? 'bg-slate-800/90 text-white hover:bg-slate-800'
-                    : 'bg-slate-100 text-slate-900 hover:bg-slate-200/70'
-                }`}
-              >
-                <td className="py-3 px-2 whitespace-nowrap">Total B2B HTML</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{formatUSD(totalRow.gb27)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{renderYoYCell(totalRow.yoyGB)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{formatUSD(totalRow.nr27)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{renderYoYCell(totalRow.yoyNR)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{formatPct(totalRow.takeRate)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{formatUSD(totalRow.oc27)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{renderYoYCell(totalRow.yoyOC)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{formatPct(totalRow.ocMargin)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{formatOrders(totalRow.ord27, true)}</td>
-                <td className="py-3 px-2 text-right whitespace-nowrap">{renderYoYCell(totalRow.yoyOrd)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
       </div>
     </div>
   );
@@ -7185,6 +6798,10 @@ const TfIdfTabFilterBar = ({
   onClearSearch,
   onResetFilters,
   manualFilters = [],
+  extraPanel = null,
+  extraActiveCount = 0,
+  ventaHook = null,
+  placeholder = null,
   darkMode,
 }) => {
   const [query, setQuery] = useState('');
@@ -7198,8 +6815,29 @@ const TfIdfTabFilterBar = ({
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [filtersOpen]);
-  const activeManualCount = manualFilters.filter((mf) => mf.value !== mf.defaultValue).length;
+  const activeManualCount = (extraPanel ? 0 : manualFilters.filter((mf) => mf.value !== mf.defaultValue).length) + extraActiveCount;
   const [lastAppliedMsg, setLastAppliedMsg] = useState(null);
+
+  // Pestaña Venta: el mismo texto también se interpreta como filtros de Venta (vista, período, producto, agencia, KAM…)
+  const navRef = useRef(false);   // la última consulta cambió de pestaña: no se usa el texto restante como búsqueda de tabla
+  const prodRef = useRef(false);  // la consulta es de Producto (pestaña 8): no se aplican país/métrica/vertical/búsqueda globales
+  const applyVenta = (q) => {
+    navRef.current = false;
+    prodRef.current = false;
+    if (!ventaHook) return [];
+    const r = ventaHook.parse(q);
+    prodRef.current = !!r.isProducto;
+    if (r.actions.length) { ventaHook.apply(r); navRef.current = r.tab !== null && r.tab !== undefined; }
+    return r.actions;
+  };
+  useEffect(() => {
+    if (!ventaHook || !query || query.trim().length < 2) return undefined;
+    const t = setTimeout(() => {
+      const acts = applyVenta(query);
+      if (acts.length) setLastAppliedMsg(acts.join(' · ') + ' (en vivo)');
+    }, 450);
+    return () => clearTimeout(t);
+  }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const liveAnalysis = useMemo(() => {
     if (!query || query.trim().length < 2) return null;
@@ -7209,7 +6847,7 @@ const TfIdfTabFilterBar = ({
   // Filtrado en vivo: al dejar de tipear (450 ms) aplica país / métrica / vertical a las 6 pestañas sin esperar Enter.
   // El debounce evita saltos con prefijos parciales (ej. "co" mientras se escribe "comisiones").
   useEffect(() => {
-    if (!liveAnalysis) return undefined;
+    if (!liveAnalysis || activeTab === 8 || activeTab === 9) return undefined;
     const t = setTimeout(() => {
       const { slots, telemetry } = liveAnalysis;
       const country =
@@ -7247,7 +6885,13 @@ const TfIdfTabFilterBar = ({
     const analysis = classifyQueryHybrid(q);
     const { slots, telemetry } = analysis;
     const normStr = telemetry.tokens.join(' ').toLowerCase();
-    const appliedActions = [];
+    const ventaActs = applyVenta(q);   // filtros de Venta detectados (si hay, no se salta de pestaña)
+    if (prodRef.current) {   // Producto: lo resolvió el parser de Producto; no se mezclan filtros globales
+      setLastAppliedMsg(ventaActs.length ? ventaActs.join(' · ') : 'Sin filtros reconocidos');
+      setQuery(q);
+      return;
+    }
+    const appliedActions = [...ventaActs];
 
     // 1. País detectado
     let nextCountry = null;
@@ -7293,7 +6937,7 @@ const TfIdfTabFilterBar = ({
         .replace(/[^\w\sáéíóúñÁÉÍÓÚÑ/-]/g, ' ')
         .split(/\s+/)
         .filter((w) => w.length >= 2 && !ignoredWords.has(stripAccents(w)));
-      if (leftover.length > 0 && activeTab >= 2) {
+      if (leftover.length > 0 && activeTab >= 2 && !navRef.current) {
         residualSearch = leftover.join(' ');
         appliedActions.push(`Búsqueda Tabla → "${residualSearch}"`);
       }
@@ -7301,7 +6945,8 @@ const TfIdfTabFilterBar = ({
 
     // 5. Navegación cruzada opcional si pide explícitamente otra sección
     let jumpTab = null;
-    if (slots.crossTabTopic === 'agencies' && activeTab !== 2 && !residualSearch) jumpTab = 2;
+    if (ventaActs.length) jumpTab = null;
+    else if (slots.crossTabTopic === 'agencies' && activeTab !== 2 && !residualSearch) jumpTab = 2;
     else if (slots.crossTabTopic === 'payments' && activeTab !== 3 && !residualSearch) jumpTab = 3;
     else if (slots.crossTabTopic === 'products' && activeTab !== 4 && !residualSearch) jumpTab = 4;
     else if (slots.crossTabTopic === 'kams' && activeTab !== 5 && !residualSearch) jumpTab = 5;
@@ -7356,7 +7001,7 @@ const TfIdfTabFilterBar = ({
                   setLastAppliedMsg(null);
                 }
               }}
-              placeholder='Filtrá escribiendo: "br ordenes", "vuelos mx", "s/kam"…'
+              placeholder={placeholder || 'Filtrá escribiendo: "br ordenes", "vuelos mx", "s/kam"…'}
               className={`w-full pl-10 pr-3 py-3 rounded-xl border text-sm outline-none transition-colors ${
                 darkMode
                   ? 'bg-slate-950 border-slate-800 text-white placeholder:text-slate-500 focus:border-indigo-500'
@@ -7390,11 +7035,12 @@ const TfIdfTabFilterBar = ({
           </button>
           {filtersOpen && (
             <div
-              className={`absolute right-0 top-full mt-2 z-40 w-80 rounded-2xl border p-4 shadow-2xl space-y-3 ${
+              className={`absolute right-0 top-full mt-2 z-40 ${extraPanel ? 'w-[min(94vw,600px)]' : 'w-80'} rounded-2xl border p-4 shadow-2xl space-y-3 ${
                 darkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
               }`}
             >
-              {manualFilters.map((mf) => (
+              {extraPanel}
+              {!extraPanel && manualFilters.map((mf) => (
                 <div key={mf.key}>
                   <div className={`text-[10px] font-bold uppercase tracking-wider mb-1.5 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
                     {mf.label}
@@ -8874,6 +8520,11 @@ const Tab4ProductsView = ({
   const listB = activeDetail.listB ? filterList(activeDetail.listB) : null;
   const maxA = activeDetail.listA[0]?.gb27 || 1;
   const maxB = activeDetail.listB?.[0]?.gb27 || 1;
+  const titlesByVertical = {
+    Hoteles: { a: 'Top 25 Hoteles (con Ciudad)', b: 'Top 25 Destinos Hoteleros (Ciudad, País)' },
+    Vuelos: { a: 'Top 25 Rutas Aéreas (Origen–Destino · Tipo)', b: 'Top 25 Aerolíneas (Código IATA)' },
+    Actividades: { a: 'Top 25 Actividades y Parques (con Ciudad)', b: 'Top 25 Destinos de Actividades' },
+  };
   const liveTitles = { Hoteles: 'Top 25 hoteles', Vuelos: 'Top 25 aerolíneas · Nombre (IATA)', Actividades: 'Top 25 actividades' };
   const routes = data.live ? filterList(data.routesTop || []) : [];
   const conRutas = data.live && (data.routesTop || []).length > 0;
@@ -8887,12 +8538,6 @@ const Tab4ProductsView = ({
         { title: titlesByVertical[productVertical].a, rows: listA, maxVal: maxA },
         { title: titlesByVertical[productVertical].b, rows: listB, maxVal: maxB },
       ];
-
-  const titlesByVertical = {
-    Hoteles: { a: 'Top 25 Hoteles (con Ciudad)', b: 'Top 25 Destinos Hoteleros (Ciudad, País)' },
-    Vuelos: { a: 'Top 25 Rutas Aéreas (Origen–Destino · Tipo)', b: 'Top 25 Aerolíneas (Código IATA)' },
-    Actividades: { a: 'Top 25 Actividades y Parques (con Ciudad)', b: 'Top 25 Destinos de Actividades' },
-  };
 
   return (
     <div className="space-y-6">
@@ -10677,19 +10322,6 @@ const ymLabel = (ym) => {
 };
 const ddmm = (d) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(2, 4)}` : 's/d');
 
-// Nota de la base elegida en la Pestaña 1 (live): de dónde sale, hasta cuándo hay real y qué es Run Rate
-const baseFechaNota = (basis, fx) => {
-  const fxTxt = fx === 'organic' ? ' · USD organic (TC Budget FY27: USD × TC real / TC Budget, por país; sin TC = nominal)' : ' · nominal (sin organic para esta base)';
-  if (basis !== 'gestion_real' || !LIVE_ALT.gestion) return 'Serie del P&L contable (AS REPORTED): se comporta como fecha de reconocimiento' + fxTxt + '.';
-  const m = LIVE_ALT.gestion.meta || {};
-  const cov = (k) => { const a = (m.escenarios || {})[k] || []; return a.length ? ymLabel(a[0]) + '–' + ymLabel(a[a.length - 1]) : 's/d'; };
-  const fuera = Object.keys(m.realFueraDeCorte || {});
-  const parcial = m.parcial ? ` ${ymLabel(m.parcial.mes)} en curso: real parcial hasta el ${ddmm(m.parcial.hasta)}.` : '';
-  const fueraTxt = fuera.length ? ` Real de gestión de ${fuera.map(ymLabel).join(', ')} disponible pero el gráfico muestra el Run Rate (${RR_TXT}) hasta el cierre del P&L.` : '';
-  return `Gestión (fecha de reserva) · Daily b2b_gd canal HTML · real hasta el ${ddmm(m.hasta)}${fxTxt}. Sin OC por fecha de reserva: se muestra el FVM (margen) en su lugar. `
-    + `Meses abiertos = Run Rate del Daily (si no hay, FC1). Escenarios del Daily: BGT ${cov('bgt')}, FC1 ${cov('fc1')}, RR ${cov('rr')}, LRR ${cov('lrr')}.${parcial}${fueraTxt}`;
-};
-
 // Toggle de base de fecha (Pestañas 1 y 7): P&L contable (≈ reconocimiento) vs Gestión (fecha de reserva); en demo, Gestión / Recognition.
 function DateBasisToggle({ value, onChange, darkMode }) {
   const opts = LIVE_MODE
@@ -10731,7 +10363,7 @@ function FxBadge({ organic, motivo, darkMode }) {
 }
 
 // Franja de estado de la data: qué es real (ecosystem) y qué sigue siendo demo en la pestaña abierta.
-const TAB_DISP_KEY = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 };
+const TAB_DISP_KEY = { 1: 1, 10: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7 };
 function DataStatusBar({ activeTab, darkMode }) {
   const st = DATA_STATE;
   const disp = st.disponibilidad[TAB_DISP_KEY[activeTab]];
@@ -10744,6 +10376,7 @@ function DataStatusBar({ activeTab, darkMode }) {
   const cls = tone === 'emerald'
     ? (darkMode ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-emerald-300 bg-emerald-50 text-emerald-800')
     : (darkMode ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-800');
+  if (tone === 'emerald') return null;   // data real: sin franja (solo avisa demo / parcial)
   return (
     <div className={'mb-3 rounded-lg border px-3 py-2 text-xs ' + cls}>
       <div className="flex flex-wrap items-center gap-2">
@@ -10760,9 +10393,37 @@ export default function App() {
   // Página Inicial de entrada (Tab 0) = Copiloto B2B con Agente Toqan
   const [activeTab, setActiveTab] = useState(1);
   const [selectedCountry, setSelectedCountry] = useState('Total');
+  const [otrosOpen, setOtrosOpen] = useState(false);
   const [chartMetric, setChartMetric] = useState('gb');
   const [productVertical, setProductVertical] = useState('Hoteles');
   const [tableSearch, setTableSearch] = useState('');
+  const venta = useVenta();   // pestaña 1 (Venta): estado de filtros y motor de datos
+  const producto = useProducto(venta.engine);   // pestaña 8 (Producto): estado de filtros y motor de datos
+  const recurrencia = useRecurrencia();   // pestaña 9 (Recurrencia): estado de filtros y motor de datos
+
+  // Vocabulario de la barra de filtro: agencias, KAM, directores, proveedores, productos, países, destinos y medios de pago reales
+  useEffect(() => {
+    const w = [];
+    const e = venta.engine;
+    if (e) {
+      e.V.agOpts.forEach((o) => { w.push(o.nombre); });
+      e.V.kams.forEach((o) => w.push(o.k));
+      e.V.dirs.forEach((o) => w.push(o.k));
+      e.V.cons.forEach((o) => w.push(o.k));
+      e.D.provOpts.forEach((o) => { w.push(o.id); w.push(o.nombre); });
+      e.D.prods.forEach((p) => w.push(p));
+      e.D.paises.forEach((p) => w.push(p));
+    }
+    const cat = LIVE_TABS?.destinos?.cat;
+    if (cat) Object.values(cat).forEach((v) => { if (Array.isArray(v)) { w.push(v[0]); w.push(v[2]); } });
+    const pt = LIVE_TABS?.productosTop;
+    if (pt) Object.values(pt).forEach((p: any) => Object.values(p || {}).forEach((t: any) => ((t && t.top) || []).forEach((r) => w.push(r.nombre))));
+    const mp = LIVE_TABS?.mediosPago;
+    if (mp) Object.values(mp).forEach((yr: any) => Object.values(yr || {}).forEach((byYear: any) => Object.keys(byYear || {}).forEach((k) => w.push(k))));
+    if (producto.engine) { try { producto.engine.vocab().forEach((x) => w.push(x)); } catch { /* sin datos de producto */ } }
+    if (recurrencia.engine) { try { recurrencia.engine.vocab().forEach((x) => w.push(x)); } catch { /* sin datos de recurrencia */ } }
+    registerDynamicVocab(w);
+  }, [venta.engine, producto.engine, recurrencia.engine]);
 
   // Sesión del Copiloto (sobrevive al cambio de pestaña y al refresh dentro de la misma pestaña del navegador).
   // Se hidrata UNA vez desde sessionStorage; la apiKey nunca se guarda.
@@ -10794,7 +10455,7 @@ export default function App() {
   }, [messages, sessionMemory, outputMode, toqanConfig.convId]);
 
   const TABS = [
-    { id: 1, label: '1. Evolución GB · NR · OC', icon: BarChart3 },
+    { id: 1, label: '1. Venta', icon: BarChart3 },
     { id: 2, label: '2. Venta de agencias', icon: Building2 },
     { id: 3, label: '3. Métodos de pago', icon: CreditCard },
     { id: 4, label: '4. Qué vendemos', icon: Layers },
@@ -10951,6 +10612,7 @@ export default function App() {
       activeKpis,
       monthlySeries,
       getCountrySeries,
+      opsSeries: OPS,
     };
   };
   const dataset = useMemo(() => computeDataset(selectedCountry, 'gestion', 'organic'), [selectedCountry]);
@@ -10961,7 +10623,7 @@ export default function App() {
   const fxMode = !organicMotivo(dateBasis) ? 'organic' : 'nominal';
   const tab1Dataset = useMemo(() => computeDataset(selectedCountry, dateBasis, fxMode), [selectedCountry, dateBasis, fxMode]);
   // Base gestión: no hay OC por fecha de reserva, la serie "oc" trae el FVM → se rotula así en la Pestaña 1 (se restaura en el resto)
-  const fvmEnOc = (activeTab === 1 || activeTab === 7) && dateBasis === 'gestion_real';
+  const fvmEnOc = activeTab === 7 && dateBasis === 'gestion_real';
   METRIC_META.oc.short = fvmEnOc ? 'FVM' : 'OC';
   METRIC_META.oc.label = fvmEnOc ? 'FVM (margen) · gestión' : 'Operating Contribution (OC)';
 
@@ -10984,7 +10646,28 @@ export default function App() {
     if (tab) setActiveTab(tab);
   };
 
-  const { activeKpis, monthlySeries, marketRows, opsRgRow, totalRow } = tab1Dataset;
+  // Evolución (Pestaña 1) es solo P&L contable (organic TC Budget FY27): no depende de la base de fecha de la Pestaña 7
+  const { activeKpis, monthlySeries, marketRows, opsRgRow, totalRow } = dataset;
+
+  // Filtro de meses de Evolución: comparte mDesde / mHasta con Resumen. Vacío = YTD cerrado (Abr–último mes cerrado). Índices fiscales 0..11 (FY27 arranca en abr-26)
+  const fyYM = (i) => { const t = 3 + i; return (2026 + Math.floor(t / 12)) + '-' + String((t % 12) + 1).padStart(2, '0'); };
+  const fyIdx = (ym) => (Number(ym.slice(0, 4)) - 2026) * 12 + Number(ym.slice(5, 7)) - 4;
+  const evolRange = (() => {
+    const clamp = (v) => Math.max(0, Math.min(11, v));
+    let i0 = venta.S.mDesde ? clamp(fyIdx(venta.S.mDesde)) : 0;
+    let i1 = venta.S.mHasta ? clamp(fyIdx(venta.S.mHasta)) : CLOSED_N - 1;
+    if (i0 > i1) [i0, i1] = [i1, i0];
+    return { i0, i1 };
+  })();
+  const evolCmp = ['bgt', 'fc1', 'lrr'].includes(venta.S.evCmp) ? venta.S.evCmp : 'bgt';   // bgt (default) | fc1 | lrr: barra en el gráfico y meta en las tarjetas; LY va siempre como línea
+  const evolMetric = ['gb', 'nr', 'oc'].includes(chartMetric) ? chartMetric : 'gb';   // la métrica se elige con click en las tarjetas
+  const evolMonths = MONTHS.map((mm, i) => ({ value: fyYM(i), label: mm.label + '-' + fyYM(i).slice(2, 4) + (i >= CLOSED_N ? ' (RR)' : '') }));
+  const evolAtajos = [
+    ['YTD cerrado', fyYM(0), fyYM(CLOSED_N - 1)],
+    ['Último mes', fyYM(CLOSED_N - 1), fyYM(CLOSED_N - 1)],
+    ...(CLOSED_N < 12 ? [['Run Rate', fyYM(CLOSED_N), fyYM(11)]] : []),
+    ['FY27 completo', fyYM(0), fyYM(11)],
+  ];
 
   return (
     <>
@@ -11003,77 +10686,86 @@ export default function App() {
         }`}
       >
         <div className="max-w-[1750px] mx-auto px-4 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div className="flex items-center gap-3">
-              <div
-                onClick={() => setActiveTab(0)}
-                className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-700 flex items-center justify-center text-white font-bold text-base shadow-sm cursor-pointer"
-              >
-                D
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-base sm:text-lg font-bold tracking-tight">
-                    Tablero B2B · Canal HTML
-                  </h1>
-                  <span
-                    className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                      darkMode
-                        ? 'bg-slate-900 border-slate-700 text-slate-300'
-                        : 'bg-slate-100 border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <Calendar className="w-3 h-3 text-indigo-400" />
-                    FY27 · YTD: {YTD_TXT} | RR: {RR_TXT}
-                  </span>
-                  <span
-                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
-                      darkMode
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                        : 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                    }`}
-                  >
-                    USD
-                  </span>
-                </div>
-                <p className={`text-xs mt-0.5 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Agencias afiliadas portal web · Fuentes: The Hub (P&amp;L) &amp; Datalake B2B
-                </p>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+            <a
+              href="../"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 text-xs font-semibold transition-colors ${
+                darkMode ? 'border-slate-100 text-slate-100 hover:bg-slate-800' : 'border-slate-900 text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <span aria-hidden="true">🏠</span> Home
+            </a>
+            <span
+              onClick={() => setActiveTab(0)}
+              className="text-base font-extrabold tracking-tight cursor-pointer"
+              style={{ letterSpacing: '-0.5px' }}
+            >
+              despegar
+            </span>
+            <span className={`w-px h-[18px] ${darkMode ? 'bg-slate-700' : 'bg-slate-300'}`} />
+            <span className={`text-[11px] font-medium tracking-wide whitespace-nowrap ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+              B2B · Canal HTML
+            </span>
 
-            {/* Filtro Global País + Modo Claro/Oscuro */}
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <div className="flex items-center gap-1 overflow-x-auto max-w-[78vw] sm:max-w-none py-0.5">
-                <Globe className={`w-4 h-4 shrink-0 mr-1 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`} />
-                <div
-                  className={`inline-flex p-1 rounded-xl border ${
-                    darkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200/80'
-                  }`}
-                >
-                  {COUNTRIES.map((country) => {
-                    const isActive = selectedCountry === country;
-                    return (
-                      <button
-                        key={country}
-                        onClick={() => setSelectedCountry(country)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                          isActive
-                            ? darkMode
-                              ? 'bg-indigo-600 text-white shadow-sm'
-                              : 'bg-white text-indigo-700 shadow-sm'
-                            : darkMode
-                            ? 'text-slate-400 hover:text-slate-200'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {country}
+            {/* Navegación principal: Venta · One Pager · Copiloto B2B · Otros (pestañas 2 a 6) */}
+            <nav className="flex items-center gap-2 ml-2">
+              {(() => {
+                const pill = (active) =>
+                  `px-4 py-1.5 text-sm font-bold rounded-full border whitespace-nowrap transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-indigo-600 border-indigo-600 text-white'
+                      : darkMode
+                      ? 'border-white/10 text-slate-400 hover:text-slate-100 hover:border-indigo-500/50'
+                      : 'border-slate-200 text-slate-500 hover:text-slate-800 hover:border-indigo-300'
+                  }`;
+                const go = (id) => { setActiveTab(id); setTableSearch(''); setOtrosOpen(false); };
+                const otros = TABS.filter((t) => t.id >= 2 && t.id <= 6);
+                const otrosActive = activeTab >= 2 && activeTab <= 6;
+                return (
+                  <>
+                    <button onClick={() => go(1)} className={pill(activeTab === 1)}>Venta</button>
+                    <button onClick={() => go(10)} className={pill(activeTab === 10)}>P&amp;L contable</button>
+                    <button onClick={() => go(8)} className={pill(activeTab === 8)}>Producto</button>
+                    <button onClick={() => go(9)} className={pill(activeTab === 9)}>Recurrencia</button>
+                    <button onClick={() => go(7)} className={pill(activeTab === 7)}>One Pager</button>
+                    <button onClick={() => go(0)} className={pill(activeTab === 0)}>Copiloto B2B</button>
+                    <div className="relative">
+                      <button onClick={() => setOtrosOpen((v) => !v)} className={pill(otrosActive)}>
+                        Otros ▾
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
+                      {otrosOpen && (
+                        <div
+                          className={`absolute left-0 top-full mt-2 z-50 min-w-[220px] rounded-xl border p-1.5 shadow-xl ${
+                            darkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                          }`}
+                        >
+                          {otros.map((tab) => (
+                            <button
+                              key={tab.id}
+                              onClick={() => go(tab.id)}
+                              className={`block w-full text-left px-3 py-2 rounded-lg text-sm font-semibold cursor-pointer ${
+                                activeTab === tab.id
+                                  ? 'bg-indigo-600 text-white'
+                                  : darkMode
+                                  ? 'text-slate-300 hover:bg-white/5'
+                                  : 'text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+            </nav>
 
+            <div className="flex items-center gap-2 ml-auto">
+              <span className={`text-[11px] whitespace-nowrap ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                FY27 · YTD: {YTD_TXT} | RR: {RR_TXT} · USD
+              </span>
               <button
                 onClick={() => setDarkMode(!darkMode)}
                 aria-label="Cambiar modo claro/oscuro"
@@ -11087,52 +10779,6 @@ export default function App() {
               </button>
             </div>
           </div>
-
-          {/* Navegación Principal: Página Inicial Copiloto B2B (Toqan) + 6 Pestañas BI */}
-          <nav className="flex items-center gap-1 overflow-x-auto pt-0.5 -mb-px">
-            {TABS.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    setTableSearch('');
-                  }}
-                  className={`group flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
-                    isActive
-                      ? tab.isHome
-                        ? darkMode
-                          ? 'border-violet-400 text-violet-300 bg-violet-500/10'
-                          : 'border-violet-600 text-violet-700 bg-violet-50'
-                        : darkMode
-                        ? 'border-indigo-500 text-indigo-300 bg-indigo-500/5'
-                        : 'border-indigo-600 text-indigo-700 bg-indigo-50/50'
-                      : darkMode
-                      ? 'border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
-                  }`}
-                >
-                  <Icon
-                    className={`w-3.5 h-3.5 ${
-                      isActive ? (tab.isHome ? 'text-violet-400' : 'text-indigo-400') : 'opacity-70'
-                    }`}
-                  />
-                  <span>{tab.label}</span>
-                  {tab.isHome && (
-                    <span
-                      className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold uppercase ${
-                        darkMode ? 'bg-violet-500/20 text-violet-300' : 'bg-violet-100 text-violet-700'
-                      }`}
-                    >
-                      Toqan AI
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
         </div>
       </header>
 
@@ -11152,7 +10798,69 @@ export default function App() {
               setProductVertical('Hoteles');
               setTableSearch('');
               setDateBasis('gestion');
+              venta.reset();
+              producto.reset();
+              recurrencia.reset();
             }}
+            extraPanel={activeTab === 9
+              ? <RecurrenciaFilterPanel recurrencia={recurrencia} darkMode={darkMode} />
+              : activeTab === 8
+              ? <ProductoFilterPanel producto={producto} darkMode={darkMode} />
+              : activeTab === 1
+              ? <VentaFilterPanel venta={venta} headerCountry={selectedCountry} darkMode={darkMode} />
+              : activeTab === 10
+              ? <EvolFilterPanel venta={venta} darkMode={darkMode} country={selectedCountry} countries={COUNTRIES} onCountry={setSelectedCountry}
+                  months={evolMonths} atajos={evolAtajos} from={fyYM(evolRange.i0)} to={fyYM(evolRange.i1)} />
+              : null}
+            extraActiveCount={activeTab === 9
+              ? recurrenciaActiveCount(recurrencia)
+              : activeTab === 8
+              ? productoActiveCount(producto)
+              : activeTab === 1
+              ? ventaChips(venta.engine, venta.S, venta.patch, selectedCountry).length
+              : activeTab === 10
+              ? (selectedCountry !== 'Total' ? 1 : 0) + (venta.S.mDesde || venta.S.mHasta ? 1 : 0) + (evolCmp !== 'bgt' ? 1 : 0)
+              : 0}
+            ventaHook={{
+              parse: (q) => {
+                const r = parseTab1Query(q, {
+                  activeTab, engine: venta.engine, S: venta.S, headerCountry: selectedCountry,
+                  evol: { closedN: CLOSED_N, fyYM, fyIdx },
+                });
+                // Producto: filtros de la pestaña 8 (o navegación a ella + sus filtros)
+                const toP = r.tab === 8 || (activeTab === 8 && (r.tab === null || r.tab === undefined));
+                if (toP) {
+                  const p = parseProductoQuery(q, producto.engine, producto.S);
+                  r.prodPatch = p.patch;
+                  r.actions = [...r.actions, ...p.actions];
+                }
+                // Recurrencia (pestaña 9): igual que Producto, la resuelve su propio parser y no se mezclan filtros globales
+                const toR = r.tab === 9 || (activeTab === 9 && (r.tab === null || r.tab === undefined));
+                if (toR) {
+                  const p = parseRecurrenciaQuery(q, recurrencia.engine, recurrencia.S);
+                  r.recPatch = p.patch;
+                  r.actions = [...r.actions, ...p.actions];
+                }
+                r.isProducto = toP || toR;
+                return r;
+              },
+              apply: (r) => {
+                if (r.prodPatch && Object.keys(r.prodPatch).length) producto.patch(r.prodPatch);
+                if (r.recPatch && Object.keys(r.recPatch).length) recurrencia.patch(r.recPatch);
+                if (r.patch && Object.keys(r.patch).length) venta.patch(r.patch);
+                if (r.metric) setChartMetric(r.metric);
+                if (r.tab !== null && r.tab !== undefined) { setActiveTab(r.tab); setTableSearch(''); }
+              },
+            }}
+            placeholder={activeTab === 9
+              ? 'Filtrá escribiendo: "en riesgo brasil", "cayeron", "kam daniel", "semana en curso", "ag cvc", "por gb"…'
+              : activeTab === 8
+              ? 'Filtrá escribiendo: "autos avis brasil", "seguros nr", "paquetes ri", "vuelos latam", "cadena hilton", "peso relativo", "noviembre", "kam daniel"…'
+              : activeTab === 1
+              ? 'Filtrá escribiendo: "br ordenes", "ytd fiscal ri", "hoteles latam pam", "kam daniel", "ag cvc"…'
+              : activeTab === 10
+              ? 'Filtrá escribiendo: "nov a feb", "ytd bgt", "oc fc1", "último mes", "br nr lrr", "q2 gb"…'
+              : null}
             manualFilters={[
               { key: 'country', label: 'País', value: selectedCountry, defaultValue: 'Total', onChange: setSelectedCountry,
                 options: COUNTRIES.map((c) => ({ value: c, label: c })) },
@@ -11172,7 +10880,7 @@ export default function App() {
         )}
 
         {/* TAB 0 (PÁGINA DE ENTRADA): COPILOTO B2B CON AGENTE TOQAN */}
-        <DataStatusBar activeTab={activeTab} darkMode={darkMode} />
+        {activeTab !== 8 && activeTab !== 9 && <DataStatusBar activeTab={activeTab} darkMode={darkMode} />}
         {LIVE_MODE && activeTab >= 2 && activeTab <= 6 && dateBasis === 'gestion_real' && (
           <div className={`mb-3 rounded-lg border px-3 py-2 text-xs ${darkMode ? 'border-slate-700 bg-slate-900 text-slate-300' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
             El filtro «Base de fecha: gestión» aplica a las Pestañas 1 y 7 (P&L). Esta pestaña sale de html_world.json por fecha de reconocimiento (la tabla «¿En qué vendemos?» de la Pestaña 4 es siempre por fecha de gestión); País y Búsqueda en tablas sí se aplican (Vertical, solo en la Pestaña 4).
@@ -11198,34 +10906,25 @@ export default function App() {
           />
         )}
 
-        {/* TAB 1: EVOLUCIÓN GB · NR · OC */}
-        {activeTab === 1 && (
-          <div className="space-y-6">
-            {/* Base de fecha: Gestión date (reserva) vs Recognition date (consumo del viaje) */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <DateBasisToggle value={dateBasis} onChange={setDateBasis} darkMode={darkMode} />
-              {LIVE_MODE && (<FxBadge organic={fxMode === 'organic'} motivo={organicMotivo(dateBasis)} darkMode={darkMode} />)}
-              <span className={`text-[11px] ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                {LIVE_MODE
-                  ? baseFechaNota(dateBasis, fxMode)
-                  : dateBasis === 'gestion'
-                  ? 'Ventas imputadas a la fecha de reserva'
-                  : 'Ventas imputadas a la fecha de consumo del viaje'}
-              </span>
-            </div>
+        {/* TAB 1: VENTA (resumen del tablero de API) + EVOLUCIÓN GB · NR · OC (P&L mensual FY27 vs LY) */}
+        {activeTab === 8 && <ProductoTab producto={producto} darkMode={darkMode} />}
+        {activeTab === 9 && <RecurrenciaTab recurrencia={recurrencia} darkMode={darkMode} />}
 
-            <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {['gb', 'nr', 'oc'].map((m) => (
-                <KpiPeriodCard key={m} metric={m} monthlySeries={monthlySeries} darkMode={darkMode} />
-              ))}
-            </section>
+        {activeTab === 1 && <VentaTab venta={venta} headerCountry={selectedCountry} darkMode={darkMode} />}
+
+        {activeTab === 10 && (
+          <PnlContableTab darkMode={darkMode}>
+          <div className="space-y-6">
+            <EvolCards monthlySeries={monthlySeries} i0={evolRange.i0} i1={evolRange.i1} closedN={CLOSED_N} cmp={evolCmp} metric={evolMetric} onPick={setChartMetric} darkMode={darkMode} />
 
             <MonthlyEvolutionChart
               monthlySeries={monthlySeries}
-              metric={chartMetric}
-              onMetricChange={setChartMetric}
+              metric={evolMetric}
+              compare={evolCmp}
               darkMode={darkMode}
               countryLabel={selectedCountry}
+              rangeFrom={evolRange.i0}
+              rangeTo={evolRange.i1}
             />
 
             <section className="grid grid-cols-1 2xl:grid-cols-12 gap-6 items-stretch">
@@ -11238,10 +10937,14 @@ export default function App() {
                 />
               </div>
               <div className="2xl:col-span-7 flex flex-col">
-                <MarketDetailTable
-                  marketRows={marketRows}
-                  opsRgRow={opsRgRow}
-                  totalRow={totalRow}
+                <EvolMarketTable
+                  countries={marketRows}
+                  opsSeries={dataset.opsSeries}
+                  getSeries={dataset.getCountrySeries}
+                  metric={evolMetric}
+                  i0={evolRange.i0}
+                  i1={evolRange.i1}
+                  cmp={evolCmp}
                   selectedCountry={selectedCountry}
                   onSelectCountry={setSelectedCountry}
                   darkMode={darkMode}
@@ -11249,6 +10952,7 @@ export default function App() {
               </div>
             </section>
           </div>
+          </PnlContableTab>
         )}
 
         {/* TAB 2: DEMANDA · AGENCIAS */}
