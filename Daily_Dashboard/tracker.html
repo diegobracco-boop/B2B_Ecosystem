@@ -2029,7 +2029,7 @@ var BUDGET2_MONTHS = ['2026-04','2026-05','2026-06','2026-07','2026-08','2026-09
 var krBud2 = false;          // arranca siempre en Original (no se recuerda): el Flow Semanal captura estas slides desde una copia del Tracker
 var _krH2Scope = false;      // true solo mientras se renderiza Status KRs H2 (el resto de las vistas no usa el Budget 2.0)
 var _krBud2Cache = {};
-function krBud2Active_() { return krBud2 && _krH2Scope && krH2Channel === 'api' && !_isSlidesMode; }
+function krBud2Active_() { return _krH2Scope && krH2Channel === 'api' && (_isSlidesMode ? _slideBud2 : krBud2); }
 function krBud2Rows_(dateType, rows) {
   var c = _krBud2Cache[dateType];
   if (c && c.src === rows) return c.out;
@@ -3877,7 +3877,7 @@ function renderStatusKRsH2() {
   try { renderStatusKRsH2Core_(); } finally { _krH2Scope = false; }
   syncBud2UI_();
   {
-    var on = krBud2 && krH2Channel === 'api' && !_isSlidesMode;
+    var on = krH2Channel === 'api' && (_isSlidesMode ? _slideBud2 : krBud2);
     var thB = document.getElementById('krH2ThBud');
     if (on && thB) thB.textContent += ' 2.0';
     var metaEl = document.getElementById('statusKRsH2Meta');
@@ -3925,7 +3925,7 @@ function renderStatusKRsH2Core_() {
   if (_isSlidesMode) {
     var _slideChLbl = krH2Channel === 'api' ? ' · API' : krH2Channel === 'html' ? ' · HTML' : '';
     _krsH2TitleEl.innerHTML =
-      '<b>OKRs H2' + _slideChLbl + ' MTD vs Budget | ' + formatYMEn(krYM) + '</b> — <i>Managerial Information</i>';
+      '<b>OKRs H2' + _slideChLbl + (_slideBud2 && krH2Channel === 'api' ? ' MTD vs Budget 2.0 | ' : ' MTD vs Budget | ') + formatYMEn(krYM) + '</b> — <i>Managerial Information</i>';
   } else {
     _krsH2TitleEl.textContent =
       'Status KRs H2 — ' + formatYM(krYM) + (isCurrentMonth ? ' (MTD)' : ' (mes completo)');
@@ -5469,6 +5469,7 @@ document.getElementById('btnClear').addEventListener('click', () => {
 var _isSlidesMode = false;
 var _slideIdx     = 0;
 var _slideChannel = null; // canal fijo de la slide activa (null = usa el filtro de Canal)
+var _slideBud2 = false; // slide de API con Budget 2.0
 var _slideKRH2Channel = 'total'; // canal de Status KRs H2 en la slide activa ('total' | 'api' | 'html')
 var _krH2ChannelBeforeSlides = 'total'; // filtro de canal H2 del usuario al entrar a slides
 
@@ -5478,6 +5479,7 @@ const SLIDE_ORDER = [
   { tab: 'agencias',    title: 'Status KRs H1'                                                  },
   { tab: 'agencias_h2', title: 'Status KRs H2'                                                  },
   { tab: 'agencias_h2', krChannel: 'api',  title: 'Status KRs H2 · API'                         },
+  { tab: 'agencias_h2', krChannel: 'api',  bud2: true, title: 'Status KRs H2 · API · Budget 2.0' },
   { tab: 'agencias_h2', krChannel: 'html', title: 'Status KRs H2 · HTML'                        },
   { tab: 'globales',    title: 'KR Global B2B API'                                                   },
   { isCover: true,     title: 'Recognition Date', subtitle: 'Gross Bookings · Net Revenue · FVM' },
@@ -5630,6 +5632,7 @@ function toggleSlidesMode() {
     nav.classList.remove('active');
     document.getElementById('slideCover').classList.remove('active');
     _slideKRH2Channel = 'total';
+    _slideBud2 = false;
     krH2Channel = _krH2ChannelBeforeSlides;
     document.querySelectorAll('#krH2ChannelBtns .kr-ch-btn').forEach(function(b) {
       b.classList.toggle('active', b.getAttribute('data-ch') === krH2Channel);
@@ -5655,6 +5658,7 @@ function _goToSlide(idx) {
   var slide = SLIDE_ORDER[idx];
   _slideChannel = slide.channel || null;
   _slideKRH2Channel = slide.krChannel || 'total';
+  _slideBud2 = !!slide.bud2;
   var coverEl = document.getElementById('slideCover');
   document.getElementById('splitContent').classList.remove('visible');
 
