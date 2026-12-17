@@ -3,8 +3,8 @@
 pais_rules.py
 =============
 Definición ÚNICA del país de los partners B2B2C que las proyecciones (Budget, Run Rate,
-Forecast) traen cargados en un país distinto al real. Se aplica SOLO a proyecciones: los
-actuals ya salen con el país real de la transacción. La usan:
+Forecast) traen cargados en un país distinto al real. Desde 2026-12-17 se aplica también a los
+actuals (B2B2C del Managerial: su query no abre USA y CUTC caía en Globales). La usan:
   - Daily_Dashboard/daily_sync.py               -> budget / run rate (clean_budget) y forecast
                                                    (_load_forecast_diario)
   - P&L_Managerial/actuals_gestional_upload.py  -> budget / run rate / forecast XLSX B2B2C

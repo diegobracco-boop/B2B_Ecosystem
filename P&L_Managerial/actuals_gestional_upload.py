@@ -1142,6 +1142,8 @@ def _build_b2b2c_rows(df: pd.DataFrame, filter_set: set = None, ym_shift_years: 
         "net_revenues":        "net_revenue",
         "fvm":                 "npv",
     })
+    # Mismo país que las proyecciones (2026-12-17): la query no abre USA (CUTC caía en Globales y en USA solo había proyección)
+    apply_pais_overrides(df)
     df["pais"] = _norm_pais(df["pais"])
     fs = filter_set if filter_set is not None else CLOSED_SET
     df = df[df["ym"].isin(fs)]
