@@ -1511,6 +1511,7 @@ def clean_actuals(df: pd.DataFrame) -> pd.DataFrame:
         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).round(0).astype(int)
     df["orders"]  = pd.to_numeric(df["orders"], errors="coerce").fillna(0).astype(int)
     df["partner"] = df["partner"].fillna("Sin asignar").str.strip()
+    apply_pais_overrides(df)   # mismo país que las proyecciones (2026-12-17)
     df["viaje"]   = df["viaje"].fillna("N/A")
     df["canal"]   = df["canal"].fillna(CANAL_ONLINE) if "canal" in df.columns else CANAL_ONLINE
     return df[COLS_ACTUALS]

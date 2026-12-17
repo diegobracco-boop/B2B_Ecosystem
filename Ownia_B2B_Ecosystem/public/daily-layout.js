@@ -1167,7 +1167,7 @@
     for (var h = 0; h < 24; h++) daily.push({ date: hKey(h), v: act[h] == null ? null : act[h] * k, ly: base[h] == null ? null : base[h] * k, bud: bud ? bud[h] * k : 0 });
     var b2cArr = b2c ? b2c.map(function (v, h) { return { date: hKey(h), v: v == null ? null : v * k }; }) : null;
     var ch = window.renderChart(id, id, daily, hKey(cur < 24 ? cur : 23), color, 'daily', charts, { pctMode: !!pct, b2c: b2cArr });
-    if (ch && cum) { ch._flYoy = cum; ch._flYoyPp = !!pct; ch._flYoyStagger = false; ch._flYoyTitle = 'YoY ac.'; ch.options.layout.padding.bottom = 14; ch.update('none'); }
+    if (ch && cum) { ch._flYoy = cum; ch._flYoyPp = !!pct; ch._flYoyStagger = false; ch._flYoyTitle = 'YoY ac.'; ch.options.layout.padding.bottom = 14; ch.options.layout.padding.left = 22; /* lugar para el rótulo con ejes angostos */ ch.update('none'); }
   }
 
   // ── Componentes del Daily ──
@@ -1197,13 +1197,15 @@
   // B2B: país > producto.
   function sheet(title, m, isUsd) {
     var yoy = S.cmp[m] === 'yoy', conv = m === 'c', f = conv ? function (x) { return (x * 100).toFixed(2) + '%'; } : isUsd ? usd : nf, P = S.data.partners || {}, b2c = S.lob === 'b2b2c';
-    var root = { v: [0, 0, 0, 0], kids: {} }, tot = [0, 0, 0, 0];   // conversión: [bookings hoy, bookings L4W, búsquedas hoy, búsquedas L4W]
+    var root = { v: [0, 0, 0, 0, 0], kids: {} }, tot = [0, 0, 0, 0, 0];   // conversión: [bookings hoy, bookings L4W, búsquedas hoy, búsquedas L4W]
     var gp = m === 'g' ? goalByPais() : null, frac = S.gFrac != null ? S.gFrac : dayFrac();   // GB con target elegido: la 2ª columna es el target al corte, no el baseline
-    function add(o, key, i, val) { var a = o[key] || (o[key] = { v: [0, 0, 0, 0], kids: {} }); a.v[i] += val; return a; }
-    rows(null, yoy).forEach(function (r) {
+    function add(o, key, i, val) { var a = o[key] || (o[key] = { v: [0, 0, 0, 0, 0], kids: {} }); a.v[i] += val; return a; }
+    // GB con target: además del target, el YoY a la fecha (k = 5) en v[4], para la columna "Var. YoY"
+    var src = gp ? rows(null, yoy).concat(yoy ? [] : rows(null, true).filter(function (r) { return r[1] === 5; })) : rows(null, yoy);
+    src.forEach(function (r) {
       if (!r[3] || (conv ? r[0] !== 'b' && r[0] !== 's' : r[0] !== m)) return;
       var i = (r[1] === 0 ? 0 : 1) + (conv && r[0] === 's' ? 2 : 0), val = i % 2 === 0 || yoy ? r[7] : r[7] / 4;
-      if (gp && i === 1) return;
+      if (gp) { if (r[1] === 5) { i = 4; val = r[7]; } else if (i === 1) return; }
       tot[i] += val;
       if (b2c) {
         var rg = add(root.kids, REG_OF[r[4]] || 'SAH', i, val), c = add(rg.kids, r[4], i, val);
@@ -1243,7 +1245,7 @@
       var has = v[1] != null, d = has ? v[0] - v[1] : null, p = has ? pctOf(v[0], v[1]) : null, dTxt = conv ? (d > 0 ? '+' : d < 0 ? '−' : '') + (Math.abs(d) * 100).toFixed(2) + ' pp' : (d > 0 ? '+' : d < 0 ? '−' : '') + f(Math.abs(d));
       return '<tr class="' + cls + '"' + (attrs || '') + '><td><div class="bar-wrap"' + (padLeft ? ' style="padding-left:' + padLeft + 'px"' : '') + '>' + (toggle || '') + (tag || '') + '<div class="bk-name ' + nameCls + '" title="' + esc(name) + '">' + esc(name) + '</div></div></td>' +
         '<td class="bk-val">' + f(v[0]) + '</td><td class="bk-val" style="color:var(--text-3)">' + (has ? f(v[1]) : '—') + '</td>' +
-        '<td class="bk-yoy"><span style="color:' + col(d) + '">' + (!has ? '—' : dTxt) + '</span></td><td class="bk-yoy"><span style="color:' + col(p) + '">' + pctTxt(p) + '</span></td></tr>';
+        '<td class="bk-yoy"><span style="color:' + col(d) + '">' + (!has ? '—' : dTxt) + '</span></td><td class="bk-yoy"><span style="color:' + col(p) + '">' + pctTxt(p) + '</span></td>' + (gp ? '<td class="bk-yoy"><span style="color:' + col(pctOf(v[0], v[4])) + '">' + pctTxt(pctOf(v[0], v[4])) + '</span></td>' : '') + '</tr>';
     }
     var tg = function (id, has) { return has ? '<button class="bk-toggle" data-tg="' + id + '" onclick="toggleBkGroup(this,\'' + id + '\')">▸</button>' : '<span class="bk-toggle"></span>'; };
     var h = tr('Total ' + LOB_NAME[S.lob], tot, 'bk-row-total', 'bk-group');
@@ -1255,10 +1257,10 @@
         sorted(rg.kids).forEach(function (cc) {
           var c = rg.kids[cc], cid = rid + '-c-' + slug(cc), ps = sorted(c.kids);
           h += tr(paisName(cc), c.v, 'bk-row-group', 'bk-group', 10, ' data-grp="' + rid + '"', tg(cid, ps.length > 0));
-          var rest = [0, 0, 0, 0];
+          var rest = [0, 0, 0, 0, 0];
           ps.forEach(function (pn, ix) {
             if (ix < 10) h += tr(pn, c.kids[pn].v, 'bk-row-child', 'bk-child', 24, ' data-grp="' + cid + '"');
-            else { for (var q = 0; q < 4; q++) rest[q] += c.kids[pn].v[q]; }
+            else { for (var q = 0; q < 5; q++) rest[q] += c.kids[pn].v[q]; }
           });
           if (ps.length > 10) h += tr('Otros (' + (ps.length - 10) + ')', rest, 'bk-row-child', 'bk-child', 24, ' data-grp="' + cid + '"');
         });
@@ -1271,7 +1273,7 @@
       });
     }
     return '<div class="tcard"><div class="card-hdr"><span class="card-ttl">' + title + '</span></div>' +
-      '<table class="bk-table"><thead><tr><th>' + (b2c ? 'Región / País / Partner' : 'País / Producto') + '</th><th style="text-align:right">Actuals</th><th style="text-align:right">' + (gp ? esc(TGT_LBL[S.tgt]) : yoy ? 'YoY' : 'L4W') + '</th><th style="text-align:right">Delta</th><th style="text-align:right">Var.</th></tr></thead><tbody id="rt-tbl-' + m + '" data-rt-tb="1">' + h + '</tbody></table></div>';
+      '<table class="bk-table"><thead><tr><th>' + (b2c ? 'Región / País / Partner' : 'País / Producto') + '</th><th style="text-align:right">Actuals</th><th style="text-align:right">' + (gp ? esc(TGT_LBL[S.tgt]) : yoy ? 'YoY' : 'L4W') + '</th><th style="text-align:right">Delta</th><th style="text-align:right">Var.</th>' + (gp ? '<th style="text-align:right">Var. YoY</th>' : '') + '</tr></thead><tbody id="rt-tbl-' + m + '" data-rt-tb="1">' + h + '</tbody></table></div>';
   }
   // Total de una métrica de un conjunto de filas: [hoy a la fecha, baseline al mismo minuto]
   function agg(rs, m) {
