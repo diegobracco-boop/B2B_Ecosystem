@@ -10688,7 +10688,7 @@ export default function App() {
         <div className="max-w-[1750px] mx-auto px-4 sm:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
             <a
-              href="../"
+              href="/b2b-ecosystem/"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 text-xs font-semibold transition-colors ${
                 darkMode ? 'border-slate-100 text-slate-100 hover:bg-slate-800' : 'border-slate-900 text-slate-900 hover:bg-slate-100'
               }`}
