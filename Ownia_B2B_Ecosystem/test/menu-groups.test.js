@@ -17,8 +17,8 @@ test('menú: grupos de "Más tableros" en orden; los respaldos con Drive no apar
   assert.deepEqual(groups(other), ['P&amp;L Detail', 'Coming soon', 'Tribus Producto', 'Otros tableros', 'Manual']);
   assert.doesNotMatch(other, /card-hub-drive|card-pnl-accounting-drive|card-pnl-managerial-drive/);
   assert.match(other, /card-cosechas-b2b/);
-  // HTML WORLD: hasta el lanzamiento solo el equipo B2B (allowedUsers: EQUIPO_B2B en modules.js); al abrirlo, invertir el primer assert
-  assert.match(team, /card-html-world/, 'HTML WORLD abre el grupo Coming soon para el equipo B2B');
+  // HTML WORLD: abierto a todo @despegar.com desde 2026-12-18
+  assert.match(team, /card-html-world/, 'HTML WORLD abre el grupo Coming soon');
   assert.ok(team.indexOf('card-html-world') < team.indexOf('card-b2b2c-tracker'), 'HTML WORLD va primero en Coming soon');
-  assert.doesNotMatch(other, /card-html-world/, 'HTML WORLD restringido al equipo B2B hasta el lanzamiento');
+  assert.match(other, /card-html-world/, 'HTML WORLD abierto a cualquier @despegar.com (2026-12-18)');
 });

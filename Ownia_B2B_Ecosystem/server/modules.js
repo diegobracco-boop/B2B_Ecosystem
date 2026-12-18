@@ -336,7 +336,7 @@ const HTML_WORLD = {
   title: 'HTML WORLD',
   desc: 'WIP · El tablero del canal HTML: GB, NR y OC por país, agencias, pagos, productos, KAMs, comisiones y Copiloto.',
   internal: 'html-world',
-  allowedUsers: EQUIPO_B2B,   // hasta el lanzamiento: solo el equipo B2B (sin permiso no aparece en el menú y la ruta da 403)
+  // Abierto a cualquier @despegar.com (2026-12-18); para restringirlo de nuevo, agregar allowedUsers: EQUIPO_B2B.
 };
 
 module.exports = { MODULES, EQUIPO_B2B, B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD };
