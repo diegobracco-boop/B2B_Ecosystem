@@ -20,9 +20,9 @@ const ESSENTIAL = ['daily', 'hub', 'krs', 'pnl-managerial', 'flow'];   // 2026-1
 // equipo ve una inconsistencia se valida contra los tableros viejos. Siguen registrados en modules.js (allowedUsers) solo para abrirlos por la URL directa.
 const OTHERS = ['travel-partners-hub', 'marketing-b2b', 'pipeline-hunting', 'agentes'];   // orden de "Otros tableros"
 const HIDDEN = ['hub-drive', 'pnl-accounting-drive', 'pnl-managerial-drive', 'weekly-industry', 'monthly-industry'];   // los 2 últimos sacados del menú el 2026-12-16 (la ruta sigue andando); P&L Accounting volvió el 2026-12-17
-// Filas de 4 columnas sin huecos (2026-12-16): 4 | 3 + 1 | 4 | 1 (Manual). Si cambia la cantidad de tableros, rearmar para que cada fila sume 4.
+// Filas de 4 columnas sin huecos (2026-12-16): 4 + 1 | 3 + 1 | 4 | 1 (Manual). Si cambia la cantidad de tableros, rearmar para que cada fila sume 4.
 const MORE_ROWS = [
-  [['P&L Detail', ['hub-consolidacion', 'rolling-projections', 'profit-sharing', 'fixed-cost']]],
+  [['P&L Detail', ['pnl-accounting', 'hub-consolidacion', 'rolling-projections', 'profit-sharing', 'fixed-cost']]],   // P&L Accounting acá, no en Otros (2026-12-17, Diego)
   [['Coming soon', ['html-world', 'b2b2c-tracker', 'cosechas-b2b']], ['Tribus Producto', ['okr-b2b2c']]],
   [['Otros tableros', OTHERS]],
   [['Manual', ['manual']]],
@@ -149,11 +149,10 @@ function tile(m, basePath, canOpen, find) {
   const p = parts(m, basePath, canOpen, find);
   const id = `card-${m.slug}`;
   return `<section id="${id}" class="tile" aria-labelledby="${id}-t">
-          <div class="ico">${icon(m, 28)}</div>
+          <div class="tile-h"><div class="ico">${icon(m, 28)}</div><a class="cta" href="${p.href}"${p.target}>Abrir ${CHEVRON}</a></div>
           <h3 id="${id}-t">${p.title}</h3>
           <p>${p.desc}</p>
-          ${p.quick}
-          <a class="cta" href="${p.href}"${p.target}>Abrir ${CHEVRON}</a>${p.alt}
+          ${p.quick}${p.alt}
         </section>`;
 }
 
@@ -435,11 +434,13 @@ function shell(inner, { title = 'The B2B Ecosystem · Despegar', left = '<span c
   .tile { position: relative; display: flex; flex-direction: column; gap: 8px; min-height: 228px; padding: 32px; border-radius: 22px;
           background: var(--tile); transition: background .2s var(--ease); }
   .tile:hover { background: var(--tile-hover); }
-  .tile .ico { color: var(--icon); margin-bottom: 14px; }
+  .tile .ico { color: var(--icon); }
+  /* "Abrir" al lado del ícono, arriba de la tarjeta (2026-12-17, feedback de los Chiefs: más fácil de encontrar) */
+  .tile-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
   .tile h3 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
   .tile p { font-size: 15px; color: var(--text-2); max-width: 36ch; }
   .cta { display: inline-flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 500; color: var(--link); text-decoration: none; width: fit-content; }
-  .tile .cta { margin-top: auto; padding-top: 14px; }
+  .tile .cta { font-size: 14px; padding: 6px 12px 6px 14px; border-radius: 999px; background: var(--tile-hover, rgba(127,127,127,.12)); }
   .cta::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }   /* todo el bloque es clickeable */
   .cta svg { transition: transform .2s var(--ease); }
   .tile:hover .cta svg, .row:hover .cta svg { transform: translateX(3px); }
