@@ -273,6 +273,9 @@ function buildManagerialActuals(cubo, opts = {}) {
 // Mismo vocabulario de Drive que el Managerial (nivelesMgr); la vista gestional sale del Glosario (pnl-vista-gestional.json, una por línea N1).
 const COLS_HUB = ['LoB', 'Canal', 'Pais', 'Producto', 'P&L N1', 'P&L N2', 'P&L N3', 'P&L N5', 'P&L Managerial View', 'Fecha', 'Monto USD'];
 const SERIES_HUB = ['bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'rrv', 'ly'];
+// Años anteriores (ACT), solo para el mini P&L de Fixed Cost (2026-12-18): quedan vacíos mientras la tabla traiga solo FY26 y FY27
+// (se le pidió a conso que sume FY23 a FY25). No van al Accounting ni cambian las demás series.
+const HUB_HISTORICO = [['fy25', [['ACT', 'FY25', () => true]]], ['fy24', [['ACT', 'FY24', () => true]]], ['fy23', [['ACT', 'FY23', () => true]]]];
 let glosarioCache = null;
 /** Lo del Glosario que la tabla no trae (scripts/generar-vista-gestional.py): vista por N1, N1 por nombre crudo de línea y vista por N2. */
 function cargarGlosario() {
@@ -299,7 +302,7 @@ function buildHubCanonicals(cubo, opts = {}) {
   const ix = Object.fromEntries(cubo.cols.map((c, i) => [c, i]));
   const sinMapear = { pais: new Set(), producto: new Set(), n2: new Set(), n3: new Set(), linea: new Set() };
   // Las series `lrr` (goal Last Run Rate: ACT + LRR) y `rrv` (goal Run Rate: ACT + RR vigente) salen de `especificacion`, igual que en el Accounting.
-  const SPEC = especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado)).filter(([k]) => SERIES_HUB.includes(k));
+  const SPEC = especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado)).filter(([k]) => SERIES_HUB.includes(k)).concat(HUB_HISTORICO);
   const filas = cubo.rows.map((r) => ({ scenario: r[ix.scenario], year: r[ix.year], mes: r[ix.mes], pais: r[ix.pais], lob: r[ix.lob], channel: r[ix.channel],
     product: r[ix.product], linea: r[ix.linea], n2: r[ix.n2], n3: r[ix.n3], valor: r[ix.valor] }));
   for (const a of ajustesComoFilas(opts.ajustes, ultimoCerrado)) {

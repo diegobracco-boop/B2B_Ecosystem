@@ -252,7 +252,7 @@ test('listo: además arma las 8 series del Hub y las expone en canon() y en el e
   await f.listo();
   const c = f.canon();
   assert.equal(c.errorHub, null);
-  assert.deepEqual(Object.keys(c.hub).sort(), ['bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr', 'rrv']);
+  assert.deepEqual(Object.keys(c.hub).sort(), ['bg', 'bl', 'fbtb', 'fc', 'fy23', 'fy24', 'fy25', 'lrr', 'ly', 'rr', 'rrv']);
   assert.equal(c.hub.bl.rows.length, 3);
   assert.equal(f.estado().hub.listo, true);
   assert.equal(f.estado().hub.filas.bl, 3);

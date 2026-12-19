@@ -339,4 +339,14 @@ const HTML_WORLD = {
   // Abierto a cualquier @despegar.com (2026-12-18); para restringirlo de nuevo, agregar allowedUsers: EQUIPO_B2B.
 };
 
-module.exports = { MODULES, EQUIPO_B2B, B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD };
+// "Fixed Cost" (2026-12-18, Diego): página propia (server/fixed-cost-page.js, datos en server/fixed-cost.js) que reemplaza al tablero de Apps Script
+// del menú. Trae sueldos: solo estas cuentas. Al resto no le aparece el botón y la ruta responde "No tenés acceso a esta sección".
+const FIXED_COST = {
+  slug: 'fixed-cost',
+  title: 'Fixed Cost',
+  desc: 'Costos fijos de B2B y B2B2C: por línea, país y tipo de gasto, y su peso sobre el NR y el FVM.',
+  internal: 'fixed-cost',
+  allowedUsers: ['diego.bracco@despegar.com', 'martin.modarelli@despegar.com'],
+};
+
+module.exports = { MODULES, EQUIPO_B2B, B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD, FIXED_COST };

@@ -22,6 +22,8 @@ function ingestAllowlist(modules, manifest = loadManifest()) {
     for (const id of [...Object.keys(spec.files || {}), ...Object.keys(spec.sheets || {})]) files.add(id);
     for (const [folder, names] of Object.entries(spec.folders || {})) for (const n of names) folders.add(`${folder}/${n}`);
   }
+  // Archivos que viven solo en Ownia (no en Drive, p.ej. el detalle de Fixed Cost): se suben por /ingest y el mirror no los toca.
+  for (const id of Object.keys(manifest.ownia_only || {})) files.add(id);
   return { files, folders };
 }
 

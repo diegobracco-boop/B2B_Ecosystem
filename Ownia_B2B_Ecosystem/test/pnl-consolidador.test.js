@@ -354,7 +354,7 @@ test('buildHubCanonicals: una serie por JSON del Hub, con las columnas y el voca
     ['ACT', 'FY26', 4, 'Peru', 'B2B2C', 'Site', 'Cars', 'Fees', 'Customer Fees & Charges', 'Net Revenues', 2],
     ['ACT', 'FY27', 12, 'Peru', 'B2B2C', 'Site', 'Cars', 'Fees', 'Customer Fees & Charges', 'Net Revenues', 3],
   ]), { ultimoCerrado: '2026-10-01', ajustes: SIN_AJ, vista: VISTA });
-  assert.deepEqual(Object.keys(canon).sort(), ['bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr', 'rrv']);
+  assert.deepEqual(Object.keys(canon).sort(), ['bg', 'bl', 'fbtb', 'fc', 'fy23', 'fy24', 'fy25', 'lrr', 'ly', 'rr', 'rrv']);
   assert.deepEqual(canon.bl.cols, ['LoB', 'Canal', 'Pais', 'Producto', 'P&L N1', 'P&L N2', 'P&L N3', 'P&L N5', 'P&L Managerial View', 'Fecha', 'Monto USD']);
   // baseline = ACT del FY27 completo (el actual de diciembre es run rate dentro del mismo escenario)
   assert.equal(canon.bl.rows.length, 4);

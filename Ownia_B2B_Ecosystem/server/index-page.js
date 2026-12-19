@@ -8,7 +8,7 @@
 // Los "en validación" abren la versión de Ownia solo para quien puede entrar (allowedUsers);
 // el resto va directo a GAS, así nadie de afuera del equipo choca con un 403.
 const { escapeHtml } = require('./gas-template');
-const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD } = require('./modules');
+const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD, FIXED_COST } = require('./modules');
 const mapsAsset = require('./maps-asset');
 const appConfig = require('./config');
 
@@ -88,8 +88,7 @@ const OTHER_APPS = [
     url: 'https://script.google.com/a/despegar.com/macros/s/AKfycbwL40pCC0y_jmTxLh9xxicIoMmHTwP2EZk8eE4KC9yzR68RdHlhvdi5x8C105pmsHl_/exec?page=industria' },
   { slug: 'monthly-industry', title: 'Monthly Industry', desc: 'KPIs mensuales de industria (Apps Script).',
     url: 'https://script.google.com/a/macros/despegar.com/s/AKfycbwCgEarHTa2dSdSwTuf1Gp3OJ0rYQGjZo5jstNa8hLlDmCgXOGYDdDcV3efhl_dpij7KA/exec' },
-  { slug: 'fixed-cost', title: 'Fixed Cost', desc: 'Estructura de costos fijos.',
-    url: 'https://script.google.com/a/macros/despegar.com/s/AKfycbylpy8kbuTVgiDg6xgmtrR-VemvRZlzfMMXcWnnWOjg3U0eUCmPF3XwQRuqPk-hDqRTpg/exec' },
+  FIXED_COST,      // página propia (server/fixed-cost-page.js) desde 2026-12-18; antes, el Apps Script. Con allowedUsers: solo la ve quien puede entrar
   { slug: 'rolling-projections', title: 'Rolling Projections', desc: 'Run Rate: análisis y proyecciones.',
     url: 'https://ownia.despegar.io/runrate-html' },
   { slug: 'travel-partners-hub', title: 'Travel Partners HUB', desc: 'Hub de Travel Partners (app hubttpp de Ownia).',

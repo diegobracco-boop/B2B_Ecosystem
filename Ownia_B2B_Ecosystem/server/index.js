@@ -51,11 +51,13 @@ const { resumenSemanalPage } = require('./resumen-semanal-page');
 const { pipelineHuntingPage } = require('./pipeline-hunting-page');
 const { trackerPage } = require('./b2b2c-tracker-page');
 const { trackerApi } = require('./b2b2c-tracker');
-const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD } = require('./modules');
+const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD, FIXED_COST } = require('./modules');
 const htmlWorld = require('./html-world');
 const { htmlWorldApi } = require('./html-world-data');
 const { embudoPage } = require('./embudo-b2b-page');
 const { embudoApi } = require('./embudo-b2b');
+const { fixedCostPage, sinAccesoPage } = require('./fixed-cost-page');
+const { fixedCostApi, fuenteLocal: fixedCostFuenteLocal } = require('./fixed-cost');
 const { resolveIdentity, describeAuthHeaders } = require('./identity');
 const { createFileStore, isValidId } = require('./file-store');
 const { ingestAllowlist, loadManifest } = require('./drive-manifest');
@@ -380,7 +382,7 @@ function createApp(opts = {}) {
   // ID, ahora sale del consolidador (pnl-fuente.js), en el mismo formato. GET /ingest/canon/<ac|bl|bg|rr|fc|fbtb|lrr|ly>, con el mismo token que
   // /ingest/files o con CANON_READ_TOKEN (solo lectura: para otros proyectos que necesitan el mismo número contable que el P&L Accounting).
   // Si no hay datos responde 503 con el motivo: los scripts NO caen a Drive en silencio.
-  const CANON_KEYS = ['ac', 'bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'ly'];
+  const CANON_KEYS = ['ac', 'bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'ly', 'fy25', 'fy24', 'fy23'];   // fy23-25: vacías hasta que conso amplíe la tabla
   async function handleCanon(req, res, route) {
     const tokensCanon = [cfg.INGEST_TOKEN, cfg.CANON_READ_TOKEN].filter(Boolean);
     if (!tokensCanon.length || !pnlFuente || !pnlFuente.serie) return sendJson(res, 404, { error: 'No encontrado' });
@@ -788,6 +790,29 @@ function createApp(opts = {}) {
       try { out = embudoApi(fileStore, url.searchParams); } catch (e) {
         log({ level: 'error', msg: 'embudo-b2b', error: e.message });
         return sendJson(res, 500, { error: 'No se pudo armar Cosechas B2B: ' + e.message });
+      }
+      return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
+    }
+
+    // "Fixed Cost": costos fijos de B2B y B2B2C (server/fixed-cost.js + fixed-cost-page.js). Solo FIXED_COST.allowedUsers (modules.js): al resto,
+    // "No tenés acceso a esta sección" (la página) o 403 (los datos), sin un solo número.
+    if (route === '/fixed-cost' || route === '/fixed-cost/data') {
+      if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
+      if (!identity.email) return unauthorized(res);
+      if (!mayOpen(FIXED_COST, identity)) {
+        log({ level: 'warn', msg: 'fixed-cost: sin acceso', by: identity.email });
+        if (route === '/fixed-cost') return send(res, 403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, sinAccesoPage({ basePath: cfg.BASE_PATH }));
+        return sendJson(res, 403, { error: 'No tenés acceso a esta sección', name: 'Forbidden' });
+      }
+      if (route === '/fixed-cost') {
+        return sendCompressible(req, res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, fixedCostPage({ basePath: cfg.BASE_PATH }));
+      }
+      // En la PC (dev-local.js) no hay consolidador: FIXED_COST_CANON_DIR = carpeta con bl / ly / bg.json bajados de /ingest/canon.
+      const fuente = process.env.FIXED_COST_CANON_DIR ? fixedCostFuenteLocal(process.env.FIXED_COST_CANON_DIR) : pnlFuente;
+      let out;
+      try { out = await fixedCostApi(fileStore, fuente); } catch (e) {
+        log({ level: 'error', msg: 'fixed-cost', error: e.message });
+        return sendJson(res, e.status || 500, { error: 'No se pudo armar Fixed Cost: ' + e.message });
       }
       return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
     }
