@@ -55,6 +55,8 @@ const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD, FIXED_COST } = require('./modules
 const htmlWorld = require('./html-world');
 const { htmlWorldApi } = require('./html-world-data');
 const { consultarComisiones, cargarJson: cargarHtmlWorldJson } = require('./html-world-comisiones');
+const { consultarComisionesPq } = require('./html-world-comisiones-pq');
+const parquetStore = require('./parquet-store');
 const { onePagerSemanal, cargar: cargarOnePagerDaily } = require('./html-world-onepager');
 const { embudoPage } = require('./embudo-b2b-page');
 const { embudoApi } = require('./embudo-b2b');
@@ -766,7 +768,13 @@ function createApp(opts = {}) {
         // Cruce comisión × país × producto × componente de carrito × agencia (html_world.json → agencias_prod)
         try {
           const p = url.searchParams;
-          const out = consultarComisiones(cargarHtmlWorldJson(fileStore), { pais: p.get('pais'), producto: p.get('producto'), componente: p.get('componente'), agencia: p.get('agencia'), viaje: p.get('viaje'), kam: p.get('kam'), q: p.get('q') });
+          const filtros = { pais: p.get('pais'), producto: p.get('producto'), componente: p.get('componente'), agencia: p.get('agencia'), viaje: p.get('viaje'), kam: p.get('kam'), q: p.get('q') };
+          // Parquet (DuckDB) si está disponible y publicado; si no, el html_world.json de siempre
+          let out = null;
+          if (parquetStore.disponible().ok) {
+            try { out = await consultarComisionesPq(fileStore, filtros); } catch (e) { log({ level: 'warn', msg: 'html-world comisiones: Parquet falló, uso JSON', error: e.message }); }
+          }
+          if (!out) out = consultarComisiones(cargarHtmlWorldJson(fileStore), filtros);
           return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
         } catch (e) {
           log({ level: 'error', msg: 'html-world comisiones', error: e.message });

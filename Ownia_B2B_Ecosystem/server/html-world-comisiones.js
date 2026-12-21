@@ -4,6 +4,7 @@
 // comision = affiliates NEGATIVA: acá sale en positivo). Componente solo existe en Carrito (producto 'Packages General'); en el resto es '-'.
 // Las órdenes no suman entre componentes: no se devuelven.
 const CARRITO = 'Packages General';
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);   // orden binario (igual que DuckDB): desempata las comisiones iguales de forma estable
 const tabla = (t) => ({ c: Object.fromEntries(t.cols.map((n, i) => [n, i])), rows: t.rows });
 const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
@@ -61,17 +62,17 @@ function consultarComisiones(json, f = {}) {
     a.com += r.com; a.gb += r.gb; a.pais.add(row[ap.c.pais]); ags.set(code, a);
   }
 
-  const lista = (m, dim) => [...m].map(([k, v]) => ({ [dim]: k, comision: v.com, gb: v.gb, tasa: v.gb > 0 ? v.com / v.gb : null })).sort((a, b) => b.comision - a.comision);
+  const lista = (m, dim) => [...m].map(([k, v]) => ({ [dim]: k, comision: v.com, gb: v.gb, tasa: v.gb > 0 ? v.com / v.gb : null })).sort((a, b) => b.comision - a.comision || cmp(a[dim], b[dim]));
   const top = [...ags].map(([code, a]) => {
     const c = cartera.get(code) || {};
     return { code, name: c.name || code, grupo: c.grupo || null, kam: c.kam || 'SIN KAM', pais: [...a.pais].join(' / '), comision: a.com, gb: a.gb, tasa: a.gb > 0 ? a.com / a.gb : null };
-  }).sort((a, b) => b.comision - a.comision);
+  }).sort((a, b) => b.comision - a.comision || cmp(a.code, b.code));
 
   const out = {
     disponible: true,
     hasta: json.hasta, ultimoCerrado: cierre,
     filtros: { pais: pais || 'Total', producto, componente, agencia, viaje, kam },
-    opcionesKam: [...kams].sort((a, b) => b[1].com - a[1].com).map(([k]) => k),
+    opcionesKam: [...kams].sort((a, b) => b[1].com - a[1].com || cmp(a[0], b[0])).map(([k]) => k),
     conViaje: ap.c.viaje !== undefined,
     kpis: { comision: tot.com, gb: tot.gb, nr: tot.nr, tasa: tot.gb > 0 ? tot.com / tot.gb : null, agencias: top.filter((a) => a.comision > 0).length },
     mensual: [...meses].map(([mes, v]) => ({ mes, comision: v.com, gb: v.gb, tasa: v.gb > 0 ? v.com / v.gb : null })).sort((a, b) => a.mes.localeCompare(b.mes)),
@@ -84,7 +85,7 @@ function consultarComisiones(json, f = {}) {
   if (f.q) {
     const q = norm(f.q);
     out.agenciasBuscadas = [...ags].map(([code, a]) => ({ code, name: (cartera.get(code) || {}).name || code, comision: a.com }))
-      .filter((a) => norm(a.name).includes(q) || norm(a.code).includes(q)).sort((a, b) => b.comision - a.comision).slice(0, 15);
+      .filter((a) => norm(a.name).includes(q) || norm(a.code).includes(q)).sort((a, b) => b.comision - a.comision || cmp(a.code, b.code)).slice(0, 15);
   }
   return out;
 }

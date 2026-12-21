@@ -8,11 +8,12 @@ import { createEngine, DEFAULT_STATE, DT, COMP, MS, TOP_N, SEP, NO_PROV, yv, yoy
 // ---------------------------------------------------------------------------
 // Data: la entrega el server en GET /html-world/data → `venta`. En local, si no llega, se prueban fixtures de ./venta-dev/*.json
 // ---------------------------------------------------------------------------
-export const ventaStore = { raw: null, source: null };
+export const ventaStore = { raw: null, source: null, full: null };
 
 export const setVentaRaw = (v) => {
   ventaStore.raw = v && v.daily && v.venta_mtd ? v : null;
   ventaStore.source = ventaStore.raw ? 'server' : null;
+  ventaStore.full = ventaStore.raw;
 };
 
 export async function loadVentaDev(base) {
@@ -31,12 +32,34 @@ export async function loadVentaDev(base) {
 // ---------------------------------------------------------------------------
 // Estado de filtros (compartido entre la barra de filtros, el desplegable y la vista)
 // ---------------------------------------------------------------------------
-export function useVenta() {
-  const engine = useMemo(() => (ventaStore.raw ? createEngine(ventaStore.raw) : null), []);
+// Nac / Int: el server (Parquet + DuckDB) arma las mismas tablas de Venta filtradas por tipo de viaje: GET <base>/venta?viaje=Nac|Int.
+// Al cambiar el filtro se reemplazan los datos y se rearma el motor; '' vuelve a la data completa que llegó al inicio (sin pedir nada).
+export function useVenta(base = '') {
+  const [ver, setVer] = useState(0);
+  const [viaje, setViajeSt] = useState('');
+  const [viajeCargando, setViajeCargando] = useState(false);
+  const [viajeError, setViajeError] = useState('');
+  const engine = useMemo(() => (ventaStore.raw ? createEngine(ventaStore.raw) : null), [ver]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const viajeDisponible = !!(ventaStore.full && ventaStore.full.viaje_disponible);
+  const setViaje = useCallback(async (v) => {
+    if (v === viaje) return;
+    if (!ventaStore.full) ventaStore.full = ventaStore.raw;
+    setViajeError('');
+    if (!v) { ventaStore.raw = ventaStore.full; setViajeSt(''); setVer((n) => n + 1); return; }
+    setViajeCargando(true);
+    try {
+      const r = await fetch(`${base}/venta?viaje=${encodeURIComponent(v)}`, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (!j || !j.daily || !j.venta_mtd) throw new Error('respuesta sin datos de Venta');
+      ventaStore.raw = j; setViajeSt(v); setVer((n) => n + 1);
+    } catch (e) { setViajeError(String(e.message || e)); }
+    finally { setViajeCargando(false); }
+  }, [base, viaje]);
   const [S, setS] = useState(DEFAULT_STATE);
   const patch = useCallback((p) => setS((cur) => (engine ? engine.patchState(cur, p) : { ...cur, ...p })), [engine]);
   const reset = useCallback(() => setS((cur) => ({ ...DEFAULT_STATE, metric: cur.metric })), []);
-  return { engine, S, patch, reset };
+  return { engine, S, patch, reset, viaje, setViaje, viajeCargando, viajeError, viajeDisponible };
 }
 
 import { norm, effectivePaises, paisesDeEncabezado, paisLabel, parseVentaQuery, parseTab1Query } from './filterParse.js';
@@ -857,6 +880,14 @@ export const VentaFilterPanel = ({ venta, headerCountry, darkMode }) => {
           <option value="all">Todos</option>{engine.D.prods.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
       </FG>
+      {venta.viajeDisponible && (
+        <FG t="Venta nacional / internacional">
+          <Seg value={venta.viaje} onChange={(v) => venta.setViaje(v)} label="Venta nacional o internacional" disabled={venta.viajeCargando}
+            options={[{ v: '', label: 'Todas' }, { v: 'Nac', label: 'Nacional' }, { v: 'Int', label: 'Internacional' }]} />
+          {venta.viajeCargando && <p className="hint">Cargando…</p>}
+          {venta.viajeError && <p className="hint" style={{ color: '#f87171' }}>No se pudo filtrar: {venta.viajeError}</p>}
+        </FG>
+      )}
       <FG t="Carrito (Packages General)">
         <Seg value={S.prod !== 'all' ? 'incl' : S.carrito} onChange={(v) => patch({ carrito: v })} label="Incluir o excluir el carrito" disabled={S.prod !== 'all'}
           options={[{ v: 'incl', label: 'Incluir' }, { v: 'excl', label: 'Excluir' }]} />

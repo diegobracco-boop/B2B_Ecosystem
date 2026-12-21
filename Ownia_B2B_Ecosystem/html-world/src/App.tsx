@@ -9903,7 +9903,7 @@ export default function App() {
   const [chartMetric, setChartMetric] = useState('gb');
   const [productVertical, setProductVertical] = useState('Hoteles');
   const [tableSearch, setTableSearch] = useState('');
-  const venta = useVenta();   // pestaña 1 (Venta): estado de filtros y motor de datos
+  const venta = useVenta(HW_BASE);   // pestaña 1 (Venta): estado de filtros y motor de datos
   const producto = useProducto(venta.engine);   // pestaña 8 (Producto): estado de filtros y motor de datos
   const recurrencia = useRecurrencia();   // pestaña 9 (Recurrencia): estado de filtros y motor de datos
 
@@ -10323,7 +10323,7 @@ export default function App() {
               : activeTab === 8
               ? productoActiveCount(producto)
               : activeTab === 1
-              ? ventaChips(venta.engine, venta.S, venta.patch, selectedCountry).length
+              ? ventaChips(venta.engine, venta.S, venta.patch, selectedCountry).length + (venta.viaje ? 1 : 0)
               : activeTab === 10
               ? (selectedCountry !== 'Total' ? 1 : 0) + (venta.S.mDesde || venta.S.mHasta ? 1 : 0) + (evolCmp !== 'bgt' ? 1 : 0)
               : 0}
@@ -10354,6 +10354,12 @@ export default function App() {
                   r.comPatch = c.patch;
                   r.actions = [...r.actions, ...c.actions];
                 }
+                // Venta (pestaña 1): Nac / Int (el server arma las tablas filtradas; solo si el Parquet está publicado)
+                if (venta.viajeDisponible && (r.tab === 1 || (activeTab === 1 && (r.tab === null || r.tab === undefined)))) {
+                  const qn = q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                  const v = /\b(nac|nacional(?:es)?|domestic[oa]s?)\b/.test(qn) ? 'Nac' : /\b(int|internacional(?:es)?)\b/.test(qn) ? 'Int' : null;
+                  if (v) { r.viajePatch = v; r.actions = [...r.actions, 'Venta → ' + (v === 'Nac' ? 'Nacional' : 'Internacional')]; }
+                }
                 const toO = r.tab === 7 || (activeTab === 7 && (r.tab === null || r.tab === undefined));
                 if (toO) {
                   const o = parseOnePagerQuery(q);
@@ -10368,6 +10374,7 @@ export default function App() {
                 if (r.recPatch && Object.keys(r.recPatch).length) recurrencia.patch(r.recPatch);
                 if (r.comPatch && Object.keys(r.comPatch).length) comisionesPatch(r.comPatch);
                 if (r.opPatch && Object.keys(r.opPatch).length) onePagerPatch(r.opPatch);
+                if (r.viajePatch) venta.setViaje(r.viajePatch);
                 if (r.patch && Object.keys(r.patch).length) venta.patch(r.patch);
                 if (r.metric) setChartMetric(r.metric);
                 if (r.tab !== null && r.tab !== undefined) { setActiveTab(r.tab); setTableSearch(''); }
