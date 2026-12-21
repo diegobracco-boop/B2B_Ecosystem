@@ -2549,11 +2549,18 @@ def _drive_execute(req, que=""):
     2026-12-15: en "Actualizar reales" varios pasos (Partners API, Altas directas, Price Comp, Sales Density, Pipeline B2B2C) quedaban sin
     subir por '403 Quota exceeded ... Units per minute per user' (el limite es por minuto, y el proyecto OAuth es compartido): se cortaba
     al primer error y el JSON anterior quedaba en Drive. Espera 20/40/60... s (el limite se renueva por minuto), hasta 6 intentos."""
+    return _con_reintento_drive(req.execute, que)
+
+
+def _con_reintento_drive(fn, que=""):
+    """fn() con los reintentos de _drive_execute. 2026-12-21: para las subidas que hacen sus propios modulos (upload_overs,
+    upload_fx_impl, upload_recurrencia llaman .execute() adentro, sin reintento): ese dia "Actualizar reales" dejo sin subir
+    overs_media_sales.json y fx_implicito.json por la cuota por minuto. Reintenta la funcion entera (pisan por nombre: es idempotente)."""
     import time as _time
     from googleapiclient.errors import HttpError
     for intento in range(1, 7):
         try:
-            return req.execute()
+            return fn()
         except HttpError as e:
             st = getattr(e.resp, "status", None)
             txt = str(e)
@@ -2856,21 +2863,22 @@ if recurrencia_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(recurrencia_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), RECUR_FILE_NAME)
 elif recurrencia_payload is not None:
     try:   # no corta la sync: p.ej. con el token de clasp no se puede pisar un archivo creado por otra persona
-        upload_recurrencia(recurrencia_payload, _get_drive_service())
+        _con_reintento_drive(lambda: upload_recurrencia(recurrencia_payload, _get_drive_service()), f"subir {RECUR_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {RECUR_FILE_NAME}: {e}")
 if recurrencia_ag_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(recurrencia_ag_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), AGENCIAS_FILE_NAME)
 elif recurrencia_ag_payload is not None:
     try:
-        upload_recurrencia(recurrencia_ag_payload, _get_drive_service(), file_name=AGENCIAS_FILE_NAME)
+        _con_reintento_drive(lambda: upload_recurrencia(recurrencia_ag_payload, _get_drive_service(), file_name=AGENCIAS_FILE_NAME),
+                             f"subir {AGENCIAS_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {AGENCIAS_FILE_NAME}: {e}")
 if overs_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(overs_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), OVERS_FILE_NAME)
 elif overs_payload is not None:
     try:   # no corta la sync (mismo criterio que la recurrencia)
-        upload_overs(overs_payload, _get_drive_service())
+        _con_reintento_drive(lambda: upload_overs(overs_payload, _get_drive_service()), f"subir {OVERS_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {OVERS_FILE_NAME}: {e}")
         try:   # que el tablero avise igual (si Drive tampoco deja anotar, el aviso de "desactualizado" lo cubre)
@@ -2886,7 +2894,7 @@ if fx_impl_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(fx_impl_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), FX_IMPL_FILE_NAME)
 elif fx_impl_payload is not None:
     try:
-        upload_fx_impl(fx_impl_payload, _get_drive_service())
+        _con_reintento_drive(lambda: upload_fx_impl(fx_impl_payload, _get_drive_service()), f"subir {FX_IMPL_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {FX_IMPL_FILE_NAME}: {e}")
 

@@ -155,6 +155,23 @@ def _reintentos_drive():
 _reintentos_drive()
 
 
+def _bajar_chunks(dl, label):
+    """dl.next_chunk() hasta terminar. Cuota "Units per minute per user" de Drive (2026-12-09, daily_b2b2c_data.json): esperar y seguir
+    del mismo punto. 2026-12-21: tambien para _download_bytes (tc_plana_flat.xlsx), que no reintentaba y dejaba sin regenerar okr.json."""
+    done = False
+    esperas = 0
+    while not done:
+        try:
+            _, done = dl.next_chunk()
+        except Exception as e:
+            if 'rateLimitExceeded' in str(e) and esperas < 12:
+                esperas += 1
+                print(f"  [Drive] {label}: cuota por minuto agotada, espero 30 s ({esperas}/12)")
+                import time; time.sleep(30)
+                continue
+            raise
+
+
 def _download_json(svc, file_id, label):
     # Los canónicos del P&L (baseline, budget, actuals, runrate, forecast, ...) vienen del consolidador; el resto (okr.json, el JSON del
     # Daily, ...) sigue en Drive. Si el consolidador no responde esto LANZA: no se cae a Drive en silencio (PNL_FUENTE=drive es la salida
@@ -166,18 +183,7 @@ def _download_json(svc, file_id, label):
     buf = io.BytesIO()
     dl  = MediaIoBaseDownload(buf, svc.files().get_media(fileId=file_id),
                               chunksize=8 * 1024 * 1024)
-    done = False
-    esperas = 0
-    while not done:
-        try:
-            _, done = dl.next_chunk()
-        except Exception as e:   # cuota "Units per minute per user" de Drive (2026-12-09, daily_b2b2c_data.json): esperar y seguir del mismo punto
-            if 'rateLimitExceeded' in str(e) and esperas < 12:
-                esperas += 1
-                print(f"  [Drive] {label}: cuota por minuto agotada, espero 30 s ({esperas}/12)")
-                import time; time.sleep(30)
-                continue
-            raise
+    _bajar_chunks(dl, label)
     buf.seek(0)
     data = json.load(buf)
     print(f"  [Drive] {label}: OK")
@@ -218,9 +224,7 @@ def _download_bytes(svc, file_id):
     from googleapiclient.http import MediaIoBaseDownload
     buf = io.BytesIO()
     dl = MediaIoBaseDownload(buf, svc.files().get_media(fileId=file_id), chunksize=8 * 1024 * 1024)
-    done = False
-    while not done:
-        _, done = dl.next_chunk()
+    _bajar_chunks(dl, file_id)
     return buf.getvalue()
 
 
