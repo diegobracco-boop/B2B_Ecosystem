@@ -2544,19 +2544,49 @@ def _get_drive_service():
     return build("drive", "v3", credentials=creds)
 
 
+def _drive_execute(req, que=""):
+    """req.execute() con reintentos cuando Drive responde cuota excedida (403 rateLimitExceeded / userRateLimitExceeded), 429 o 5xx.
+    2026-12-15: en "Actualizar reales" varios pasos (Partners API, Altas directas, Price Comp, Sales Density, Pipeline B2B2C) quedaban sin
+    subir por '403 Quota exceeded ... Units per minute per user' (el limite es por minuto, y el proyecto OAuth es compartido): se cortaba
+    al primer error y el JSON anterior quedaba en Drive. Espera 20/40/60... s (el limite se renueva por minuto), hasta 6 intentos."""
+    return _con_reintento_drive(req.execute, que)
+
+
+def _con_reintento_drive(fn, que=""):
+    """fn() con los reintentos de _drive_execute. 2026-12-21: para las subidas que hacen sus propios modulos (upload_overs,
+    upload_fx_impl, upload_recurrencia llaman .execute() adentro, sin reintento): ese dia "Actualizar reales" dejo sin subir
+    overs_media_sales.json y fx_implicito.json por la cuota por minuto. Reintenta la funcion entera (pisan por nombre: es idempotente)."""
+    import time as _time
+    from googleapiclient.errors import HttpError
+    for intento in range(1, 7):
+        try:
+            return fn()
+        except HttpError as e:
+            st = getattr(e.resp, "status", None)
+            txt = str(e)
+            limite = st in (429, 500, 502, 503, 504) or (st == 403 and ("rateLimitExceeded" in txt or "userRateLimitExceeded" in txt or "Quota exceeded" in txt))
+            if not limite or intento == 6:
+                raise
+            espera = min(20 * intento, 60)
+            print(f"  AVISO Drive: cuota/limite al {que} (intento {intento}/6, HTTP {st}); reintento en {espera}s")
+            _time.sleep(espera)
+
+
 def _download_json_from_drive(filename: str, folder_id: str = DRIVE_FOLDER_ID, strict: bool = False):
     """Descarga y parsea un JSON ya publicado en Drive. None si no existe o falla
     (usado como fallback de Forecast, ver más abajo — nunca debe cortar la corrida)."""
     try:
         service = _get_drive_service()
-        results = service.files().list(
+        # 2026-12-21: con _drive_execute (reintenta ante 403 de cuota por minuto). Sin esto, "Partners API" quedaba sin correr entero
+        # (JSON y Excel de clientes del KR) cuando la lectura caia justo en la cuota agotada.
+        results = _drive_execute(service.files().list(
             q=f"name='{filename}' and '{folder_id}' in parents and trashed=false",
             fields="files(id,name)"
-        ).execute()
+        ), f"buscar {filename}")
         files = results.get("files", [])
         if not files:
             return None
-        content = service.files().get_media(fileId=files[0]["id"]).execute()
+        content = _drive_execute(service.files().get_media(fileId=files[0]["id"]), f"leer {filename}")
         return json.loads(content)
     except Exception as e:
         if strict:   # el que llama NO puede seguir con "no existe": una lectura fallida no debe pisar el archivo con vacío
@@ -2745,27 +2775,6 @@ print(f"OKR H2 JSON: {len(okr_h2_bytes)//1024:.0f} KB  (ri={len(okr_h2_payload['
 # 6) SUBIR A GOOGLE DRIVE (usando credenciales OAuth de clasp)
 # ==============================================================================
 
-def _drive_execute(req, que=""):
-    """req.execute() con reintentos cuando Drive responde cuota excedida (403 rateLimitExceeded / userRateLimitExceeded), 429 o 5xx.
-    2026-12-15: en "Actualizar reales" varios pasos (Partners API, Altas directas, Price Comp, Sales Density, Pipeline B2B2C) quedaban sin
-    subir por '403 Quota exceeded ... Units per minute per user' (el limite es por minuto, y el proyecto OAuth es compartido): se cortaba
-    al primer error y el JSON anterior quedaba en Drive. Espera 20/40/60... s (el limite se renueva por minuto), hasta 6 intentos."""
-    import time as _time
-    from googleapiclient.errors import HttpError
-    for intento in range(1, 7):
-        try:
-            return req.execute()
-        except HttpError as e:
-            st = getattr(e.resp, "status", None)
-            txt = str(e)
-            limite = st in (429, 500, 502, 503, 504) or (st == 403 and ("rateLimitExceeded" in txt or "userRateLimitExceeded" in txt or "Quota exceeded" in txt))
-            if not limite or intento == 6:
-                raise
-            espera = min(20 * intento, 60)
-            print(f"  AVISO Drive: cuota/limite al {que} (intento {intento}/6, HTTP {st}); reintento en {espera}s")
-            _time.sleep(espera)
-
-
 def upload_to_drive(json_bytes: bytes, filename: str, folder_id: str = DRIVE_FOLDER_ID):
     if DRY_RUN_DIR:
         Path(DRY_RUN_DIR).mkdir(parents=True, exist_ok=True)
@@ -2797,6 +2806,27 @@ def upload_to_drive(json_bytes: bytes, filename: str, folder_id: str = DRIVE_FOL
         ), f"crear {filename}")
         print(f"  OK Drive: archivo creado ({filename})")
     publish_after_drive(res, json_bytes)
+
+
+def upload_xlsx_to_drive(xlsx_bytes: bytes, filename: str, folder_id: str = DRIVE_FOLDER_ID):
+    """Sube un .xlsx a la carpeta del Daily PISANDO el mismo archivo (por nombre); si no existe lo crea. Solo Drive: no se espeja a Ownia."""
+    if DRY_RUN_DIR:
+        Path(DRY_RUN_DIR).mkdir(parents=True, exist_ok=True)
+        (Path(DRY_RUN_DIR) / filename).write_bytes(xlsx_bytes)
+        print(f"  DRY RUN: {filename} ({len(xlsx_bytes) / 1e3:.0f} KB) -> {DRY_RUN_DIR}")
+        return
+    from googleapiclient.http import MediaInMemoryUpload
+    service = _get_drive_service()
+    media = MediaInMemoryUpload(xlsx_bytes, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", resumable=False)
+    existing = _drive_execute(service.files().list(
+        q=f"name='{filename}' and '{folder_id}' in parents and trashed=false", fields="files(id,name)"
+    ), f"buscar {filename}").get("files", [])
+    if existing:
+        _drive_execute(service.files().update(fileId=existing[0]["id"], media_body=media, fields="id"), f"subir {filename}")
+        print(f"  OK Drive: archivo actualizado ({filename})")
+    else:
+        _drive_execute(service.files().create(body={"name": filename, "parents": [folder_id]}, media_body=media, fields="id"), f"crear {filename}")
+        print(f"  OK Drive: archivo creado ({filename})")
 
 
 # ==============================================================================
@@ -2833,21 +2863,22 @@ if recurrencia_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(recurrencia_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), RECUR_FILE_NAME)
 elif recurrencia_payload is not None:
     try:   # no corta la sync: p.ej. con el token de clasp no se puede pisar un archivo creado por otra persona
-        upload_recurrencia(recurrencia_payload, _get_drive_service())
+        _con_reintento_drive(lambda: upload_recurrencia(recurrencia_payload, _get_drive_service()), f"subir {RECUR_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {RECUR_FILE_NAME}: {e}")
 if recurrencia_ag_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(recurrencia_ag_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), AGENCIAS_FILE_NAME)
 elif recurrencia_ag_payload is not None:
     try:
-        upload_recurrencia(recurrencia_ag_payload, _get_drive_service(), file_name=AGENCIAS_FILE_NAME)
+        _con_reintento_drive(lambda: upload_recurrencia(recurrencia_ag_payload, _get_drive_service(), file_name=AGENCIAS_FILE_NAME),
+                             f"subir {AGENCIAS_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {AGENCIAS_FILE_NAME}: {e}")
 if overs_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(overs_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), OVERS_FILE_NAME)
 elif overs_payload is not None:
     try:   # no corta la sync (mismo criterio que la recurrencia)
-        upload_overs(overs_payload, _get_drive_service())
+        _con_reintento_drive(lambda: upload_overs(overs_payload, _get_drive_service()), f"subir {OVERS_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {OVERS_FILE_NAME}: {e}")
         try:   # que el tablero avise igual (si Drive tampoco deja anotar, el aviso de "desactualizado" lo cubre)
@@ -2863,7 +2894,7 @@ if fx_impl_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(fx_impl_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), FX_IMPL_FILE_NAME)
 elif fx_impl_payload is not None:
     try:
-        upload_fx_impl(fx_impl_payload, _get_drive_service())
+        _con_reintento_drive(lambda: upload_fx_impl(fx_impl_payload, _get_drive_service()), f"subir {FX_IMPL_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {FX_IMPL_FILE_NAME}: {e}")
 
@@ -2872,9 +2903,34 @@ elif fx_impl_payload is not None:
 print("\n--- Partners API (KR Global B2B API, congelado mensual) ---")
 try:
     import partners_api_sync as _pas
-    _pas_payload = _pas.build_payload(fetch, _download_json_from_drive(_pas.SNAPSHOT_FILE_NAME, strict=True) or {})
+    _pas_prev = _download_json_from_drive(_pas.SNAPSHOT_FILE_NAME, strict=True) or {}
+    _pas_payload = _pas.build_payload(fetch, _pas_prev)
     if _pas_payload is not None:
+        # Go-lives del KR Grow +44% API Global Clients Portfolio (golive_sync.py, Sheet del CRM B2B API): agencias en go-live que todavia
+        # no compraron, se muestran en la card sumadas al real. Si la planilla no se puede leer, queda el "golive" de la corrida anterior.
+        try:
+            import golive_sync as _gl
+            _gl_xlsx = _drive_execute(
+                _get_drive_service().files().export(fileId=_gl.GOLIVE_SHEET_ID, mimeType=_gl.XLSX_MIME), "exportar planilla Go-Lives")
+            _pas_payload["golive"] = _gl.parse_workbook(_gl_xlsx)
+            _gl_cur = [d for d in _pas_payload["golive"]["meses"].values() if d.get("mes_en_curso")]
+            print(f"  OK Go-lives: {_gl_cur[0]['go_lives'] if _gl_cur else '—'} en el mes en curso (planilla {_pas_payload['golive'].get('actualizado')})")
+        except (Exception, SystemExit) as e:
+            if _pas_prev.get("golive"):
+                _pas_payload["golive"] = _pas_prev["golive"]
+            else:
+                _pas_payload.pop("golive", None)
+            print(f"  WARN Go-lives fallo ({e}) — queda el de la corrida anterior")
         upload_to_drive(json.dumps(_pas_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), _pas.SNAPSHOT_FILE_NAME)
+        # Excel "clientes del KR" (el que baja "Ver clientes del KR" del Tracker): un único archivo en Drive, se pisa en cada corrida.
+        try:
+            _pas_xlsx = _pas.build_clientes_xlsx(_pas_payload)
+            if _pas_xlsx:
+                upload_xlsx_to_drive(_pas_xlsx, _pas.CLIENTES_XLSX_NAME)
+            else:
+                print(f"  WARN sin detalle por cliente en el rolling: queda el {_pas.CLIENTES_XLSX_NAME} anterior en Drive")
+        except (Exception, SystemExit) as e:
+            print(f"  WARN Excel clientes del KR fallo ({e}) — queda el {_pas.CLIENTES_XLSX_NAME} anterior en Drive")
 except (Exception, SystemExit) as e:
     print(f"  WARN Partners API fallo ({e}) — queda el partners_api_snapshots.json anterior en Drive")
 

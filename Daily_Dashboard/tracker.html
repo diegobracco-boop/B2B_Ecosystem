@@ -446,6 +446,14 @@
   .glob-m .c.green   { color: #2f7d4f; background: #e3f4ea; }
   .glob-m .c.neutral { color: #c3c9d4; font-weight: 600; }
   .glob-leg .c { color: #7c3aed; }
+  /* KR Grow +44% API Global Clients Portfolio: go-lives (agencias en go-live que todavía no compraron, golive_sync.py) sumados al real. */
+  .glob-golive { margin-top: 6px; padding: 4px 8px; background: #fffbe6; border: 1px dashed #e6c84f; border-radius: 7px; font-size: 10.5px; color: #5b4a00; line-height: 1.35; cursor: help; }
+  .glob-golive b { font-weight: 800; }
+  .glob-golive .gl-c { font-weight: 800; padding: 0 5px; border-radius: 4px; }
+  .glob-golive .gl-c.red { color: #a01a1a; background: #fde8e8; }
+  .glob-golive .gl-c.yellow { color: #8a5a00; background: #fff4d6; }
+  .glob-golive .gl-c.green { color: #2f7d4f; background: #e3f4ea; }
+  .glob-golive .gl-n { color: #6b7280; }
   .glob-total { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; background: #fff; border: 1px solid #ede9fb; border-left: 4px solid #550FED; border-radius: 10px; padding: 12px 18px; margin: 4px 0 14px; }
   .glob-total-main { flex: 0 0 auto; }
   .glob-total-lbl { font-size: 10px; font-weight: 700; color: #7c3aed; text-transform: uppercase; letter-spacing: .6px; }
@@ -4768,7 +4776,7 @@ function renderGlobales() {
              '<div class="c ' + aCls + '">' + (a !== null && rat !== null ? Math.round(rat * 100) + '%' : '—') + '</div></div>';
     }).join('') + '</div>';
 
-    return '<div class="glob-card">' + head + range + legend + strip + '</div>';
+    return '<div class="glob-card">' + head + range + legend + strip + globGoliveHtml_(kr, meses, labels, agg) + '</div>';
   }).join('');
 
   // Total ponderado por mes — misma regla que el OKR del Hub (Codigo_OKR.js weighted_):
@@ -4815,6 +4823,40 @@ function renderGlobales() {
   if (isTableView && document.getElementById('globalesDetailGrid')) fitKrDetailGrid_(document.getElementById('globalesDetailGrid'));
   else if (!isTableView) fitKrDetailGrid_(gContent.querySelector('.glob-grid'));   // Cards: mismo zoom (ver _fitKrSlide)
   else _resetKrSlideFit(gContent);
+}
+
+// Go-lives del KR Grow +44% API Global Clients Portfolio (2026-12-21, antonella.difranco): el real cuenta las agencias que YA compraron;
+// esta línea suma las que están en go-live y todavía no compraron (planilla "Go-Lives proyectados — CRM B2B API", hoja Resumen, que
+// daily_sync.py guarda en partners_api_snapshots.json → kr.golive). Solo el mes en curso de la planilla, y solo si ese mes tiene real.
+// Los que prendieron este mes y ya compran están dentro del real (no se suman de nuevo): van como nota. No cambia el total ponderado.
+function globGoliveHtml_(kr, meses, labels, agg) {
+  var g = kr.golive && kr.golive.meses;
+  if (!g) return '';
+  var i = -1;
+  meses.forEach(function(ym, k) { if (g[ym] && g[ym].mes_en_curso) i = k; });
+  if (i < 0) return '';
+  var ym = meses[i], d = g[ym], a = globalesActual_(kr, ym, agg), t = kr.targets ? kr.targets[ym] : null;
+  if (a === null || !d.go_lives) return '';
+  var tot = a + d.go_lives, rat = globalesScore_(kr, ym, tot, t, true, agg);
+  var cls = rat === null ? '' : (krBajo80_(rat) ? 'red' : (krBajo100_(rat) ? 'yellow' : 'green'));
+  var lbl = labels[i] || ym;
+  var partes = [];
+  if (d.ya_live) partes.push(d.ya_live + ' ya Live sin compras');
+  if (d.proyectados) partes.push(d.proyectados + ' por prender');
+  // Leído hace más de 3 días (la planilla no se pudo leer en "Actualizar reales"): se avisa en la línea.
+  var leido = kr.golive.leido_at ? new Date(String(kr.golive.leido_at).substring(0, 10) + 'T12:00:00') : null;
+  var viejo = leido && (Date.now() - leido.getTime()) > 3 * 864e5;
+  var tip = [];
+  tip.unshift('Go-lives ' + lbl + ' que todavía no compraron (planilla Go-Lives proyectados — CRM B2B API' +
+              (kr.golive.actualizado ? ', act. ' + String(kr.golive.actualizado).substring(0, 16) : '') + ').');
+  if (d.live_factura) tip.push('El real (' + fmtGlobalTarget(a, kr.unit) + ') ya incluye ' + d.live_factura + ' que prendieron en ' + lbl + ' y ya compran.');
+  tip.push('Proyección con las fechas del CRM: no pondera conversión ni retrasos.');
+  return '<div class="glob-golive" title="' + tip.join('\n').replace(/"/g, '&quot;') + '">' +
+    '<b>+' + d.go_lives + ' go-live</b> ' + lbl + (partes.length ? ' <span class="gl-n">(' + partes.join(' · ') + ')</span>' : '') +
+    ' → ' + fmtGlobalTarget(tot, kr.unit) + ' · cumpl. <span class="gl-c ' + cls + '">' + (rat !== null ? Math.round(rat * 100) + '%' : '—') + '</span>' +
+    (viejo ? '<div class="gl-n">⚠ dato del ' + String(kr.golive.leido_at).substring(0, 10) + '</div>' : '') +
+    (d.live_factura ? '<div class="gl-n">*' + fmtGlobalTarget(a, kr.unit) + ' incl. +' + d.live_factura + ' de ' + lbl + ' que ya compran</div>' : '') +
+    '</div>';
 }
 
 // Vista Tabla del KR Global B2B API para un mes: KR · Peso · Actual · Target · Cumpl. y OVERALL, igual que

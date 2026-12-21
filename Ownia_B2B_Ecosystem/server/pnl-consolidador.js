@@ -99,6 +99,17 @@ function mesSiguiente(fecha) {
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 }
 
+/** Año fiscal de una fecha (abril a marzo): '2026-10-01' → 'FY27'; '2027-02-01' → 'FY27'. */
+function fyDe(fecha) {
+  const [y, m] = fecha.split('-').map(Number);
+  return `FY${String((m >= 4 ? y + 1 : y) % 100).padStart(2, '0')}`;
+}
+/** 'FY27', -2 → 'FY25'. */
+function fyMas(fy, n) { return `FY${String(Number(String(fy).slice(2)) + n).padStart(2, '0')}`; }
+/** Los dos años que la app tiene siempre en memoria: el FY en curso (el del último mes cerrado) y el anterior (LY). En abril pasa solo
+ *  al año nuevo. El resto de los años que traiga el pedido se lee al pedirlo (pnl-fuente.js). */
+function aniosNucleo(ultimoCerrado) { const fy = fyDe(ultimoCerrado); return [fy, fyMas(fy, -1)]; }
+
 /** '2026-10-01' → '2026-09-01'. */
 function mesAnterior(fecha) {
   const [y, m] = fecha.split('-').map(Number);
@@ -120,16 +131,17 @@ function canalDe(lob, channel) {
  *  lo que el LRR proyectaba y no contra su propio cierre (antes, 25/11, era el último cerrado y octubre daba delta 0). */
 function especificacion(ultimoCerrado, rrDesde, lrrHasta = mesAnterior(ultimoCerrado)) {
   const todos = () => true;
+  const [FY, LY] = aniosNucleo(ultimoCerrado);   // hoy FY27 y FY26
   return [   // [clave canónica, [[escenario de la tabla, año, filtro de mes (fecha)], …]]
-    ['ac', [['ACT', 'FY27', (f) => f <= ultimoCerrado]]],
-    ['bl', [['ACT', 'FY27', todos]]],
-    ['bg', [['BGT', 'FY27', todos]]],
-    ['fc', [['FC1', 'FY27', todos]]],
-    ['fbtb', [['FC1', 'FY27', todos]]],
-    ['rr', [['RR', 'FY27', (f) => f >= rrDesde]]],
-    ['lrr', [['ACT', 'FY27', (f) => f <= lrrHasta], ['LRR', 'FY27', (f) => f > lrrHasta]]],   // goal "Last Run Rate": la ronda anterior (vuelve 2026-12-11, Diego)
-    ['rrv', [['ACT', 'FY27', (f) => f <= lrrHasta], ['RR', 'FY27', (f) => f > lrrHasta]]],    // goal "Run Rate" (2026-12-09): el RR vigente desde el mes que acaba de cerrar
-    ['ly', [['ACT', 'FY26', todos]]],
+    ['ac', [['ACT', FY, (f) => f <= ultimoCerrado]]],
+    ['bl', [['ACT', FY, todos]]],
+    ['bg', [['BGT', FY, todos]]],
+    ['fc', [['FC1', FY, todos]]],
+    ['fbtb', [['FC1', FY, todos]]],
+    ['rr', [['RR', FY, (f) => f >= rrDesde]]],
+    ['lrr', [['ACT', FY, (f) => f <= lrrHasta], ['LRR', FY, (f) => f > lrrHasta]]],   // goal "Last Run Rate": la ronda anterior (vuelve 2026-12-11, Diego)
+    ['rrv', [['ACT', FY, (f) => f <= lrrHasta], ['RR', FY, (f) => f > lrrHasta]]],    // goal "Run Rate" (2026-12-09): el RR vigente desde el mes que acaba de cerrar
+    ['ly', [['ACT', LY, todos]]],
   ];
 }
 
@@ -147,9 +159,10 @@ function buildCanonicals(cubo, opts = {}) {
   const rrDesde = opts.rrDesde || mesSiguiente(ultimoCerrado);
   const ix = Object.fromEntries(cubo.cols.map((c, i) => [c, i]));
   const sinMapear = { pais: new Set(), producto: new Set(), n2: new Set() };
-  const SPEC = especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado));
+  const SPEC = opts.spec || especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado));
+  const corrimiento = opts.corrimiento || 0;   // años que se suman a la fecha (LY-2 se fecha como el LY para que el módulo lo lea igual)
   const bySc = {};   // 'ACT|FY27' -> filas ya traducidas (agregadas)
-  const filas = ajustesComoFilas(opts.ajustes, ultimoCerrado).filter((a) => a.lob !== 'B2C').map((a) => {
+  const filas = (opts.spec ? [] : ajustesComoFilas(opts.ajustes, ultimoCerrado)).filter((a) => a.lob !== 'B2C').map((a) => {
     const r = new Array(cubo.cols.length).fill(null);
     r[ix.scenario] = a.scenario; r[ix.year] = a.year; r[ix.mes] = a.mes; r[ix.pais] = a.pais; r[ix.lob] = a.lob;
     r[ix.channel] = a.channel; r[ix.product] = a.product; r[ix.n2] = a.n2; r[ix.valor] = a.valor;
@@ -162,7 +175,7 @@ function buildCanonicals(cubo, opts = {}) {
     const pais = PAIS[row[ix.pais]] || (sinMapear.pais.add(row[ix.pais]), String(row[ix.pais]).toLowerCase());
     const prod = PRODUCTO[row[ix.product]] || (sinMapear.producto.add(row[ix.product]), String(row[ix.product]).toLowerCase());
     const n2 = N2[row[ix.n2]] || (sinMapear.n2.add(row[ix.n2]), String(row[ix.n2]).toLowerCase());
-    const fecha = fechaFiscal(row[ix.year], row[ix.mes]);
+    const fecha = fechaFiscal(corrimiento ? fyMas(row[ix.year], corrimiento) : row[ix.year], row[ix.mes]);
     const n1 = lineaOI(row[ix.n2], ix.n1 === undefined ? null : row[ix.n1]);
     const key = [lob, canalDe(lob, row[ix.channel]), pais, prod, n2, fecha, n1].join('\u0001');
     const m = (bySc[k] = bySc[k] || new Map());
@@ -183,6 +196,21 @@ function buildCanonicals(cubo, opts = {}) {
     canon[clave] = { meta: { concepto: clave, fuente: fuenteDe(partes), fechas: [...fechas].sort(), filas: rows.length }, cols: COLS, rows };
   }
   return { canon, sinMapear: Object.fromEntries(Object.entries(sinMapear).map(([k, s]) => [k, [...s].sort()])) };
+}
+
+/**
+ * Un año anterior al LY (ACT) para el Accounting, con las fechas corridas al año del LY: así el goal "LY-2" / "LY-3" se calcula igual que "LY".
+ * @param {{cols:string[], rows:any[][]}} cubo  salida de `consolidador_leer.py cubo` con years=[ese año], scenarios=['ACT']
+ * @param {string} anio  'FY25'
+ * @param {string} ultimoCerrado
+ */
+function buildLyAnterior(cubo, anio, ultimoCerrado) {
+  const LY = aniosNucleo(ultimoCerrado)[1];
+  const corrimiento = Number(LY.slice(2)) - Number(anio.slice(2));
+  const { canon, sinMapear } = buildCanonicals(cubo, { ultimoCerrado, spec: [['ly', [['ACT', anio, () => true]]]], corrimiento });
+  const j = canon.ly;
+  j.meta = { ...j.meta, concepto: `ly-${anio}`, anioReal: anio, corridoA: LY };
+  return { canon: j, sinMapear };
 }
 
 // ── Actuals para el P&L Managerial ("Managerial vs Accounting") ─────────────────────────────────────────────────────────────
@@ -237,7 +265,7 @@ function buildManagerialActuals(cubo, opts = {}) {
   const sinMapear = { pais: new Set(), producto: new Set(), n2: new Set(), n3: new Set() };
   const filas = cubo.rows.map((r) => ({ year: r[ix.year], mes: r[ix.mes], pais: r[ix.pais], lob: r[ix.lob], channel: r[ix.channel], product: r[ix.product], linea: r[ix.linea], n2: r[ix.n2], n3: r[ix.n3], valor: r[ix.valor] }));
   for (const a of ajustesComoFilas(opts.ajustes, ultimoCerrado)) {
-    if (a.scenario !== 'ACT' || a.year !== 'FY27' || a.lob === 'B2C') continue;   // el Managerial vs Accounting no usa B2C
+    if (a.scenario !== 'ACT' || a.year !== fyDe(ultimoCerrado) || a.lob === 'B2C') continue;   // el Managerial vs Accounting no usa B2C
     const [lineaPorDefecto, n3] = AJUSTE_LINEA[a.n2] || [a.n2, ''];
     const linea = a.linea || lineaPorDefecto;
     filas.push({ year: a.year, mes: a.mes, pais: a.pais, lob: a.lob, channel: a.channel, product: a.product, linea, n2: a.n2, n3: a.n3 || n3, valor: a.valor });
@@ -273,9 +301,11 @@ function buildManagerialActuals(cubo, opts = {}) {
 // Mismo vocabulario de Drive que el Managerial (nivelesMgr); la vista gestional sale del Glosario (pnl-vista-gestional.json, una por línea N1).
 const COLS_HUB = ['LoB', 'Canal', 'Pais', 'Producto', 'P&L N1', 'P&L N2', 'P&L N3', 'P&L N5', 'P&L Managerial View', 'Fecha', 'Monto USD'];
 const SERIES_HUB = ['bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'rrv', 'ly'];
-// Años anteriores (ACT), solo para el mini P&L de Fixed Cost (2026-12-18): quedan vacíos mientras la tabla traiga solo FY26 y FY27
-// (se le pidió a conso que sume FY23 a FY25). No van al Accounting ni cambian las demás series.
-const HUB_HISTORICO = [['fy25', [['ACT', 'FY25', () => true]]], ['fy24', [['ACT', 'FY24', () => true]]], ['fy23', [['ACT', 'FY23', () => true]]]];
+// Años anteriores al LY (ACT), para el mini P&L de Fixed Cost (2026-12-18) y el evolutivo del Hub: claves 'fy25', 'fy24', 'fy23'…
+// Desde 2026-12-21 no van con el núcleo: buildHubHistorico los arma desde `cubo_hub` con sin_producto, recién cuando alguien los pide.
+function especHistorico(anios) {
+  return anios.map((a) => [a.toLowerCase(), [['ACT', a, () => true]]]);
+}
 let glosarioCache = null;
 /** Lo del Glosario que la tabla no trae (scripts/generar-vista-gestional.py): vista por N1, N1 por nombre crudo de línea y vista por N2. */
 function cargarGlosario() {
@@ -302,10 +332,10 @@ function buildHubCanonicals(cubo, opts = {}) {
   const ix = Object.fromEntries(cubo.cols.map((c, i) => [c, i]));
   const sinMapear = { pais: new Set(), producto: new Set(), n2: new Set(), n3: new Set(), linea: new Set() };
   // Las series `lrr` (goal Last Run Rate: ACT + LRR) y `rrv` (goal Run Rate: ACT + RR vigente) salen de `especificacion`, igual que en el Accounting.
-  const SPEC = especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado)).filter(([k]) => SERIES_HUB.includes(k)).concat(HUB_HISTORICO);
+  const SPEC = opts.spec || especificacion(ultimoCerrado, rrDesde, opts.lrrHasta || mesAnterior(ultimoCerrado)).filter(([k]) => SERIES_HUB.includes(k));
   const filas = cubo.rows.map((r) => ({ scenario: r[ix.scenario], year: r[ix.year], mes: r[ix.mes], pais: r[ix.pais], lob: r[ix.lob], channel: r[ix.channel],
     product: r[ix.product], linea: r[ix.linea], n2: r[ix.n2], n3: r[ix.n3], valor: r[ix.valor] }));
-  for (const a of ajustesComoFilas(opts.ajustes, ultimoCerrado)) {
+  for (const a of (opts.spec ? [] : ajustesComoFilas(opts.ajustes, ultimoCerrado))) {   // los ajustes propios son del FY y el LY: no van al histórico
     const [lineaPorDefecto, n3] = AJUSTE_LINEA[a.n2] || [a.n2, ''];
     filas.push({ ...a, linea: a.linea || lineaPorDefecto, n3: a.n3 || n3 });
   }
@@ -339,6 +369,14 @@ function buildHubCanonicals(cubo, opts = {}) {
     canon[clave] = { meta: { concepto: clave, fuente: fuenteDe(partes), fechas: [...fechas].sort(), filas: rows.length }, cols: COLS_HUB, rows };
   }
   return { canon, sinMapear: Object.fromEntries(Object.entries(sinMapear).map(([k, s]) => [k, [...s].sort()])) };
+}
+
+/** Las series 'fyNN' de los años anteriores al LY que traiga el cubo (cubo_hub con sin_producto: el producto llega como 'General'). */
+function buildHubHistorico(cubo, opts = {}) {
+  const iy = cubo.cols.indexOf('year');
+  const LY = aniosNucleo(opts.ultimoCerrado || '2026-10-01')[1];
+  const anios = [...new Set(cubo.rows.map((r) => r[iy]))].filter((a) => /^FY\d\d$/.test(a) && a < LY).sort().reverse();
+  return buildHubCanonicals(cubo, { ...opts, spec: especHistorico(anios) });
 }
 
 const TOL_ABS = 1;       // USD
@@ -426,4 +464,4 @@ function comparar(canon, fileStore, opts = {}) {
   return out;
 }
 
-module.exports = { cargarGlosario, cargarAjustes, buildCanonicals, buildManagerialActuals, buildHubCanonicals, nivelesMgr, comparar, fechaFiscal, canalDe, mesSiguiente, mesAnterior, PAIS, PRODUCTO, N2, COLS };
+module.exports = { cargarGlosario, cargarAjustes, buildCanonicals, buildManagerialActuals, buildHubCanonicals, buildHubHistorico, buildLyAnterior, fyDe, fyMas, aniosNucleo, nivelesMgr, comparar, fechaFiscal, canalDe, mesSiguiente, mesAnterior, PAIS, PRODUCTO, N2, COLS };

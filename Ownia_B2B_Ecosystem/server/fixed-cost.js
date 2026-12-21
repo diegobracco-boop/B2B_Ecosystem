@@ -11,7 +11,7 @@
 // Signo: los costos van en positivo (en la tabla vienen negativos); Capitalized IT queda negativo porque resta costo. NR y FVM, como vienen.
 const FILE_ID = 'fixed-cost-detalle';
 const LOBS = ['b2b', 'b2b2c'];
-// bl se parte en act / rr con el último mes cerrado. fy23-fy25: ACT de años anteriores para el mini P&L (vacíos hasta que conso los sume).
+// bl se parte en act / rr con el último mes cerrado. fy23-fy25: ACT de años anteriores para el mini P&L (pnlFuente.historicoHub, bajo demanda).
 const SERIES = { bl: null, ly: 'ly', bg: 'bg', fy25: 'fy25', fy24: 'fy24', fy23: 'fy23' };
 
 // Orden y nombre de las líneas (N1 de la tabla en minúsculas). Una línea nueva que la vista marque como fixed cost aparece igual, al final.
@@ -113,6 +113,7 @@ async function fixedCostApi(fileStore, pnlFuente) {
   if (!pnlFuente) faltantes.push('El consolidador no está configurado en este server');
   else {
     await pnlFuente.listo();
+    if (pnlFuente.historicoHub) await pnlFuente.historicoHub();   // fy23-fy25: se leen al pedirlos (sin producto), no viven en el núcleo
     const st = pnlFuente.estado ? pnlFuente.estado() : {};
     meta = { ultimoCerrado: pnlFuente.ultimoCerrado, version: st.version || null, publicadoEn: st.publicadoEn || null, fyActual: 'FY27' };
   }

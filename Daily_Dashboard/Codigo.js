@@ -1581,6 +1581,17 @@ function globalesNuevosFuentes_() {
     Object.keys(meses).forEach(function(ym) { if (typeof meses[ym].hoteles_global === 'number') act[ym] = meses[ym].hoteles_global; });
     var r = pj.rolling30;
     if (r && typeof r.hoteles_global === 'number' && r.hasta && act[r.hasta.substring(0, 7)] === undefined) act[r.hasta.substring(0, 7)] = r.hoteles_global;
+    // Go-lives (golive_sync.py, 2026-12-21): agencias en go-live que todavía no compraron, por mes. La card las suma al real aparte.
+    // Solo cantidades: los nombres de los partners (detalle) no viajan al navegador sin contraseña, igual que "Partners por país".
+    if (pj.golive && pj.golive.meses) {
+      var gm = {};
+      Object.keys(pj.golive.meses).forEach(function(ym) {
+        var x = pj.golive.meses[ym];
+        gm[ym] = { go_lives: x.go_lives, proyectados: x.proyectados, ya_live: x.ya_live, live_factura: x.live_factura,
+                   excluidos: x.excluidos, mes_en_curso: !!x.mes_en_curso };
+      });
+      out.partners_hoteles_global.golive = { meses: gm, actualizado: pj.golive.actualizado || null, leido_at: pj.golive.leido_at || null };
+    }
   } catch (e) { Logger.log('globalesNuevosFuentes_: partners ' + e.message); }
   try {
     var hf = DriveApp.getFileById(OKR_H2_FY27_FILE_ID), hj = JSON.parse(hf.getBlob().getDataAsString());
@@ -1619,7 +1630,8 @@ function buildGlobalesNuevos_(vigentes, fuentes) {
     return { id: d.id, name: d.name, weight: d.weight, unit: d.unit, critical_ttpp: false, inverse: !!d.inverse,
              targets: targets, actuals: actuals, actuals_gb: null, baseline: d.baseline, baseline_label: d.baseline_label,
              medicion: d.medicion, calc: d.calc, owner: d.owner, tag: d.tag || null, end_game: d.end_game || null,
-             placeholder: true, actual_provisorio: src ? src.name : null, con_fuente: !!d.actual_fuente };
+             placeholder: true, actual_provisorio: src ? src.name : null, con_fuente: !!d.actual_fuente,
+             golive: (d.actual_fuente && (fuentes[d.actual_fuente] || {}).golive) || null };
   });
 }
 
@@ -1633,7 +1645,7 @@ function getGlobalesKRTargets() {
   try { tsN.push(_driveFile_(ALTAS_DIRECTAS_FILE).getLastUpdated().getTime()); } catch (e) {}
   try { tsN.push(_driveFile_(PRICE_COMP_FILE).getLastUpdated().getTime()); } catch (e) {}
   try { tsN.push(_driveFile_(SALES_DENSITY_FILE).getLastUpdated().getTime()); } catch (e) {}
-  var key = 'globales_okr_v8_' + file.getLastUpdated().getTime() + '_' + tsN.join('_');
+  var key = 'globales_okr_v9_' + file.getLastUpdated().getTime() + '_' + tsN.join('_');
   var hit = cache.get(key);
   if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   var j = JSON.parse(file.getBlob().getDataAsString());

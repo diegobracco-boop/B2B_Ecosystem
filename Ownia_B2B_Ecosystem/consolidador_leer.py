@@ -59,6 +59,44 @@ def por_pais_y_mes():
 # Con la columna `version` abierta, el P&L toma solo la versión oficial (AS REPORTED); lo demás son ajustes que el pipeline de Drive
 # aplica aparte (SIN PPA = Reverso AxI) o vistas que el módulo no usa.
 VERSION_OFICIAL = " AND version = 'AS REPORTED'"
+_FY = re.compile(r"FY\d\d")
+_SC = {"ACT", "BGT", "FC1", "LRR", "RR"}
+
+
+def _args():
+    """Argumento opcional (JSON en argv[2]) que manda server/consolidador.js. Nunca llega texto libre al SQL: años y escenarios se
+    validan contra una lista y van como parámetros."""
+    return _ARGS
+
+
+_ARGS = {}
+
+
+def _anios(defecto=None):
+    ys = _args().get("years") or defecto or []
+    if not all(isinstance(y, str) and _FY.fullmatch(y) for y in ys):
+        raise ValueError("years inválido: se esperan textos FYxx")
+    return list(ys)
+
+
+def _escenarios():
+    sc = _args().get("scenarios")
+    if sc is None:
+        return None
+    if not all(x in _SC for x in sc):
+        raise ValueError(f"scenarios inválido: {sorted(_SC)}")
+    return list(sc)
+
+
+def _filtro_anios(params, defecto=None):
+    """' AND year = ANY(%s)' (y el parámetro) si el pedido acota los años. Sin años, la tabla entera (comportamiento anterior)."""
+    ys = _anios(defecto)
+    if not ys:
+        return ""
+    params.append(ys)
+    return " AND year = ANY(%s)"
+
+
 DIMENSIONES = ["pais", "lob", "channel", "product", "linea_p&l_-_nivel_2", "linea_p&l_-_nivel_3"]
 
 
@@ -89,11 +127,17 @@ def cubo():
     # Other Incentives se abre en sus líneas (GDS / VCC / Other Incentives, 2026-11-23): solo ese nivel 2 trae la línea; el resto va vacío
     # para que el cubo no crezca.
     n1 = "CASE WHEN \"linea_p&l_-_nivel_2\" = 'O. Incentives' THEN lower(\"linea_p&l\") ELSE '' END"
+    params = []
+    filtro = _filtro_anios(params)
+    sc = _escenarios()
+    if sc:
+        filtro += " AND scenario = ANY(%s)"
+        params.append(sc)
     rows = c.consultar(
         f"SELECT scenario, year, mes, pais, lob, channel, product, {n2} AS n2, {n1} AS n1, sum(valor) AS valor "
         # P&L Accounting solo usa B2B y B2B2C (descarta B2C): traer B2C triplicaría el cubo sin usarse.
-        f"FROM {TABLA} WHERE lob IN ('B2B', 'B2B2C'){VERSION_OFICIAL if con_version else ''} "
-        f"GROUP BY scenario, year, mes, pais, lob, channel, product, {n2}, {n1}")
+        f"FROM {TABLA} WHERE lob IN ('B2B', 'B2B2C'){VERSION_OFICIAL if con_version else ''}{filtro} "
+        f"GROUP BY scenario, year, mes, pais, lob, channel, product, {n2}, {n1}", tuple(params))
     return {"version": c.version(DATASET), "tieneColumnaVersion": con_version, "cols": CUBO_COLS,
             "rows": [[r[k] for k in CUBO_COLS] for r in rows]}
 
@@ -107,10 +151,11 @@ def cubo_managerial():
     del nivel 3 en pnl-consolidador.js. Los meses de run rate dentro del ACT se recortan allá, con el último mes cerrado."""
     c = cdb()
     con_version = tiene_version()
+    anio = _anios(["FY27"])[:1]
     rows = c.consultar(
         'SELECT year, mes, pais, lob, channel, product, "linea_p&l" AS linea, "linea_p&l_-_nivel_2" AS n2, "linea_p&l_-_nivel_3" AS n3, '
-        f"sum(valor) AS valor FROM {TABLA} WHERE scenario = 'ACT' AND year = 'FY27' AND lob IN ('B2B', 'B2B2C'){VERSION_OFICIAL if con_version else ''} "
-        'GROUP BY year, mes, pais, lob, channel, product, "linea_p&l", "linea_p&l_-_nivel_2", "linea_p&l_-_nivel_3"')
+        f"sum(valor) AS valor FROM {TABLA} WHERE scenario = 'ACT' AND year = ANY(%s) AND lob IN ('B2B', 'B2B2C'){VERSION_OFICIAL if con_version else ''} "
+        'GROUP BY year, mes, pais, lob, channel, product, "linea_p&l", "linea_p&l_-_nivel_2", "linea_p&l_-_nivel_3"', (anio,))
     return {"version": c.version(DATASET), "tieneColumnaVersion": con_version, "cols": CUBO_MGR_COLS,
             "rows": [[r[k] for k in CUBO_MGR_COLS] for r in rows]}
 
@@ -124,12 +169,22 @@ def cubo_hub():
     La vista gestional y N5 no están en la tabla: se derivan en pnl-consolidador.js."""
     c = cdb()
     con_version = tiene_version()
+    params = []
+    filtro = _filtro_anios(params)
+    sc = _escenarios()
+    if sc:
+        filtro += " AND scenario = ANY(%s)"
+        params.append(sc)
+    # Histórico (años anteriores al LY): sin producto, para que pese una fracción (Fixed Cost y el evolutivo no lo abren).
+    sin_prod = bool(_args().get("sin_producto"))
+    prod = "'General'" if sin_prod else "product"
+    prod_gb = "" if sin_prod else ", product"   # Postgres no agrupa por un texto fijo ("non-integer constant in GROUP BY")
     rows = c.consultar(
-        "SELECT scenario, year, mes, pais, lob, CASE WHEN lob = 'B2B' THEN channel ELSE 'total' END AS channel, product, "
+        f"SELECT scenario, year, mes, pais, lob, CASE WHEN lob = 'B2B' THEN channel ELSE 'total' END AS channel, {prod} AS product, "
         '"linea_p&l" AS linea, "linea_p&l_-_nivel_2" AS n2, "linea_p&l_-_nivel_3" AS n3, sum(valor) AS valor '
-        f"FROM {TABLA} WHERE lob IN ('B2B', 'B2B2C', 'B2C'){VERSION_OFICIAL if con_version else ''} "
-        "GROUP BY scenario, year, mes, pais, lob, CASE WHEN lob = 'B2B' THEN channel ELSE 'total' END, product, "
-        '"linea_p&l", "linea_p&l_-_nivel_2", "linea_p&l_-_nivel_3"')
+        f"FROM {TABLA} WHERE lob IN ('B2B', 'B2B2C', 'B2C'){VERSION_OFICIAL if con_version else ''}{filtro} "
+        f"GROUP BY scenario, year, mes, pais, lob, CASE WHEN lob = 'B2B' THEN channel ELSE 'total' END{prod_gb}, "
+        '"linea_p&l", "linea_p&l_-_nivel_2", "linea_p&l_-_nivel_3"', tuple(params))
     return {"version": c.version(DATASET), "tieneColumnaVersion": con_version, "cols": CUBO_HUB_COLS,
             "rows": [[r[k] for k in CUBO_HUB_COLS] for r in rows]}
 
@@ -207,14 +262,41 @@ def fx():
     return {"dataset": pnl.FX_DATASET, "version": pnl.cdb().version(pnl.FX_DATASET), "rows": pnl.leer_fx()}
 
 
-COMANDOS = {"fx": fx, "rr_excel": rr_excel, "versiones": versiones, "resumen": por_pais_y_mes, "dimensiones": dimensiones, "cubo": cubo, "cubo_mgr": cubo_managerial, "cubo_hub": cubo_hub, "detalle": detalle, "control": control}
+def historia():
+    """Para las vistas que se leen al pedirlas (evolutivo del Hub): suma las tres medidas (valor, organic_vs_bgt, organic_vs_ly)
+    agrupando por `agrupar` con `filtros`, vía leer() del bloque Lectura (valida columnas, exige versión y línea, valores como
+    parámetros). Sirve cualquier año, versión o escenario que traiga el pedido. Devuelve también qué valores hay de year/version."""
+    import consolidador_pnl as pnl
+    a = _args()
+    agrupar = list(a.get("agrupar") or [])
+    filtros = dict(a.get("filtros") or {})
+    if len(agrupar) > 6:
+        raise ValueError("demasiadas columnas para agrupar")
+    pnl.DATASET, pnl.TABLA = DATASET, TABLA
+    return {"version": cdb().version(DATASET), "rows": pnl.leer(agrupar, filtros)}
+
+
+def opciones():
+    """Años, versiones y escenarios que trae hoy la tabla (para los selectores de las vistas bajo demanda)."""
+    c = cdb()
+    out = {}
+    for col in ("year", "version", "scenario"):
+        out[col] = [r["v"] for r in c.consultar(f'SELECT DISTINCT "{col}" AS v FROM {TABLA} ORDER BY 1')]
+    return {"version": c.version(DATASET), **out}
+
+
+COMANDOS = {"historia": historia, "opciones": opciones, "fx": fx, "rr_excel": rr_excel, "versiones": versiones, "resumen": por_pais_y_mes, "dimensiones": dimensiones, "cubo": cubo, "cubo_mgr": cubo_managerial, "cubo_hub": cubo_hub, "detalle": detalle, "control": control}
 
 
 def main(argv):
-    if len(argv) != 2 or argv[1] not in COMANDOS:
-        print("uso: consolidador_leer.py {%s}" % "|".join(COMANDOS), file=sys.stderr)
+    global _ARGS
+    if len(argv) not in (2, 3) or argv[1] not in COMANDOS:
+        print("uso: consolidador_leer.py {%s} [json]" % "|".join(COMANDOS), file=sys.stderr)
         return 2
     try:
+        _ARGS = json.loads(argv[2]) if len(argv) == 3 else {}
+        if not isinstance(_ARGS, dict):
+            raise ValueError("el argumento tiene que ser un objeto JSON")
         print(json.dumps(COMANDOS[argv[1]]()))
     except Exception as e:  # noqa: BLE001 -- una línea legible para el log del servidor
         print(f"{type(e).__name__}: {e}".splitlines()[0], file=sys.stderr)

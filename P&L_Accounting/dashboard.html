@@ -868,6 +868,9 @@ header .btn-refresh:hover{background:#f5f3ff !important;border-color:#c4b5fd;col
       <button id="btn-egoal-runrate" class="prd-btn" type="button" onclick="setEpmGoalSource('runrate')">vs Run Rate</button>
       <button id="btn-egoal-lastrunrate" class="prd-btn" type="button" onclick="setEpmGoalSource('lastrunrate')">vs Last RR</button>
       <button id="btn-egoal-lastyear" class="prd-btn" type="button" onclick="setEpmGoalSource('lastyear')">vs Last Year</button>
+      <!-- Solo Ownia con el consolidador (gas-extras/pnl-accounting-historico.js): se muestran si el servidor tiene getEPMHistoricoGoals -->
+      <button id="btn-egoal-lastyear2" class="prd-btn" type="button" style="display:none" onclick="setEpmGoalSource('lastyear2')">vs LY-2</button>
+      <button id="btn-egoal-lastyear3" class="prd-btn" type="button" style="display:none" onclick="setEpmGoalSource('lastyear3')">vs LY-3</button>
     </div>
     <!-- ORGANIC: YES = baseline × TC Actuals / TC del Goal (Budget, Forecast o Actuals LY) -->
     <span style="width:1px;height:18px;background:rgba(0,0,0,.15);margin:0 2px"></span>
@@ -1437,6 +1440,7 @@ function setEpmGoalSource(src){
   document.getElementById('btn-egoal-runrate').classList.toggle('prd-active', src === 'runrate');
   document.getElementById('btn-egoal-lastrunrate').classList.toggle('prd-active', src === 'lastrunrate');
   document.getElementById('btn-egoal-lastyear').classList.toggle('prd-active', src === 'lastyear');
+  ['lastyear2', 'lastyear3'].forEach(function(g){ var b = document.getElementById('btn-egoal-' + g); if (b) b.classList.toggle('prd-active', src === g); });
   _syncOrganicUI_();
   _reloadEpmView_();
 }
@@ -1445,8 +1449,24 @@ function _epmGoalLabel(){
        : _epmGoalSource === 'runrate'     ? 'Run Rate'
        : _epmGoalSource === 'lastrunrate' ? 'Last Run Rate'
        : _epmGoalSource === 'lastyear'    ? 'Last Year'
-       : 'Budget';
+       : _EPM_HIST_LABEL_[_epmGoalSource] || 'Budget';
 }
+// Goals LY-2 / LY-3 (solo Ownia con el consolidador): el servidor dice qué año es cada uno; sin esa función los botones no aparecen.
+var _EPM_HIST_LABEL_ = {};
+(function(){
+  try {
+    google.script.run.withSuccessHandler(function(gs){
+      (gs || []).forEach(function(g){
+        var b = document.getElementById('btn-egoal-' + g.goal);
+        if (!b) return;
+        _EPM_HIST_LABEL_[g.goal] = g.anio;
+        b.textContent = 'vs ' + g.anio;
+        b.title = 'Actuals del ' + g.anio + ', mismo mes fiscal (se lee de la tabla al elegirlo: la primera vez tarda unos segundos)';
+        b.style.display = '';
+      });
+    }).withFailureHandler(function(){}).getEPMHistoricoGoals();
+  } catch (e) {}
+})();
 function _epmBaselineLabel(){
   return _epmBaselineSource === 'fc' ? 'Forecast' : 'Actuals + Projections';
 }

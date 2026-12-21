@@ -35,7 +35,7 @@ const EQUIPO_B2B = [
 // Capa visual del Hub: la comparten `hub` y su respaldo con Drive (`hub-drive`).
 // oc-bridge.js: bridge de OC del P&L Accounting como lógica pura (sección B2B del Flow mensual, 2026-11-25); va antes de hub-slides.js.
 // hub-krs-rr.js (2026-11-27; contable desde 2026-11-30): botón "Ver detalle" del OKR Status → ventana slide "KRs HTML" (backend Dashboard_B2B_WLs/Codigo_krs_rr.js).
-const HUB_LAYOUT = ['filter-aliases.js', 'portal-ask.js', 'hub-layout.js', 'hub-h2h1.js', 'oc-bridge.js', 'hub-slides.js', 'hub-cierre.js', 'hub-builder.js', 'hub-mkt-story.js', 'hub-krs-rr.js', 'hub-evo-om.js'];
+const HUB_LAYOUT = ['filter-aliases.js', 'portal-ask.js', 'hub-layout.js', 'hub-h2h1.js', 'oc-bridge.js', 'hub-slides.js', 'hub-cierre.js', 'hub-builder.js', 'hub-mkt-story.js', 'hub-krs-rr.js', 'hub-evo-om.js', 'hub-historia.js'];   // hub-historia.js: evolutivo FY23→hoy desde el consolidador (2026-12-21)
 
 // Caja "Filtrar…" (2026-12-07, Diego): el diccionario de filtros, el intérprete de la portada y la caja compartida (public/filter-box.js).
 // Cada tablero agrega su adaptador después (daily-filterbox.js, pnl-managerial-filterbox.js; el Accounting lo tiene en su capa).
@@ -205,7 +205,8 @@ const MODULES = [
     // Desde 2026-11-17 lee del consolidador (compartido.<CONSOLIDADOR_DATASET>) en vez de los JSON de Drive: ver server/pnl-fuente.js.
     // Sin datos de conso responde 503 con el motivo (no cae a Drive en silencio); el respaldo con Drive es `pnl-accounting-drive`.
     fuente: 'consolidador',
-    gasExtras: ['pnl-accounting-fbtb.js', 'pnl-accounting-byprod.js', 'pnl-accounting-consolidador.js', 'fx-consolidador.js'],
+    // pnl-accounting-historico.js (2026-12-21): goals "vs LY-2" / "vs LY-3" con el ACT de años anteriores, leído de la tabla al elegirlos.
+    gasExtras: ['pnl-accounting-fbtb.js', 'pnl-accounting-byprod.js', 'pnl-accounting-consolidador.js', 'fx-consolidador.js', 'pnl-accounting-historico.js'],
     // getEPMBaselineGoalData: la carga principal (en frío ~13 s en producción); depende solo de los filtros y de los canónicos, igual que getEPMBreakdown
     // getEPMB2BCountryDetail: la vista B2B y el OC Bridge de la sección B2B del Flow mensual (2026-11-25); depende solo de sus parámetros
     cacheFns: ['getEPMBaselineGoalData', 'getEPMBreakdown', 'getEPMB2BCountryDetail'],   // (se invalidan cuando cambia un archivo que lee el módulo)
