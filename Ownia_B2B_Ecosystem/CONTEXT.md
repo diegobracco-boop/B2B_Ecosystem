@@ -309,6 +309,16 @@ app, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` (`ownia_b2b_ecosystem`), `DB_ENG
 
 ## Consolidador del P&L (`compartido.app_b2b_ecosystem`, 2026-11-17)
 
+**Memoria: núcleo y bajo demanda (2026-12-21, pedido #397 con FY23 a FY27, BIMO/PPA y medidas organic).** En memoria (`pnl-fuente.js`) queda solo el
+**núcleo**: FY en curso y LY, AS REPORTED, filtrados en SQL (`cubo`, `cubo_hub`, `cubo_mgr` reciben `{years}`; los años salen de `PNL_ULTIMO_CERRADO`,
+así que en abril pasan solos al FY nuevo). Lo demás se lee **al pedirlo**, se guarda acotado y se descarta cuando conso publica otra versión:
+- histórico del Hub `fy25`, `fy24`… (ACT, sin producto) → `historicoHub()`, lo usan Fixed Cost y `/ingest/canon/fyNN`;
+- goals **vs LY-2 / vs LY-3** del P&L Accounting → `lyAnterior(anio)` (fechas corridas al LY); el GAS (`gas-extras/pnl-accounting-historico.js`) tira
+  `NECESITA_CONSO:{"ly":"FY25"}` y el servidor lo carga y reintenta (`llamarConConso` en `index.js`). Sin organic (montos nominales);
+- **Histórico** del Hub (`public/hub-historia.js`, botón en la barra) → `GET /pnl-historia` (consulta sumada con cualquier año, versión y medida;
+  últimas 20 guardadas, máx. 50 mil filas) y `/pnl-historia/opciones`. Mismos permisos que el Hub.
+`/consolidador/estado` muestra `nucleo`, `bajoDemanda` y `memoriaMb`.
+
 Objetivo (Diego): que **toda la info contable** salga solo del consolidador (conso: EPM / cierres / runrate), no de los JSON de
 `Inputs_Planning_PnL` en Drive. **Estado (2026-11-17):** el **P&L Accounting de todos ya lee del consolidador** (`fuente: 'consolidador'` en
 `modules.js`). Queda `pnl-accounting-drive`: el mismo módulo leyendo de Drive como antes, solo `EQUIPO_B2B` y fuera del menú, como respaldo y

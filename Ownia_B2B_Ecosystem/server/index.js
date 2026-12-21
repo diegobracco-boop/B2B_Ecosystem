@@ -238,6 +238,22 @@ function createApp(opts = {}) {
 
   // allowedUsers: lista cerrada de cuentas (p.ej. módulos en validación). Sin lista, alcanza
   // con cualquier usuario identificado (@despegar.com, @decolar.com, @hoteldo.com, @bestday.com, @viajesfalabella.com: identity.js).
+  // Lo que el código GAS no tiene en memoria lo pide tirando un error con el prefijo NECESITA_CONSO: y el pedido en JSON
+  // (gas-extras/pnl-accounting-historico.js, LY-2 / LY-3). Acá se carga (pnl-fuente.js, cargar) y se vuelve a llamar; como mucho 3 veces.
+  const NECESITA_CONSO = 'NECESITA_CONSO:';
+  async function llamarConConso(project, mod, fn, args, reqCtx) {
+    for (let i = 0; ; i++) {
+      try { return project.call(fn, JSON.stringify(args), reqCtx); } catch (e) {
+        const m = String((e && e.message) || '');
+        const at = m.indexOf(NECESITA_CONSO);
+        if (at < 0 || i >= 3 || mod.fuente !== 'consolidador' || !pnlFuente) throw e;
+        let pedido;
+        try { pedido = JSON.parse(m.slice(at + NECESITA_CONSO.length).trim().split('\n')[0]); } catch (e2) { throw e; }
+        await pnlFuente.cargar(pedido);
+      }
+    }
+  }
+
   function mayOpen(mod, identity) {
     if (needsIdentity(mod) && !identity.email) return false;
     if (!Array.isArray(mod.allowedUsers)) return true;
@@ -382,7 +398,7 @@ function createApp(opts = {}) {
   // ID, ahora sale del consolidador (pnl-fuente.js), en el mismo formato. GET /ingest/canon/<ac|bl|bg|rr|fc|fbtb|lrr|ly>, con el mismo token que
   // /ingest/files o con CANON_READ_TOKEN (solo lectura: para otros proyectos que necesitan el mismo número contable que el P&L Accounting).
   // Si no hay datos responde 503 con el motivo: los scripts NO caen a Drive en silencio.
-  const CANON_KEYS = ['ac', 'bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'ly', 'fy25', 'fy24', 'fy23'];   // fy23-25: vacías hasta que conso amplíe la tabla
+  const CANON_KEYS = ['ac', 'bl', 'bg', 'rr', 'fc', 'fbtb', 'lrr', 'ly', 'fy25', 'fy24', 'fy23'];   // fy23-25: histórico, se arma al pedirlo (sin producto)
   async function handleCanon(req, res, route) {
     const tokensCanon = [cfg.INGEST_TOKEN, cfg.CANON_READ_TOKEN].filter(Boolean);
     if (!tokensCanon.length || !pnlFuente || !pnlFuente.serie) return sendJson(res, 404, { error: 'No encontrado' });
@@ -392,6 +408,7 @@ function createApp(opts = {}) {
     if (!CANON_KEYS.includes(key)) return sendJson(res, 400, { error: `Serie inválida: ${CANON_KEYS.join(', ')}` });
     try {
       await pnlFuente.listo();
+      if (/^fy\d\d$/.test(key) && pnlFuente.historicoHub) await pnlFuente.historicoHub();
       const j = pnlFuente.serie(key);
       if (!j) return sendJson(res, 503, { error: `El consolidador no armó la serie "${key}"${pnlFuente.estado().hub.error ? `: ${pnlFuente.estado().hub.error}` : ''}` });
       const body = Buffer.from(JSON.stringify(j), 'utf8');
@@ -592,6 +609,33 @@ function createApp(opts = {}) {
       return sendJson(res, 202, r.status);
     }
 
+    // Evolutivo histórico del Hub (2026-12-21): consulta SUMADA a la tabla del consolidador (cualquier año, versión y medida del pedido),
+    // leída al pedirla y guardada acotada en pnl-fuente.js (historia). Mismos permisos que el Hub. GET ?agrupar=year,mes&filtros={json}
+    // o GET /pnl-historia/opciones (años, versiones y escenarios que trae la tabla).
+    if (route === '/pnl-historia' || route === '/pnl-historia/opciones') {
+      if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
+      if (!identity.email) return unauthorized(res);
+      const hubMod = findModule('hub');
+      if (!hubMod || !mayOpen(hubMod, identity)) return forbidden(res);
+      if (!pnlFuente || !consolidador) return sendJson(res, 404, { error: 'No encontrado' });
+      try {
+        if (route === '/pnl-historia/opciones') {
+          const d = await pnlFuente.historia({ agrupar: ['year', 'version', 'scenario'], filtros: { 'linea_p&l_-_nivel_3': 'Gross Bookings' } });
+          const uniq = (c) => [...new Set(d.rows.map((r) => r[c]))].sort();
+          return sendJson(res, 200, { years: uniq('year'), versiones: uniq('version'), escenarios: uniq('scenario'), versionTabla: d.version });
+        }
+        const agrupar = String(url.searchParams.get('agrupar') || '').split(',').map((x) => x.trim()).filter(Boolean);
+        let filtros = {};
+        try { filtros = JSON.parse(url.searchParams.get('filtros') || '{}'); } catch (e) { return sendJson(res, 400, { error: 'filtros: JSON inválido' }); }
+        if (!filtros || typeof filtros !== 'object' || Array.isArray(filtros)) return sendJson(res, 400, { error: 'filtros: tiene que ser un objeto' });
+        const d = await pnlFuente.historia({ agrupar, filtros });
+        return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(d));
+      } catch (e) {
+        if ((e.status || 500) >= 500) log({ level: 'error', msg: 'pnl-historia', error: e.message });
+        return sendJson(res, e.status || 500, { error: e.message || String(e) });
+      }
+    }
+
     // Consolidador del P&L: GET solo lectura, solo el equipo B2B. /versiones dice si la tabla está publicada; /resumen
     // devuelve valor sumado por país y mes (el resto de la lectura se va sumando cuando una pantalla la use).
     if (route.startsWith('/consolidador/')) {
@@ -608,7 +652,7 @@ function createApp(opts = {}) {
       }
       // Arma los canónicos desde la tabla y los compara con los de Drive (pnl-consolidador.js). ?ultimoCerrado=AAAA-MM-01&rrDesde=AAAA-MM-01&lrrHasta=AAAA-MM-01
       if (route === '/consolidador/comparar') {
-        const c = await consolidador.leer('cubo');
+        const c = await consolidador.leer('cubo', pnlFuente ? { years: [pnlFuente.anios.fy, pnlFuente.anios.ly] } : undefined);
         if (!c.ok) return sendJson(res, c.code, { error: c.error });
         const q = (n) => (/^\d{4}-\d{2}-01$/.test(url.searchParams.get(n) || '') ? url.searchParams.get(n) : undefined);
         const { canon, sinMapear } = buildCanonicals(c.data, { ultimoCerrado: q('ultimoCerrado'), rrDesde: q('rrDesde'), lrrHasta: q('lrrHasta') });
@@ -638,7 +682,7 @@ function createApp(opts = {}) {
       }
       const consulta = route.slice('/consolidador/'.length);
       // los cubos son la tabla entera (o casi): los usan /comparar y pnl-fuente por dentro, no se sirven por acá
-      if (consulta === 'cubo' || consulta === 'cubo_mgr' || consulta === 'cubo_hub' || consulta === 'rr_excel') return sendJson(res, 404, { error: 'Consulta desconocida' });
+      if (consulta === 'cubo' || consulta === 'cubo_mgr' || consulta === 'cubo_hub' || consulta === 'rr_excel' || consulta === 'historia') return sendJson(res, 404, { error: 'Consulta desconocida' });
       const r = await consolidador.leer(consulta);
       if (!r.ok) return sendJson(res, r.code, { error: r.error });
       return sendJson(res, 200, r.data);
@@ -913,7 +957,7 @@ function createApp(opts = {}) {
             // Varias funciones GAS devuelven el error como { success: false } en vez de tirarlo: eso no se guarda (se reintenta).
             const flags = { noStore: false };
             ent = apiCache.set(key, mod.slug, (async () => {
-              const result = project.call(parts[2], JSON.stringify(args), reqCtx);
+              const result = await llamarConConso(project, mod, parts[2], args, reqCtx);
               if (result && result.success === false) flags.noStore = true;
               return gzip(Buffer.from(JSON.stringify({ result: result === undefined ? null : result }), 'utf8'), { level: 4 });
             })());
@@ -925,7 +969,7 @@ function createApp(opts = {}) {
           if (/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) return send(res, 200, { ...hdrs, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' }, gz);
           return send(res, 200, hdrs, (await gunzip(gz)).toString('utf8'));
         }
-        const result = project.call(parts[2], JSON.stringify(args), reqCtx);
+        const result = await llamarConConso(project, mod, parts[2], args, reqCtx);
         // Como en GAS: undefined viaja como null.
         return await sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
           JSON.stringify({ result: result === undefined ? null : result }));

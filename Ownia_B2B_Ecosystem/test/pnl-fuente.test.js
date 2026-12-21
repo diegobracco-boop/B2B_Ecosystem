@@ -18,6 +18,7 @@ const FILAS = [
   ['RR', 'FY27', 11, 'Peru', 'B2B', 'MAY', 'Cars', 'Gross Bookings', 3],
   ['LRR', 'FY27', 5, 'Peru', 'B2B', 'MAY', 'Cars', 'Gross Bookings', 4],
   ['ACT', 'FY26', 4, 'Argentina', 'B2B', 'MIN', 'Hotel', 'Gross Bookings', 8],
+  ['ACT', 'FY25', 4, 'Argentina', 'B2B', 'MIN', 'Hotel', 'Gross Bookings', 6],   // histórico: no entra en el núcleo
 ];
 
 const SIN_AJ = { cols: [], rows: [] };
@@ -29,6 +30,8 @@ const FILAS_HUB = [
   ['ACT', 'FY27', 4, 'Mexico', 'B2C', 'Site', 'Hotel', 'Fees', 'Customer Fees & Charges', 'Net Revenues', 9],
   ['BGT', 'FY27', 5, 'Chile', 'B2B2C', 'ON', 'Hotel', 'Orders NAC', 'Orders', 'Orders', 7],
   ['ACT', 'FY26', 4, 'Peru', 'B2B2C', 'Site', 'Cars', 'Fees', 'Customer Fees & Charges', 'Net Revenues', 2],
+  ['ACT', 'FY25', 4, 'Peru', 'B2B2C', 'Site', 'Cars', 'Fees', 'Customer Fees & Charges', 'Net Revenues', 5],
+  ['ACT', 'FY25', 4, 'Peru', 'B2B2C', 'Site', 'Hotel', 'Fees', 'Customer Fees & Charges', 'Net Revenues', 1],
 ];
 // ACT del FY27 con la línea y el nivel 3 (consulta `cubo_mgr`, para el P&L Managerial)
 const COLS_MGR = ['year', 'mes', 'pais', 'lob', 'channel', 'product', 'linea', 'n2', 'n3', 'valor'];
@@ -41,13 +44,25 @@ const FILAS_MGR = [
 // consolidador falso: versiones + cubo, y cuántas veces se lo llamó
 function falsoConso({ version = 1, publicado = '2026-11-17T14:11:29+00:00', fallar = false, sinTabla = false, conVersion, fallarMgr = false, fallarHub = false } = {}) {
   const f = { version, publicado, fallar, sinTabla, conVersion, fallarMgr, fallarHub, llamadas: [] };
-  f.leer = async (cmd) => {
+  // Como el SQL de consolidador_leer.py: filtra por años / escenarios del argumento y junta el producto con sin_producto.
+  const filtrar = (cols, rows, args) => {
+    const iy = cols.indexOf('year'); const is = cols.indexOf('scenario'); const ip = cols.indexOf('product');
+    let out = rows;
+    if (args && args.years) out = out.filter((r) => args.years.includes(r[iy]));
+    if (args && args.scenarios && is >= 0) out = out.filter((r) => args.scenarios.includes(r[is]));
+    if (args && args.sin_producto) out = out.map((r) => { const x = r.slice(); x[ip] = 'General'; return x; });
+    return out;
+  };
+  f.args = [];
+  f.leer = async (cmd, args) => {
     f.llamadas.push(cmd);
+    f.args.push([cmd, args]);
     if (f.fallar) return { ok: false, code: 502, error: 'No se pudo leer el consolidador: permission denied' };
     if (cmd === 'versiones') return { ok: true, data: f.sinTabla ? null : { dataset: 'app_b2b_ecosystem', version: f.version, publicado_en: f.publicado } };
-    if (cmd === 'cubo_hub') return f.fallarHub ? { ok: false, code: 502, error: 'No se pudo leer el consolidador: cubo_hub roto' } : { ok: true, data: { version: f.version, cols: COLS_HUB, rows: FILAS_HUB } };
-    if (cmd === 'cubo_mgr') return f.fallarMgr ? { ok: false, code: 502, error: 'No se pudo leer el consolidador: cubo_mgr roto' } : { ok: true, data: { version: f.version, cols: COLS_MGR, rows: FILAS_MGR } };
-    return { ok: true, data: { version: f.version, tieneColumnaVersion: f.conVersion, cols: COLS, rows: FILAS } };
+    if (cmd === 'cubo_hub') return f.fallarHub ? { ok: false, code: 502, error: 'No se pudo leer el consolidador: cubo_hub roto' } : { ok: true, data: { version: f.version, cols: COLS_HUB, rows: filtrar(COLS_HUB, FILAS_HUB, args) } };
+    if (cmd === 'cubo_mgr') return f.fallarMgr ? { ok: false, code: 502, error: 'No se pudo leer el consolidador: cubo_mgr roto' } : { ok: true, data: { version: f.version, cols: COLS_MGR, rows: filtrar(COLS_MGR, FILAS_MGR, args) } };
+    if (cmd === 'historia') return { ok: true, data: { version: f.version, rows: Array.from({ length: (args && args.filas) || 2 }, (_, i) => ({ year: 'FY2' + i, valor: i })) } };
+    return { ok: true, data: { version: f.version, tieneColumnaVersion: f.conVersion, cols: COLS, rows: filtrar(COLS, FILAS, args) } };
   };
   return f;
 }
@@ -135,7 +150,7 @@ test('el P&L Accounting de todos lee del consolidador; el respaldo con Drive usa
   assert.equal(conso.dir, drive.dir);
   assert.equal(conso.fuente, 'consolidador');
   assert.equal(drive.fuente, undefined);
-  assert.deepEqual(conso.gasExtras, [...drive.gasExtras, 'pnl-accounting-consolidador.js', 'fx-consolidador.js']);
+  assert.deepEqual(conso.gasExtras, [...drive.gasExtras, 'pnl-accounting-consolidador.js', 'fx-consolidador.js', 'pnl-accounting-historico.js']);
   assert.equal(conso.allowedUsers, undefined, 'abierto a todo el dominio, como antes');
   assert.ok(Array.isArray(drive.allowedUsers) && drive.allowedUsers.length > 0, 'el respaldo es solo del equipo');
 });
@@ -252,7 +267,7 @@ test('listo: además arma las 8 series del Hub y las expone en canon() y en el e
   await f.listo();
   const c = f.canon();
   assert.equal(c.errorHub, null);
-  assert.deepEqual(Object.keys(c.hub).sort(), ['bg', 'bl', 'fbtb', 'fc', 'fy23', 'fy24', 'fy25', 'lrr', 'ly', 'rr', 'rrv']);
+  assert.deepEqual(Object.keys(c.hub).sort(), ['bg', 'bl', 'fbtb', 'fc', 'lrr', 'ly', 'rr', 'rrv']);   // el histórico (fy25…) se arma al pedirlo
   assert.equal(c.hub.bl.rows.length, 3);
   assert.equal(f.estado().hub.listo, true);
   assert.equal(f.estado().hub.filas.bl, 3);
@@ -449,4 +464,88 @@ test('_ocCompute_: suma solo N5 = Operating Contribution por LOB/país/mes y des
   assert.equal(Object.values(may.Globales).reduce((a, mm) => a + tot(mm), 0), 30, 'Uruguay → Globales');
   assert.equal(r.res.sinMapear['ops + rg'], 70, 'el país descartado se cuenta');
   assert.ok(logs.some((s) => /sin mapear/.test(s) && /ops \+ rg=70/.test(s)), 'y se loguea');
+});
+
+// ── Núcleo en memoria y lo que se lee al pedirlo (pedido #397: FY23 a FY27) ───────────────────────────────────────────────────
+test('núcleo: los cubos se piden solo con el FY en curso y el LY (del último mes cerrado), sin cargar el histórico', async () => {
+  const conso = falsoConso();
+  const f = createPnlFuente({ secrets: {} }, { consolidador: conso, ajustes: SIN_AJ });
+  await f.listo();
+  const pedidos = Object.fromEntries(conso.args.filter(([c]) => c.startsWith('cubo')).map(([c, a]) => [c, a]));
+  assert.deepEqual(pedidos.cubo, { years: ['FY27', 'FY26'] });
+  assert.deepEqual(pedidos.cubo_hub, { years: ['FY27', 'FY26'] });
+  assert.deepEqual(pedidos.cubo_mgr, { years: ['FY27'] });
+  assert.equal(f.serie('fy25'), null);   // todavía no se pidió
+  assert.equal(f.estado().bajoDemanda.historico.cargado, false);
+});
+
+test('núcleo: en abril pasa solo al año nuevo (PNL_ULTIMO_CERRADO = 2027-04-01 → FY28 y FY27)', async () => {
+  const conso = falsoConso();
+  const f = createPnlFuente({ secrets: { PNL_ULTIMO_CERRADO: '2027-04-01' } }, { consolidador: conso, ajustes: SIN_AJ });
+  await f.listo();
+  assert.deepEqual(conso.args.find(([c]) => c === 'cubo')[1], { years: ['FY28', 'FY27'] });
+  assert.deepEqual(f.anios, { fy: 'FY28', ly: 'FY27' });
+});
+
+test('historicoHub: arma fy25 sin producto (una sola lectura aunque lo pidan dos a la vez); un año sin datos va vacío', async () => {
+  const conso = falsoConso();
+  const f = createPnlFuente({ secrets: {} }, { consolidador: conso, ajustes: SIN_AJ });
+  await Promise.all([f.historicoHub(), f.historicoHub()]);
+  const pedidosHist = conso.args.filter(([c, a]) => c === 'cubo_hub' && a.sin_producto);
+  assert.equal(pedidosHist.length, 1);
+  assert.deepEqual(pedidosHist[0][1].years, ['FY25', 'FY24', 'FY23', 'FY22', 'FY21', 'FY20']);
+  assert.deepEqual(pedidosHist[0][1].scenarios, ['ACT']);
+  const fy25 = f.serie('fy25');
+  assert.equal(fy25.rows.length, 1);   // Cars + Hotel juntos: sin producto
+  assert.equal(fy25.rows[0][3], 'corporate');
+  assert.equal(fy25.rows[0][10], 6);
+  assert.equal(fy25.rows[0][9], '2024-04-01');
+  assert.deepEqual(f.serie('fy24').rows, []);
+  assert.deepEqual(f.estado().bajoDemanda.historico.filas, { fy25: 1 });
+});
+
+test('lyAnterior: el ACT del FY25 con las fechas corridas al LY, guardado hasta que cambia la versión', async () => {
+  const conso = falsoConso();
+  const f = createPnlFuente({ secrets: {} }, { consolidador: conso, ajustes: SIN_AJ });
+  const j = await f.lyAnterior('FY25');
+  assert.deepEqual(conso.args.filter(([c, a]) => c === 'cubo' && a.years[0] === 'FY25')[0][1], { years: ['FY25'], scenarios: ['ACT'] });
+  assert.equal(j.rows.length, 1);
+  assert.equal(j.rows[0][5], '2025-04-01');   // abril del FY25 (2024) se muestra como abril del LY (FY26)
+  assert.equal(j.meta.anioReal, 'FY25');
+  assert.equal(f.canon().lyAnterior('FY25'), j);
+  await assert.rejects(() => f.lyAnterior('FY26'), /inválido/);   // el LY ya está en el núcleo
+  // versión nueva publicada: lo cargado al pedirlo se descarta
+  const g = createPnlFuente({ secrets: {} }, { consolidador: conso, ajustes: SIN_AJ, now: (() => { let t = 0; return () => (t += 61000); })() });
+  await g.lyAnterior('FY25');
+  conso.version = 3;
+  await g.listo();
+  assert.equal(g.canon().lyAnterior('FY25'), null);
+});
+
+test('historia: guarda las consultas (LRU acotado) y rechaza las que traen demasiadas filas', async () => {
+  const conso = falsoConso();
+  const f = createPnlFuente({ secrets: {} }, { consolidador: conso, ajustes: SIN_AJ });
+  const a = await f.historia({ agrupar: ['year'], filtros: { version: 'AS REPORTED' } });
+  const b = await f.historia({ agrupar: ['year'], filtros: { version: 'AS REPORTED' } });
+  assert.equal(a, b);
+  assert.equal(conso.args.filter(([c]) => c === 'historia').length, 1);
+  for (let i = 0; i < 25; i++) await f.historia({ agrupar: ['year'], filtros: { version: 'PPA', i } });
+  assert.equal(f.estado().bajoDemanda.consultas.guardadas, 20);
+  await assert.rejects(() => f.historia({ agrupar: ['mes'], filas: 60000 }), /filas/);
+});
+
+test('P&L Accounting (módulo real): "vs LY-2" pide el FY25 al servidor la primera vez y después compara contra ese año, sin organic', async () => {
+  const conso_ = falsoConso();
+  const f = createPnlFuente({ secrets: {} }, { consolidador: conso_, ajustes: SIN_AJ });
+  await f.listo();
+  const p = new GasProject(conso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: null, pnlCanon: f.canon });
+  assert.deepEqual(JSON.parse(evalEn(p, 'JSON.stringify(getEPMHistoricoGoals())')), [{ goal: 'lastyear2', anio: 'FY25' }, { goal: 'lastyear3', anio: 'FY24' }]);
+  const gb = (goal) => JSON.parse(evalEn(p, `JSON.stringify((getEPMBaselineGoalData_raw_({ goalSource: '${goal}', organic: true, lobGroup: 'b2b' }).total.goal.ct['gross bookings'] || {})['Total FY27'] || 0)`));
+  assert.throws(() => gb('lastyear2'), /NECESITA_CONSO:\{"ly":"FY25"\}/);
+  await f.cargar({ ly: 'FY25' });
+  assert.equal(gb('lastyear2'), 6);    // ACT abril FY25
+  assert.equal(gb('lastyear'), 8);     // el LY sigue siendo el FY26
+  assert.throws(() => gb('lastyear3'), /NECESITA_CONSO:\{"ly":"FY24"\}/);
+  await f.cargar({ ly: 'FY24' });
+  assert.equal(gb('lastyear3') || 0, 0);   // la tabla no trae FY24: goal en cero, sin romper
 });
