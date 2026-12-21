@@ -30,6 +30,8 @@ Uso suelto:
     python partners_api_sync.py --rolling              # cuenta los ultimos 30 dias (sin tocar Drive)
     python partners_api_sync.py --freeze 2026-10       # congela un mes a mano en Drive (falla si ya esta congelado)
     python partners_api_sync.py --publish              # lo mismo que hace daily_sync.py en cada corrida (congela si toca + rolling) y sube a Drive
+                                                       # (JSON + Excel "clientes del KR", grow_api_global_clients_ultimos_30_dias.xlsx, siempre el mismo archivo)
+    python partners_api_sync.py --xlsx                 # arma ese Excel con el JSON de Drive y lo deja en la carpeta actual (no toca Drive)
 """
 import io
 import json
@@ -250,6 +252,67 @@ def build_payload(fetch, prev, hoy=None):
     }
 
 
+# ── Excel "clientes del KR" ────────────────────────────────────────────────────
+# Mismo archivo que baja el boton "Descargar Excel" de "Ver clientes del KR" (Tracker, pestana KR Global B2B API; tracker.html
+# _paHgDownload) para el periodo "Ultimos 30 dias" (el que abre por defecto y el del mes en curso). Se sube a Drive en cada
+# corrida de "Actualizar reales" PISANDO el mismo archivo (un unico archivo, nombre fijo).
+CLIENTES_XLSX_NAME = "grow_api_global_clients_ultimos_30_dias.xlsx"
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def build_clientes_xlsx(payload):
+    """payload (el de build_payload) -> bytes del xlsx (hojas Clientes e Info), o None si no hay detalle por cliente del rolling."""
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    p = (payload or {}).get("rolling30") or {}
+    detalle = p.get("detalle_hg")
+    if not detalle:
+        return None
+    cols = p.get("detalle_hg_cols") or HG_COLS
+    iN, iR, iC = cols.index("cliente"), cols.index("reservas"), cols.index("codigos")
+    lista = sorted(detalle, key=lambda r: -(r[iR] or 0))   # igual que la tabla del Tracker: mas reservas primero
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Clientes"
+    head_fill = PatternFill("solid", fgColor="4F46E5")
+    ws.append(["#", "Cliente", "Códigos", "Reservas"])
+    for c in ws[1]:
+        c.font, c.fill = Font(bold=True, color="FFFFFF"), head_fill
+    for i, r in enumerate(lista, 1):
+        ws.append([i, r[iN], r[iC], int(r[iR] or 0)])
+    tot = sum(int(r[iR] or 0) for r in lista)
+    ws.append(["", "TOTAL (%d clientes)" % len(lista), "", tot])
+    for c in ws[ws.max_row]:
+        c.font = Font(bold=True)
+    for row in ws.iter_rows(min_row=2, min_col=4, max_col=4):
+        row[0].number_format = "#,##0"
+        row[0].alignment = Alignment(horizontal="right")
+    for letra, ancho in zip("ABCD", (6, 42, 40, 12)):
+        ws.column_dimensions[letra].width = ancho
+    ws.freeze_panes = "A2"
+
+    rango = "%s → %s" % (p.get("desde"), p.get("hasta")) if p.get("desde") else ""
+    info = [
+        "KR Grow +44% API Global Clients Portfolio · clientes que cuentan",
+        "Período: Últimos 30 días" + (" · " + rango if rango else ""),
+        "Clientes en el KR: %s" % (p["hoteles_global"] if p.get("hoteles_global") is not None else "—"),
+        "Cada cliente = grupo de la cartera B2B (Metabase 148050) con al menos 1 reserva de Hoteles no cancelada vendida con PoS Global, "
+        "por fecha de reserva. Un código fuera de la cartera cuenta como cliente propio (se muestra el código).",
+        "Reservas = reservas de Hoteles con PoS Global del cliente en el período.",
+        "Archivo generado por Actualizar reales el %s (se pisa en cada corrida)." % (p.get("calculado_at") or datetime.now().strftime("%Y-%m-%dT%H:%M:%S")),
+    ]
+    wi = wb.create_sheet("Info")
+    for t in info:
+        wi.append([t])
+    wi["A1"].font = Font(bold=True)
+    wi.column_dimensions["A"].width = 120
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 # ── uso suelto ─────────────────────────────────────────────────────────────────
 
 def _fetch_standalone(query, label):
@@ -287,6 +350,19 @@ def _drive_upload(svc, payload):
     print(f"  OK Drive: {SNAPSHOT_FILE_NAME} ({len(data) / 1024:.1f} KB)")
 
 
+def _drive_upload_xlsx(svc, data):
+    """Sube el xlsx PISANDO el mismo archivo (por nombre en la carpeta del Daily); si no existe, lo crea."""
+    from googleapiclient.http import MediaInMemoryUpload
+    q = f"name='{CLIENTES_XLSX_NAME}' and '{DRIVE_FOLDER_ID}' in parents and trashed=false"
+    f = svc.files().list(q=q, fields="files(id)").execute().get("files", [])
+    media = MediaInMemoryUpload(data, mimetype=XLSX_MIME, resumable=False)
+    if f:
+        svc.files().update(fileId=f[0]["id"], media_body=media).execute()
+    else:
+        svc.files().create(body={"name": CLIENTES_XLSX_NAME, "parents": [DRIVE_FOLDER_ID]}, media_body=media, fields="id").execute()
+    print(f"  OK Drive: {CLIENTES_XLSX_NAME} ({len(data) / 1024:.1f} KB)")
+
+
 if __name__ == "__main__":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
     args = sys.argv[1:]
@@ -303,6 +379,16 @@ if __name__ == "__main__":
         payload = build_payload(_fetch_standalone, _drive_download(svc))
         if payload is not None:
             _drive_upload(svc, payload)
+            xl = build_clientes_xlsx(payload)
+            if xl:
+                _drive_upload_xlsx(svc, xl)
+    elif "--xlsx" in args:   # arma el Excel con el JSON que ya esta en Drive y lo guarda local (no toca Drive)
+        from recurrencia_sync import drive_service
+        xl = build_clientes_xlsx(_drive_download(drive_service()))
+        if not xl:
+            sys.exit("El JSON de Drive no trae detalle por cliente en rolling30")
+        Path(CLIENTES_XLSX_NAME).write_bytes(xl)
+        print(f"OK {CLIENTES_XLSX_NAME} ({len(xl) / 1024:.1f} KB)")
     elif "--rolling" in args:
         r = contar_rolling(_fetch_standalone, date.today())
         print(f"\nultimos {ROLLING_DAYS} dias ({r['desde']} .. {r['hasta']}): {r['total']:.0f} partners · por pais: {r['por_pais']}")
