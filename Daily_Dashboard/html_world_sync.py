@@ -64,6 +64,10 @@ producto_mes_1..4.json) del canal HTML, compactados por tamaño (tops por env HT
   py html_world_sync.py --solo-producto --producto-dir <carpeta> | --producto-out f.json | --upload   (--producto = además del html_world.json)
   Control contra daily.json: el de --solo-venta de la misma corrida, --producto-daily <archivo>, <--venta-dir>/daily.json o Ownia_B2B_Ecosystem/_store/_venta_dev.
 Contrato: HTML_WORLD_DATA.md §8 y la sección "Producto" de más abajo.
+
+Parquet (2026-12-21, doble escritura): --parquet-dir <carpeta> escribe además hw_*.parquet (de html_world.json) y, con --venta / --solo-venta,
+hv_*.parquet (de la venta, con la dimensión `viaje` Nac / Int / s/d que los JSON no tienen; las queries de venta la traen y los JSON la suman).
+Con --upload también los sube a la carpeta del Daily. Esquema: PARQUET_SCHEMA (sección "Parquet" de más abajo) y HTML_WORLD_DATA.md, "Parquet".
 """
 import json
 import math
@@ -790,6 +794,8 @@ DIM_VENTA = {
                     f"WHEN {_DEST} IN ({', '.join(repr(c) for c in _LATAM)}) THEN 'LATAM' ELSE 'Global' END"),
 }
 _FECHA_VISTA = {"gd": "fh.gestion_date", "ri": _FECHA_RI}
+# Solo para los Parquet (--parquet-dir): mismo CASE que agencias_prod. Los JSON se arman sumando esta dimensión (ver armar_venta(pq=...)).
+DIM_VIAJE = {"viaje": "CASE WHEN fh.trip_type_code = 'Nac' THEN 'Nac' WHEN fh.trip_type_code = 'Int' THEN 'Int' ELSE 's/d' END"}
 
 
 def _where_venta(ds, vista, desde, hasta, piso=None):
@@ -1245,20 +1251,22 @@ def armar_ajustes(r, mens, f, meta, fx):
 
 # ── Queries y cuadre de la venta ─────────────────────────────────────────────────
 
-def queries_venta(ds, f):
+def queries_venta(ds, f, con_viaje=False):
     """Queries por grupo. actuals_* (daily.json: 1/1 → corte y 1/1 LY → fin del mes LY), agdia_* (venta_mtd.json y daily_agencia.json: solo el mes
     en curso y el mismo mes LY, con COI Brasil), coi_* (COI Brasil por día de todo el año, sin agencia), mensual_* (historia por agencia, con COI),
-    rank (GB por agencia para elegir las TOP_AGENCIAS_MENSUAL), meta_* / coig_* (metas)."""
+    rank (GB por agencia para elegir las TOP_AGENCIAS_MENSUAL), meta_* / coig_* (metas). con_viaje: suma la columna `viaje` (DIM_VIAJE) a las
+    actuals_* / agdia_* / coi_* / mensual_* (solo para los Parquet)."""
     dia = {"cy": (f["cy_desde"], f["corte"]), "ly": (f["ly_desde"], f["ly_hasta"])}
     mes = {"cy": (f["mtd_desde"], f["corte"]), "ly": (f["ly_mtd_desde"], f["ly_hasta"])}
     piso = str(date(f["hist_desde"].year - 2, 1, 1))
+    dv = {**DIM_VENTA, **DIM_VIAJE} if con_viaje else DIM_VENTA
     q = {}
     for v in VISTAS:
         for p in PERIODOS:
-            q[f"actuals_{v}_{p}"] = build_venta_query(ds, v, *dia[p], dims=DIM_VENTA)
-            q[f"agdia_{v}_{p}"] = build_venta_query(ds, v, *mes[p], dims={**DIM_PARTNER, **DIM_VENTA}, con_coi=True)
-            q[f"coi_{v}_{p}"] = build_venta_query(ds, v, *dia[p], dims=DIM_VENTA, con_coi=True, solo_brasil=True)
-        q[f"mensual_{v}"] = build_venta_query(ds, v, f["hist_desde"], f["hist_hasta"], dims={**DIM_PARTNER, **DIM_VENTA}, por_mes=True,
+            q[f"actuals_{v}_{p}"] = build_venta_query(ds, v, *dia[p], dims=dv)
+            q[f"agdia_{v}_{p}"] = build_venta_query(ds, v, *mes[p], dims={**DIM_PARTNER, **dv}, con_coi=True)
+            q[f"coi_{v}_{p}"] = build_venta_query(ds, v, *dia[p], dims=dv, con_coi=True, solo_brasil=True)
+        q[f"mensual_{v}"] = build_venta_query(ds, v, f["hist_desde"], f["hist_hasta"], dims={**DIM_PARTNER, **dv}, por_mes=True,
                                               piso=piso, con_coi=True)
     q["rank"] = (f"SELECT COALESCE(NULLIF(TRIM(fh.partner_id), ''), '{SIN_AGENCIA}') AS partner_id, SUM(fh.gestion_gb) AS gb "
                  f"FROM data.analytics.bi_sales_fact_sales_recognition fh {_where_venta(ds, 'gd', f['ly_desde'], f['corte'])} GROUP BY 1")
@@ -1332,13 +1340,23 @@ def controles_venta(daily, mtd_df, mensual, f):
     return errs, info
 
 
-def armar_venta(fetch, ds, corte):
+def _sin_viaje(df):
+    """Suma la dimensión `viaje` (filas de las queries con DIM_VIAJE) → mismo DataFrame que la query sin viaje (camino JSON)."""
+    met = [c for c in (*METRICAS, "coi_br") if c in df.columns]
+    keys = [c for c in df.columns if c not in met and c != "viaje"]
+    return df.groupby(keys, as_index=False, sort=False, dropna=False)[met].sum()
+
+
+def armar_venta(fetch, ds, corte, pq=None):
     """Corre las queries y arma el payload de html_venta.json. Lanza AssertionError / Exception si algo falla o no cuadra (el que llama no
-    publica y sigue). Devuelve (payload, líneas de resumen). Las tablas se reducen a medida que llegan (memoria del contenedor de Ownia)."""
+    publica y sigue). Devuelve (payload, líneas de resumen). Las tablas se reducen a medida que llegan (memoria del contenedor de Ownia).
+    pq: dict (opcional) → las queries traen además `viaje`; los JSON se arman con viaje sumado (mismas columnas / números) y `pq` se llena
+    con las tablas Parquet hv_* (ver la sección "Parquet" al final)."""
     import pandas as pd
+    con_viaje = pq is not None
     f = venta_fechas(corte)
-    q = queries_venta(ds, f)
-    r = {}
+    q = queries_venta(ds, f, con_viaje=con_viaje)
+    r, rv = {}, {}   # rv: las mismas tablas con `viaje` (solo con pq)
 
     def traer(k, convertir=True):
         df = fetch(q[k], f"HTML venta {k}")
@@ -1350,6 +1368,9 @@ def armar_venta(fetch, ds, corte):
                 df["coi_br"] = pd_numeric(df["coi_br"])
             if "partner_id" in df.columns:
                 df = _con_partner(df)
+            if con_viaje and "viaje" in df.columns:
+                rv[k] = df
+                df = _sin_viaje(df)
         return df
 
     cartera = fetch(_Q_CARTERA, "HTML venta cartera")
@@ -1372,6 +1393,8 @@ def armar_venta(fetch, ds, corte):
             _fold_prov(r[f"actuals_{v}_{p}"], keep_prov)
             r[f"agdia_{v}_{p}"] = _fold_prov(traer(f"agdia_{v}_{p}"), keep_prov)
             r[f"coi_{v}_{p}"] = _fold_prov(traer(f"coi_{v}_{p}"), keep_prov)
+    for d in rv.values():
+        _fold_prov(d, keep_prov)
     rank = traer("rank", convertir=False)
     rank["gb"] = pd_numeric(rank["gb"])
     rank = rank.sort_values("gb", ascending=False, kind="stable")
@@ -1380,16 +1403,19 @@ def armar_venta(fetch, ds, corte):
     mapa = _mapa_agencias(cartera, keep_ag)
     mapa_mtd = _mapa_agencias(cartera, set(rank["partner_id"].head(TOP_AGENCIAS_MTD)))
     claves = ["mes", "pais", "producto", "partner_id", "proveedor", "destino_reg"]
+    claves_r = [*claves, "viaje"] if con_viaje else claves
 
     def reducir(c):
         c = _con_partner(_num_df(c))
         c["coi_br"] = pd_numeric(c["coi_br"])
         _fold_prov(c, keep_prov)
         c["partner_id"] = mapa(c["partner_id"])
-        return c.groupby(claves, as_index=False, dropna=False)[[*METRICAS, "coi_br"]].sum()
-    mens = {}
+        return c.groupby(claves_r, as_index=False, dropna=False)[[*METRICAS, "coi_br"]].sum()
+    mens, mens_v = {}, {}
     for v in VISTAS:
         m = _fetch_reducido(ds, q[f"mensual_{v}"], f"HTML venta mensual_{v}", reducir)
+        if con_viaje:
+            m = mens_v[v] = m.groupby(claves_r, as_index=False, dropna=False)[[*METRICAS, "coi_br"]].sum()
         mens[v] = m.groupby(claves, as_index=False, dropna=False)[[*METRICAS, "coi_br"]].sum()
     for k in q:
         if k.startswith(("meta_", "coig_")):
@@ -1447,6 +1473,11 @@ def armar_venta(fetch, ds, corte):
         resumen.append(f"  WARN: html_venta.json pasa de {VENTA_MAX_MB} MB con daily_agencia ({sum(tam.values()):.1f}) — se omite (-{tam['daily_agencia']:.1f} MB)")
         if sum(tam.values()) - tam["daily_agencia"] > VENTA_HARD_MB:
             raise AssertionError(f"html_venta.json pasa de {VENTA_HARD_MB} MB aun sin daily_agencia: no se publica")
+    if con_viaje:
+        metas_json = {"daily": meta_daily, "venta_mtd": meta_mtd, "venta_mensual": meta_mes, "daily_agencia": meta_ag,
+                      "ajustes": ajustes["meta"] if ajustes else None,
+                      "_payload": {k: payload[k] for k in ("canal", "nota", "omitido") if k in payload}}
+        pq.update(tablas_venta_parquet(rv, mens_v, r, f, mapa_mtd, cartera, extras, ajustes, metas_json))
     return payload, resumen
 
 
@@ -1989,6 +2020,159 @@ def _daily_para_control(daily_file, venta_dir, vp):
     return None
 
 
+# ── Parquet (2026-12-21, migración de HTML WORLD a Parquet + DuckDB en el server) ──
+# DOBLE ESCRITURA: con --parquet-dir <carpeta> se escriben, además de los JSON (que no cambian), tablas largas en Parquet (zstd), sin `dic` ni índices:
+# strings decodificados, métricas int64 (hw_*) o float64 SIN redondear (hv_*: el server suma y redondea al final, así reconstruye el JSON exacto).
+# Contrato también en Ownia_B2B_Ecosystem/HTML_WORLD_DATA.md, sección "Parquet". Con --upload + --parquet-dir se suben a la carpeta del Daily.
+PARQUET_SCHEMA = {
+    # html_world.json (filas tal cual el JSON: los mismos enteros)
+    "hw_meta.parquet": "UNA fila: hasta, desde, actualizado (strings AAAA-MM-DD) = las claves homónimas de html_world.json",
+    "hw_agencias.parquet": "mes, pais, agency_code, kam_mes | gb, ordenes, nr, comision, fvm (int64). Grano = html_world.agencias (mismas filas)",
+    "hw_agencias_prod.parquet": "mes, pais, agency_code, producto, componente, viaje | gb, ordenes, nr, comision (int64). = html_world.agencias_prod",
+    "hw_cartera.parquet": "agency_code, agency_name, grupo, kam, director. = html_world.cartera",
+    # html_venta.json. Todas con `viaje` ('Nac' | 'Int' | 's/d', CASE de fh.trip_type_code como agencias_prod) salvo metas / fx / agencias / meta.
+    # Reconstrucción del JSON: filtrar (viaje opcional) → GROUP BY las claves del JSON → SUM → ROUND a entero → descartar filas con todas las métricas en 0.
+    # Compactación igual que el JSON (decidida con el GB total, sin mirar viaje): proveedor top + 'Otros proveedores'; agencias top + 'OTRAS|<kam>'.
+    "hv_daily.parquet": "vista, periodo, fecha, pais, producto, proveedor, destino_reg, viaje | orders, gb, nr, fvm. → daily.actuals[vista][periodo]",
+    "hv_metas.parquet": "meta (budget|runrate|forecast), vista, fecha, pais, producto | orders, gb, nr, fvm (sin viaje; ventana FY). → daily.metas[meta][vista]",
+    "hv_mtd.parquet": "vista, periodo, pais, partner_id, producto, proveedor, destino_reg, viaje | orders, gb, nr, fvm (top TOP_AGENCIAS_MTD + 'OTRAS|<kam>'; "
+                      "LY cortado en ly_mtd_hasta). → venta_mtd.ventas",
+    "hv_mensual.parquet": "vista, mes, pais, partner_id, producto, proveedor, destino_reg, viaje | orders, gb, nr, fvm, coi (top TOP_AGENCIAS_MENSUAL + "
+                          "'OTRAS|<kam>'; dims como texto, igual que el dic). → venta_mensual.ventas[vista]; ajustes.coi.mes = pais 'Brasil' y coi != 0, "
+                          "GROUP BY mes, producto, partner_id, proveedor, destino_reg",
+    "hv_daily_agencia.parquet": "vista, periodo, fecha, pais, producto, partner_id, proveedor, destino_reg, viaje | orders, gb, nr, fvm (todas las agencias). "
+                                "→ daily_agencia.actuals (también cuando el JSON lo omite por tamaño)",
+    "hv_coi_dia.parquet": "vista, periodo, fecha, producto, partner_id ('*' = fuera del mes en curso / mes LY), proveedor, destino_reg, viaje | coi. "
+                          "→ ajustes.coi.dia.actuals",
+    "hv_coi_metas.parquet": "meta, vista, fecha, producto | coi. → ajustes.coi_metas (null en el JSON si no hay filas)",
+    "hv_fx.parquet": "escenario (actuals|budget|forecast), pais, mes, tc. → ajustes.fx ({escenario: {'pais§mes': tc}}; sin filas = fx null)",
+    "hv_agencias.parquet": "partner_id, nombre, grupo, pais_agencia, region, kam, director, conector, grupo_codigo, grupo_nombre, tier, franchise, provincia, "
+                           "ciudad: maestro de TODOS los partner_id de hv_mtd / hv_mensual / hv_daily_agencia (reales + sintéticas 'OTRAS|<kam>'). "
+                           "→ venta_mtd.agencias / venta_mensual.agencias (los ids de cada tabla) y daily_agencia.agencias (solo nombre)",
+    "hv_meta.parquet": "clave (daily|venta_mtd|venta_mensual|daily_agencia|ajustes|_payload), meta (JSON en texto: el `meta` de cada JSON; _payload = canal, nota, omitido)",
+}
+_RENAME_PQ = {"gross_bookings": "gb", "net_revenue": "nr", "coi_br": "coi"}
+
+
+def _pq_tabla(df, keys, mets=METRICAS, como_texto=False):
+    """GROUP BY keys → SUM(mets) sin redondear, filas con todo en 0 afuera, orden estable por keys; renombra a gb / nr / coi."""
+    d = df.copy()
+    if como_texto:
+        for c in keys:
+            if c not in ("vista", "periodo", "meta"):
+                d[c] = d[c].astype(str)
+    g = d.groupby(keys, as_index=False, sort=True, dropna=False)[list(mets)].sum()
+    g = g[(g[list(mets)] != 0).any(axis=1)]
+    for c in mets:
+        g[c] = g[c].astype("float64")
+    return g.sort_values(keys, kind="stable").reset_index(drop=True).rename(columns=_RENAME_PQ)
+
+
+def _con(vp, d):
+    """Inserta vista / periodo (tuplas (vista, periodo) o (vista,)) al principio."""
+    d = d.copy()
+    for col, val in reversed(list(zip(("vista", "periodo"), vp))):
+        d.insert(0, col, val)
+    return d
+
+
+def _metas_fy(df, f, met):
+    d = df.copy()
+    for c in met:
+        d[c] = pd_numeric(d[c])
+    d["fecha"] = _parse_fecha_meta(d["fecha"])
+    d = d[(d["fecha"] >= pd_ts(f["fy_desde"])) & (d["fecha"] <= pd_ts(f["fy_hasta"]))].copy()
+    d["fecha"] = d["fecha"].dt.strftime("%Y-%m-%d")
+    return d
+
+
+def tablas_venta_parquet(rv, mens_v, r, f, mapa_mtd, cartera, extras, ajustes, metas_json):
+    """Tablas hv_* (PARQUET_SCHEMA) desde las filas con `viaje` de armar_venta(pq=...). Mismos filtros / mapeos que cada armar_*."""
+    import pandas as pd
+    cat = pd_concat
+    dv = ["proveedor", "destino_reg", "viaje"]
+    vp = [(v, p) for v in VISTAS for p in PERIODOS]
+    out = {}
+    out["hv_daily.parquet"] = _pq_tabla(cat([_con(k, rv[f"actuals_{k[0]}_{k[1]}"]) for k in vp]),
+                                        ["vista", "periodo", "fecha", "pais", "producto", *dv])
+    partes = []
+    for v, p in vp:
+        d = rv[f"agdia_{v}_{p}"].assign(partner_id=lambda x: mapa_mtd(x["partner_id"]))
+        if p == "ly":
+            d = d[d["fecha"].astype(str).str[:10] <= str(f["ly_mtd_hasta"])]
+        partes.append(_con((v, p), d))
+    out["hv_mtd.parquet"] = _pq_tabla(cat(partes), ["vista", "periodo", "pais", "partner_id", "producto", *dv])
+    out["hv_daily_agencia.parquet"] = _pq_tabla(cat([_con(k, rv[f"agdia_{k[0]}_{k[1]}"]) for k in vp]),
+                                                ["vista", "periodo", "fecha", "pais", "producto", "partner_id", *dv])
+    out["hv_mensual.parquet"] = _pq_tabla(cat([_con((v,), mens_v[v]) for v in VISTAS]),
+                                          ["vista", "mes", "pais", "partner_id", "producto", *dv], mets=(*METRICAS, "coi_br"), como_texto=True)
+    desde = {"cy": str(f["mtd_desde"]), "ly": str(f["ly_mtd_desde"])}
+    partes = []
+    for v, p in vp:
+        resto = rv[f"coi_{v}_{p}"].copy()
+        resto["partner_id"] = TODAS
+        resto = _solo_coi(resto, "fecha")
+        partes += [_con((v, p), _solo_coi(rv[f"agdia_{v}_{p}"], "fecha")), _con((v, p), resto[resto["fecha"] < desde[p]])]
+    out["hv_coi_dia.parquet"] = _pq_tabla(cat(partes), ["vista", "periodo", "fecha", "producto", "partner_id", *dv], mets=("coi_br",), como_texto=True)
+    out["hv_metas.parquet"] = _pq_tabla(cat([_metas_fy(r[f"meta_{g}_{v}"], f, METRICAS).assign(meta=g, vista=v) for g in GOAL_TABLES for v in VISTAS]),
+                                        ["meta", "vista", "fecha", "pais", "producto"])
+    cm = [_metas_fy(r[f"coig_{g}_{v}"], f, ("coi_br",)).assign(meta=g, vista=v) for g in GOAL_TABLES for v in VISTAS
+          if r.get(f"coig_{g}_{v}") is not None and "coi_br" in r[f"coig_{g}_{v}"].columns and len(r[f"coig_{g}_{v}"])]
+    out["hv_coi_metas.parquet"] = (_pq_tabla(cat(cm), ["meta", "vista", "fecha", "producto"], mets=("coi_br",)) if cm else
+                                   pd.DataFrame({c: pd.Series(dtype=t) for c, t in (("meta", "str"), ("vista", "str"), ("fecha", "str"), ("producto", "str"), ("coi", "float64"))}))
+    fx = (ajustes or {}).get("fx") or {}
+    filas = [(esc, *k.split("§", 1), float(tc)) for esc, m in fx.items() for k, tc in m.items()]
+    out["hv_fx.parquet"] = (pd.DataFrame(filas, columns=["escenario", "pais", "mes", "tc"]).astype({"tc": "float64"})
+                            .sort_values(["escenario", "pais", "mes"], kind="stable").reset_index(drop=True))
+    ids = set(out["hv_mtd.parquet"]["partner_id"].astype(str)) | set(out["hv_mensual.parquet"]["partner_id"]) | set(out["hv_daily_agencia.parquet"]["partner_id"].astype(str))
+    maestro = _maestro_total(ids, cartera, extras.get("geo"), extras.get("conectores"), extras.get("cartera_v1"))
+    out["hv_agencias.parquet"] = pd.DataFrame([{"partner_id": k, **a} for k, a in sorted(maestro.items())])
+    out["hv_meta.parquet"] = pd.DataFrame([{"clave": k, "meta": json.dumps(m, ensure_ascii=False, default=str)} for k, m in metas_json.items()])
+    return out
+
+
+def tablas_world_parquet(payload):
+    """Tablas hw_* (PARQUET_SCHEMA) desde el payload de html_world.json (mismas filas y enteros)."""
+    import pandas as pd
+
+    def df(b, cols, enteros):
+        d = pd.DataFrame(payload[b]["rows"], columns=payload[b]["cols"])[cols]
+        for c in enteros:
+            d[c] = d[c].astype("int64")
+        return d
+    met = ["gb", "ordenes", "nr", "comision"]
+    out = {"hw_meta.parquet": pd.DataFrame([{k: str(payload[k]) for k in ("hasta", "desde", "actualizado")}]),
+           "hw_agencias.parquet": df("agencias", ["mes", "pais", "agency_code", "kam_mes", *met, "fvm"], [*met, "fvm"]),
+           "hw_cartera.parquet": df("cartera", ["agency_code", "agency_name", "grupo", "kam", "director"], [])}
+    if payload.get("agencias_prod"):
+        out["hw_agencias_prod.parquet"] = df("agencias_prod", ["mes", "pais", "agency_code", "producto", "componente", "viaje", *met], met)
+    return out
+
+
+def escribir_parquet(tablas, carpeta=None, subir=None):
+    """Escribe cada DataFrame como Parquet zstd en `carpeta` y/o lo sube con subir(bytes, nombre) (upload_to_drive del Daily). Columnas de texto
+    → string de Arrow; numéricas como vienen (int64 / float64)."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    if carpeta:
+        Path(carpeta).mkdir(parents=True, exist_ok=True)
+    for nombre, d in tablas.items():
+        campos = [pa.field(c, pa.string() if not (d[c].dtype.kind in "if") else pa.from_numpy_dtype(d[c].dtype)) for c in d.columns]
+        d = d.copy()
+        for c, fld in zip(d.columns, campos):
+            if pa.types.is_string(fld.type):
+                d[c] = d[c].map(lambda x: None if x is None or (isinstance(x, float) and math.isnan(x)) else str(x)).astype(object)
+        t = pa.Table.from_pandas(d, schema=pa.schema(campos), preserve_index=False)
+        buf = pa.BufferOutputStream()
+        pq.write_table(t, buf, compression="zstd")
+        data = buf.getvalue().to_pybytes()
+        if carpeta:
+            (Path(carpeta) / nombre).write_bytes(data)
+        print(f"  {nombre}: {len(d):,} filas, {len(data) / 1e6:.2f} MB")
+        if subir:
+            subir(data, nombre)
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     def _arg(n):
@@ -2003,6 +2187,9 @@ if __name__ == "__main__":
     solo = solo_venta or solo_producto
     venta_out, venta_dir = _arg("--venta-out"), _arg("--venta-dir")
     producto_out, producto_dir, producto_daily = _arg("--producto-out"), _arg("--producto-dir"), _arg("--producto-daily")
+    parquet_dir = _arg("--parquet-dir")   # doble escritura Parquet (hw_* de html_world.json, hv_* de la venta); ver PARQUET_SCHEMA
+    pq_destino = None if dry else parquet_dir
+    pq_subir = (lambda data, nombre: ds["upload_to_drive"](data, nombre)) if (upload and parquet_dir) else None
     if upload and (dry or "--sintetico" in args):
         raise SystemExit("--upload no va con --dry-run ni con --sintetico")
     if (con_venta or con_producto) and "--sintetico" in args:
@@ -2038,12 +2225,16 @@ if __name__ == "__main__":
             ds["upload_to_drive"](text.encode("utf-8"), FILE_NAME)   # carpeta del Daily: Drive + Ownia (ownia_publish.py)
         elif not out or dry:
             print("  (no se escribió ni publicó nada: --out archivo.json para guardarlo, --upload para publicar)")
+        if parquet_dir:
+            print("  Parquet html_world (hw_*):")
+            escribir_parquet(tablas_world_parquet(payload), pq_destino, pq_subir)
     vp = None
     if con_venta:
         # Venta HTML (html_venta.json): --venta la suma al flujo de arriba, --solo-venta corre solo esto. Opciones: --venta-out <archivo.json>
         # (el combinado), --venta-dir <carpeta> (un JSON por clave con los nombres del API: daily.json, venta_mtd.json... = HTML_VENTA_DIR de Ownia)
         print("\n--- Venta HTML ---")
-        vp, lineas = armar_venta(ds["fetch"], ds, hasta)
+        pq_venta = {} if parquet_dir else None
+        vp, lineas = armar_venta(ds["fetch"], ds, hasta, pq=pq_venta)
         validar_venta(vp)
         _resumen_venta(vp, lineas)
         vtext = json.dumps(vp, ensure_ascii=False, separators=(",", ":"))
@@ -2060,6 +2251,10 @@ if __name__ == "__main__":
         if upload:
             ds["upload_to_drive"](vtext.encode("utf-8"), VENTA_FILE_NAME)
         del vtext
+        if pq_venta is not None:
+            print("  Parquet venta (hv_*):")
+            escribir_parquet(pq_venta, pq_destino, pq_subir)
+            del pq_venta
     if con_producto:
         # Producto HTML (html_producto.json): --producto la suma al flujo, --solo-producto corre solo esto (~25-30 min). Opciones: --producto-out <archivo.json>
         # (el combinado), --producto-dir <carpeta> (producto.json, producto_meses.json, producto_mes_N.json con los nombres del API = HTML_PRODUCTO_DIR de Ownia),

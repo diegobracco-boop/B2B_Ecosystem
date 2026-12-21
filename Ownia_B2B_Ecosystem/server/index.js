@@ -53,9 +53,10 @@ const { trackerPage } = require('./b2b2c-tracker-page');
 const { trackerApi } = require('./b2b2c-tracker');
 const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD, FIXED_COST } = require('./modules');
 const htmlWorld = require('./html-world');
-const { htmlWorldApi } = require('./html-world-data');
+const { htmlWorldApi, ocVenta } = require('./html-world-data');
 const { consultarComisiones, cargarJson: cargarHtmlWorldJson } = require('./html-world-comisiones');
 const { consultarComisionesPq } = require('./html-world-comisiones-pq');
+const { armarVentaPq } = require('./html-world-venta-pq');
 const parquetStore = require('./parquet-store');
 const { onePagerSemanal, cargar: cargarOnePagerDaily } = require('./html-world-onepager');
 const { embudoPage } = require('./embudo-b2b-page');
@@ -779,6 +780,23 @@ function createApp(opts = {}) {
         } catch (e) {
           log({ level: 'error', msg: 'html-world comisiones', error: e.message });
           return sendJson(res, 500, { error: 'No se pudo armar Comisiones: ' + e.message });
+        }
+      }
+      if (sub === 'venta') {
+        // Venta filtrada por viaje (Nac | Int) desde los hv_*.parquet (server/html-world-venta-pq.js): mismo objeto que `venta` de /data. Sin Parquet no hay
+        // fallback posible (html_venta.json no tiene viaje): 503 con el motivo y el cliente muestra el error. venta_mtd.oc = el último de /data (contable, sin viaje).
+        const viaje = url.searchParams.get('viaje');
+        if (viaje && viaje !== 'Nac' && viaje !== 'Int') return sendJson(res, 400, { error: 'viaje debe ser Nac o Int' });
+        const d = parquetStore.disponible();
+        if (!d.ok) return sendJson(res, 503, { error: 'Venta por viaje no disponible: ' + d.motivo });
+        try {
+          const v = await armarVentaPq(fileStore, { viaje });
+          if (!v) return sendJson(res, 404, { error: 'Venta por viaje no disponible: faltan los hv_*.parquet en el almacén (html_world_sync.py --venta --parquet-dir --upload)' });
+          const out = { ...v, venta_mtd: { ...v.venta_mtd, oc: ocVenta() } };
+          return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
+        } catch (e) {
+          log({ level: 'error', msg: 'html-world venta (Parquet)', error: e.message });
+          return sendJson(res, 503, { error: 'No se pudo armar Venta por viaje: ' + e.message });
         }
       }
       if (sub === 'onepager-semanal') {

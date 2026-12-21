@@ -311,3 +311,20 @@ después de Venta, bloque opcional: si falla o no cuadra queda el `html_producto
   `actual.meta.compactado` y `producto_mes_N.meta.compactado` traen los topes usados, la cobertura de GB de cada top y los valores distintos antes de compactar. Medido con corte 2026-12-16 (default): `actual` 6,1 MB,
   `producto_mes_1` 8,2 MB (hoteles 2,4 · vuelos 3,6 · ds 0,5 · otros 1,7), `producto_mes_2` 8,3 MB = 22,6 MB. Con 3 meses ~29 MB, con 4 ~37 MB (aun con `MES_ESCALA` 0,1: 33 MB): el costo es estructural
   (país × destino × KAM × tarifa × proveedor × vista), no de los topes; subir `MESES` exige subir `MAX_MB`.
+
+## 10. Parquet (doble escritura, 2026-12-21)
+
+Migración de los JSON grandes a Parquet consultado con DuckDB en el server. `html_world_sync.py --parquet-dir <carpeta>` escribe, **además** de los JSON
+(que no cambian), tablas largas Parquet (zstd), sin `dic` ni índices, strings decodificados, orden estable. Con `--upload` también se suben a la carpeta
+del Daily (están en `drive-manifest.json`). Esquema completo: `PARQUET_SCHEMA` en `html_world_sync.py`.
+
+- **De `html_world.json`** (mismas filas y enteros int64): `hw_meta` (una fila: `hasta`, `desde`, `actualizado`), `hw_agencias` (mes, pais, agency_code,
+  kam_mes · gb, ordenes, nr, comision, fvm), `hw_agencias_prod` (mes, pais, agency_code, producto, componente, viaje · gb, ordenes, nr, comision),
+  `hw_cartera` (agency_code, agency_name, grupo, kam, director).
+- **De `html_venta.json`** (solo con `--venta` / `--solo-venta`), con la dimensión nueva **`viaje`** (`Nac` / `Int` / `s/d`, mismo CASE que `agencias_prod`)
+  que los JSON no tienen: `hv_daily` (→ daily.actuals), `hv_metas` (→ daily.metas, sin viaje), `hv_mtd` (→ venta_mtd.ventas), `hv_mensual` (→ venta_mensual
+  + columna `coi` para ajustes.coi.mes), `hv_daily_agencia` (→ daily_agencia, aunque el JSON lo omita), `hv_coi_dia` (→ ajustes.coi.dia), `hv_coi_metas`,
+  `hv_fx` (→ ajustes.fx), `hv_agencias` (maestro de todos los partner_id, reales + `OTRAS|<kam>`), `hv_meta` (el `meta` de cada JSON en texto JSON).
+  Métricas float64 **sin redondear**: el JSON se reconstruye filtrando (viaje opcional) → GROUP BY sus claves → SUM → ROUND → sin filas en 0.
+  La compactación (top proveedores / agencias, `OTRAS|<kam>`) es la misma del JSON y se decide con el GB total, sin mirar viaje.
+- **Subida**: reusa `upload_to_drive` del Daily (mimetype `application/json`; Drive guarda los bytes tal cual).

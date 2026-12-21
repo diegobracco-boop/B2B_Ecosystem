@@ -23,3 +23,8 @@ if (!process.env.HTML_RECURRENCIA_DIR && require('fs').existsSync(path.join(recu
 //   py html_world_sync.py --out ../Ownia_B2B_Ecosystem/_store/_hw_dev/html_world.json
 const hwDev = path.resolve(__dirname, '..', '_store', '_hw_dev', 'html_world.json');
 if (!process.env.HTML_WORLD_JSON && require('fs').existsSync(hwDev)) process.env.HTML_WORLD_JSON = hwDev;
+
+// Parquet (hw_* / hv_*, DuckDB): carpeta local con los .parquet. Se genera con (desde Daily_Dashboard/):
+//   py html_world_sync.py --venta --parquet-dir ../Ownia_B2B_Ecosystem/_store/_pq_dev
+const pqDev = path.resolve(__dirname, '..', '_store', '_pq_dev');
+if (!process.env.HTML_WORLD_PARQUET_DIR && require('fs').existsSync(pqDev)) process.env.HTML_WORLD_PARQUET_DIR = pqDev;

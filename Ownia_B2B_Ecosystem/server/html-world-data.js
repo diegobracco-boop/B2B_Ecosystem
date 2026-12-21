@@ -13,6 +13,7 @@
 //   (daily, venta_mtd, venta_mensual, daily_agencia, ajustes; contrato en Dashboard_Managerial_B2B/b2b-api/data/CONTRACT.md) del canal HTML. Va en la
 //   respuesta como `venta` (+ disponibilidad.venta); venta_mtd.oc se completa acá con el P&L contable (canal MIN, nominal). HTML_VENTA_DIR = carpeta
 //   local con daily.json, venta_mtd.json, venta_mensual.json, daily_agencia.json, ajustes.json (nombres del API), solo para validar.
+//   Parquet (2026-12-21): si están los hv_*.parquet (html-world-venta-pq.js), `venta` se arma de ahí (mismo objeto + viaje_disponible) y el JSON no hace falta.
 // Estado de cada pestaña en `disponibilidad` ('real' | 'parcial' | 'sin_datos') + `faltantes`: así la UI y el equipo ven qué falta.
 const fs = require('fs');
 const path = require('path');
@@ -21,6 +22,7 @@ const { agregarHtmlWorld, ocPorMesPaisDesdeMarkets } = require('./html-world-age
 const { crearOrganic, gestionApi, detectarCierre, BASE_ORGANIC, ymFiscal, FY_INI } = require('./html-world-bases');
 const { fxDesdeXlsx, FX_FILE_ID } = require('./pnl-fx');
 const { cargarRecurrencia } = require('./html-world-recurrencia');
+const { armarVentaPq, ventaPqDisponible } = require('./html-world-venta-pq');
 const DAILY_FOLDER_ID = '1lWzfqweyV6Kz1ERkL85ikFcmzmKwGwwh';
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -158,6 +160,8 @@ function cargarAgencias(fileStore, cerrados, { pnlMarkets = null, pnlKey = '' } 
 // html_venta.json → { daily, venta_mtd, venta_mensual, daily_agencia, ajustes } (cada clave ya viene en el formato de su JSON del API). null si no hay.
 const VENTA_CLAVES = ['daily', 'venta_mtd', 'venta_mensual', 'daily_agencia', 'ajustes'];
 let CACHE_VENTA = { key: null, out: null };
+let OC_VENTA = null;   // último venta_mtd.oc armado por htmlWorldApi (P&L contable, sin viaje): lo reusa GET /html-world/venta
+const ocVenta = () => OC_VENTA;
 function cargarVenta(fileStore) {
   const f = fileStore && fileStore.findByName ? fileStore.findByName(DAILY_FOLDER_ID, 'html_venta.json')[0] : null;
   if (f) {
@@ -324,9 +328,14 @@ async function htmlWorldApi(fileStore, params, { log = () => {}, pnlFuente = nul
   } catch (e) { log({ level: 'error', msg: 'html-world: sin html_world.json', error: e.message }); faltantes.push('html_world.json: ' + e.message); }
   // Venta (pestaña "Venta"): html_venta.json, mismo formato que el tablero de API. Opcional: sin el archivo, `venta` no va y queda el aviso.
   try {
-    const v = cargarVenta(fileStore);
+    let v = null;
+    if (ventaPqDisponible(fileStore)) {   // Parquet (hv_*) si está; si falla o no está, html_venta.json de siempre
+      try { v = await armarVentaPq(fileStore); } catch (e) { log({ level: 'warn', msg: 'html-world venta: Parquet falló, uso html_venta.json', error: e.message }); }
+    }
+    if (!v) v = cargarVenta(fileStore);
     if (v) {
       const oc = ocContable(pnlNominal, ucFinal);
+      OC_VENTA = oc;
       out.venta = { ...v, venta_mtd: { ...v.venta_mtd, oc } };
       disp.venta = 'real';
       const corte = v.venta_mtd.meta && v.venta_mtd.meta.corte ? String(v.venta_mtd.meta.corte).slice(0, 10) : null;
@@ -393,4 +402,4 @@ async function htmlWorldApi(fileStore, params, { log = () => {}, pnlFuente = nul
   return out;
 }
 
-module.exports = { htmlWorldApi, agregar, idxFiscal, PAIS, cargarVenta, cargarProducto, ocContable };
+module.exports = { htmlWorldApi, agregar, idxFiscal, PAIS, cargarVenta, cargarProducto, ocContable, ocVenta };
