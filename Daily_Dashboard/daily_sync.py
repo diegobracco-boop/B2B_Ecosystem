@@ -2895,8 +2895,24 @@ elif fx_impl_payload is not None:
 print("\n--- Partners API (KR Global B2B API, congelado mensual) ---")
 try:
     import partners_api_sync as _pas
-    _pas_payload = _pas.build_payload(fetch, _download_json_from_drive(_pas.SNAPSHOT_FILE_NAME, strict=True) or {})
+    _pas_prev = _download_json_from_drive(_pas.SNAPSHOT_FILE_NAME, strict=True) or {}
+    _pas_payload = _pas.build_payload(fetch, _pas_prev)
     if _pas_payload is not None:
+        # Go-lives del KR Grow +44% API Global Clients Portfolio (golive_sync.py, Sheet del CRM B2B API): agencias en go-live que todavia
+        # no compraron, se muestran en la card sumadas al real. Si la planilla no se puede leer, queda el "golive" de la corrida anterior.
+        try:
+            import golive_sync as _gl
+            _gl_xlsx = _drive_execute(
+                _get_drive_service().files().export(fileId=_gl.GOLIVE_SHEET_ID, mimeType=_gl.XLSX_MIME), "exportar planilla Go-Lives")
+            _pas_payload["golive"] = _gl.parse_workbook(_gl_xlsx)
+            _gl_cur = [d for d in _pas_payload["golive"]["meses"].values() if d.get("mes_en_curso")]
+            print(f"  OK Go-lives: {_gl_cur[0]['go_lives'] if _gl_cur else '—'} en el mes en curso (planilla {_pas_payload['golive'].get('actualizado')})")
+        except (Exception, SystemExit) as e:
+            if _pas_prev.get("golive"):
+                _pas_payload["golive"] = _pas_prev["golive"]
+            else:
+                _pas_payload.pop("golive", None)
+            print(f"  WARN Go-lives fallo ({e}) — queda el de la corrida anterior")
         upload_to_drive(json.dumps(_pas_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), _pas.SNAPSHOT_FILE_NAME)
         # Excel "clientes del KR" (el que baja "Ver clientes del KR" del Tracker): un único archivo en Drive, se pisa en cada corrida.
         try:
