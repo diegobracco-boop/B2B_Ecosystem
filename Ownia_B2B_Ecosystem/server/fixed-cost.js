@@ -6,7 +6,7 @@
 //   - Consolidador (pnl-fuente.js, las series del Hub): las líneas con vista gestional "fixed cost" por LoB, canal, país, línea y mes,
 //     en cuatro series: act (ACT del FY27 hasta el último mes cerrado), rr (el resto del FY27: Run Rate), bg (Budget FY27) y ly (ACT FY26).
 //     De las mismas series salen el NR (N3 net revenue) y el FVM (vista "palancas", igual que el Hub) para el peso de los fijos.
-//   - Excel de detalle (tipo de gasto × línea × directo / indirecto, por mes): fixed_cost_detalle.json en el almacén de la app, SOLO en
+//   - Excel de detalle ("B2B Last 3 Years", hoja "B2B total": tipo de gasto × línea, por mes): fixed_cost_detalle.json en el almacén de la app, SOLO en
 //     Ownia (no pasa por Drive ni por git: trae sueldos). Lo sube scripts/fixed-cost-upload.py; el id está en "ownia_only" del manifest.
 // Signo: los costos van en positivo (en la tabla vienen negativos); Capitalized IT queda negativo porque resta costo. NR y FVM, como vienen.
 const FILE_ID = 'fixed-cost-detalle';
@@ -16,21 +16,25 @@ const SERIES = { bl: null, ly: 'ly', bg: 'bg', fy25: 'fy25', fy24: 'fy24', fy23:
 
 // Orden y nombre de las líneas (N1 de la tabla en minúsculas). Una línea nueva que la vista marque como fixed cost aparece igual, al final.
 const LINEAS = [
-  ['it - personnel/expenses', 'IT'],
-  ['channels-personnel/expenses', 'Channels'],
-  ['general management', 'General Management'],
-  ['customer service', 'Customer Service'],
-  ['finance & admin.', 'Finance & Admin'],
-  ['operations', 'Operations'],
-  ['sourcing', 'Sourcing'],
-  ['marketing-personnel/expenses', 'Marketing Personnel'],
-  ['loyalty - personnel/expenses', 'Loyalty Personnel'],
   ['risk', 'Risk'],
-  ['restructuring charges', 'Restructuring'],
+  ['operations', 'Operations'],
+  ['customer service', 'Customer Service'],
+  ['channels-personnel/expenses', 'Channels Personnel Expenses'],
+  ['marketing-personnel/expenses', 'Marketing Personnel Expenses'],
+  ['loyalty - personnel/expenses', 'Loyalty Program'],
+  ['it - personnel/expenses', 'IT Personnel Expenses'],
   ['capitalized it', 'Capitalized IT'],
+  ['sourcing air', 'Sourcing Air'],
+  ['sourcing non air', 'Sourcing Non Air'],
+  ['finance & admin.', 'Finance & Admin'],
+  ['general management', 'General Management'],
+  ['restructuring charges', 'Restructuring'],
 ];
-// En el Excel "Fulfilment Center Fees" es lo que la tabla abre en Customer Service + Operations + Risk (conciliado abr-nov 2026).
-const EXCEL_A_CONSO = { 'fulfilment center fees': ['customer service', 'operations', 'risk'] };
+// Sourcing se abre en Air / Non Air por el Producto del consolidador (2026-12-20, Diego): flights = Air, el resto (hoteles, paquetes...) = Non Air.
+const lineaDe = (n1, producto) => (n1 === 'sourcing' ? (producto === 'flights' ? 'sourcing air' : 'sourcing non air') : n1);
+// En el Excel "Fulfilment Center Fees" es lo que la tabla abre en Customer Service + Operations + Risk (conciliado abr-nov 2026),
+// y "Sourcing" no viene abierto en Air / Non Air.
+const EXCEL_A_CONSO = { 'fulfilment center fees': ['customer service', 'operations', 'risk'], sourcing: ['sourcing air', 'sourcing non air'] };
 const PAISES = ['argentina', 'brasil', 'chile', 'colombia', 'ecuador', 'mexico', 'peru', 'others countries', 'rg'];
 
 /** Agrega una serie del Hub ({cols, rows}) en fijos y en NR / FVM. `parte(fecha)` dice a qué serie va cada fila (o null = afuera). */
@@ -49,7 +53,7 @@ function agregarSerie(j, parte, fijos, base, ubic) {
     const vista = r[ix['P&L Managerial View']];
     const n3 = r[ix['P&L N3']]; const n5 = r[ix['P&L N5']];
     if (vista === 'fixed cost') {
-      const n1 = r[ix['P&L N1']];
+      const n1 = lineaDe(r[ix['P&L N1']], r[ix.Producto]);
       const k = [s, lob, canal, pais, n1, fecha].join('\u0001');
       fijos.set(k, (fijos.get(k) || 0) - v);
       // Debajo del OC: las que la tabla no cuenta en el Operating Contribution (N5 = fixed cost: Technology & Content, G&A)
@@ -90,7 +94,7 @@ function desdeConso(serie, ultimoCerrado) {
   };
 }
 
-/** El Excel de detalle ya convertido (fixed_cost_detalle.json): { meta, cols: [tipo, gasto, linea, fecha, valor], rows }. */
+/** El Excel de detalle ya convertido (fixed_cost_detalle.json): { meta, cols: [gasto, linea, fecha, valor], rows }. */
 function desdeExcel(fileStore) {
   const f = fileStore && fileStore.get ? fileStore.get(FILE_ID) : null;
   if (!f) return { error: 'Todavía no se subió el Excel de detalle (scripts/fixed-cost-upload.py)' };
