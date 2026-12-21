@@ -567,6 +567,7 @@ export function ventaChips(engine, S, patch, headerCountry) {
   if (S.dpais !== 'all') out.push({ text: 'Mercado: ' + paisLabel(S.dpais), remove: () => patch({ dpais: 'all' }) });
   if (S.vdest !== 'all') out.push({ text: 'Destino: ' + DEST_NAME[S.vdest], remove: () => patch({ vdest: 'all' }) });
   if (S.prod !== 'all') out.push({ text: 'Producto: ' + S.prod, remove: () => patch({ prod: 'all' }) });
+  if (S.carrito === 'excl' && S.prod === 'all') out.push({ text: 'Sin carrito', remove: () => patch({ carrito: 'incl' }) });
   if (S.ags.length) out.push({ text: S.ags.length === 1 ? 'Agencia: ' + engine.agInfo(S.ags[0]).nombre : S.ags.length + ' agencias', remove: () => patch({ ags: [] }) });
   if (S.kam !== 'all') out.push({ text: 'KAM: ' + (S.kam === '__sin' ? 'Sin KAM' : S.kam), remove: () => patch({ kam: 'all' }) });
   if (S.dir !== 'all') out.push({ text: 'Director: ' + (S.dir === '__sin' ? 'Sin director' : S.dir), remove: () => patch({ dir: 'all' }) });
@@ -855,6 +856,10 @@ export const VentaFilterPanel = ({ venta, headerCountry, darkMode }) => {
         <select value={S.prod} onChange={(e) => patch({ prod: e.target.value })} aria-label="Producto">
           <option value="all">Todos</option>{engine.D.prods.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
+      </FG>
+      <FG t="Carrito (Packages General)">
+        <Seg value={S.prod !== 'all' ? 'incl' : S.carrito} onChange={(v) => patch({ carrito: v })} label="Incluir o excluir el carrito" disabled={S.prod !== 'all'}
+          options={[{ v: 'incl', label: 'Incluir' }, { v: 'excl', label: 'Excluir' }]} />
       </FG>
       <FG t={'Agencia' + (S.ags.length ? ' · ' + S.ags.length + ' elegidas' : '')} right={S.ags.length ? <button type="button" className="linkbtn" onClick={() => patch({ ags: [] })}>Quitar</button> : null}>
         <MultiPick options={agOpts} value={S.ags} onChange={(v) => patch({ ags: v })} placeholder="Buscar agencia, código, grupo, KAM o conector…" noun="agencias" />

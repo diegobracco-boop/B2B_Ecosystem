@@ -115,7 +115,7 @@ function fuzzyFix(q, ent) {
 const TAB_NAMES = { 0: 'Copiloto B2B', 1: 'Venta', 2: 'Venta de agencias', 3: 'Métodos de pago', 4: 'Qué vendemos', 5: 'Ejecutivos (KAM)', 6: 'Comisiones', 7: 'One Pager', 8: 'Producto', 9: 'Recurrencia', 10: 'P&L contable' };
 const NAV_VERB = '(?:ir a|ir|abrir|abri|abre|ver|mostrar|mostra|mostrame|anda a|anda|andar a|llevame a|cambiar a|pasar a|volver a|volve a|pestana|tab|solapa|seccion|pagina)';
 const TARGETS = [
-  [/(?:evolucion(?: mensual)?|p&l contable|pyl contable|pnl contable|contable|p&l|pnl|pyl)/, 10],
+  [/(?:evolucion(?: mensual)?|p&l contable|pyl contable|pnl contable|contable|p&l|pnl|pyl)/, 1],
   [/(?:recurrencia|alta frecuencia|frecuencia de compra|agencias recurrentes)/, 9],
   [/(?:producto|rankings? de (?:cadenas|hoteles|aerolineas|rutas)|top (?:hoteles|cadenas|aerolineas|rutas)|aerolineas|rutas)/, 8],
   [/(?:one ?pager|1 ?pager|one-pager|onepager|pager)/, 7],
@@ -148,7 +148,7 @@ function parseNav(q) {
     else if (/^\s*ventas?\s*$/.test(q)) { tab = 1; q = ' '; }
   }
   // P&L contable (ex Evolución) y Resumen (ahora Venta) ya no son sub-pestañas: navegan a su pestaña
-  if (take(/\b(?:evolucion mensual|evolucion|evolutivo|evolutiva|pyl contable|p&l contable|pnl contable|contable|pnl|p&l|pyl)\b/)) tab = 10;
+  if (take(/\b(?:evolucion mensual|evolucion|evolutivo|evolutiva|pyl contable|p&l contable|pnl contable|contable|pnl|p&l|pyl)\b/)) tab = 1;
   else if (take(/\b(?:resumen|resumen de venta|vista resumen)\b/) && tab === null) tab = 1;
   return { q, tab, sub };
 }
@@ -232,7 +232,7 @@ function parseResumen(q0, engine, S, headerCountry) {
   }
 
   // destino / mercado extra
-  if (take(/\b(fuera de latam|no latam|destinos? global(?:es)?|global(?:es)? destino|resto del mundo|internacional|extra ?latam)\b/)) { patch.vdest = 'Global'; actions.push('Destino → fuera de LATAM'); }
+  if (take(/\b(fuera de latam|no latam|destinos? global(?:es)?|global(?:es)? destino|resto del mundo|extra ?latam)\b/)) { patch.vdest = 'Global'; actions.push('Destino → fuera de LATAM'); }
   else if (take(/\b(?:destino |destinos |dentro de )?latam\b/)) { patch.vdest = 'LATAM'; actions.push('Destino → LATAM'); }
   const allowed = paisesDeEncabezado(engine, headerCountry);
   const extra = {};

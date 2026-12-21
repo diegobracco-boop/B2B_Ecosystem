@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { VentaTab, PnlContableTab, VentaFilterPanel, EvolFilterPanel, EvolCards, EvolMarketTable, useVenta, setVentaRaw, loadVentaDev, parseTab1Query, ventaChips } from './Venta.tsx';
+import { OnePagerSemanal, parseOnePagerQuery, onePagerPatch } from './OnePagerSemanal.tsx';
+import { ComisionesDetalle, parseComisionesQuery, comisionesPatch, comisionesReset } from './Comisiones.tsx';
 import { ProductoTab, ProductoFilterPanel, useProducto, setProductoRaw, productoActiveCount, parseProductoQuery } from './Producto.tsx';
 import { RecurrenciaTab, RecurrenciaFilterPanel, useRecurrencia, setRecurrenciaRaw, recurrenciaActiveCount, parseRecurrenciaQuery } from './Recurrencia.tsx';
 import {
@@ -6932,8 +6934,10 @@ const TfIdfTabFilterBar = ({
         'gb', 'nr', 'oc', 'ord', 'ordenes', 'tr', 'mg', 'filtrar', 'ver', 'solo', 'mostrar',
         'agencias', 'ags', 'vuelos', 'flt', 'hoteles', 'htl', 'actividades', 'actv',
         'comisiones', 'comis', 'pagos', 'mp', 'kams', 'kam', 'de', 'd', 'en', 'por', 'x',
+        // Comisiones (pestaña 6): palabras que ya resuelve parseComisionesQuery (no deben quedar como búsqueda de tabla)
+        ...(activeTab === 6 || activeTab === 7 ? ['ri', 'gd', 'gestion', 'gestional', 'reserva', 'reconocimiento', 'fvm', 'ticket', 'cruceros', 'crucero', 'carrito', 'carritos', 'paquetes', 'paquete', 'packages', 'disney', 'universal', 'seaworld', 'busch', 'traslados', 'excursiones', 'seguros', 'seguro', 'autos', 'auto', 'alquileres', 'nacional', 'nacionales', 'internacional', 'internacionales', 'nac', 'int', 'domestico', 'domestica', 'espectaculos'] : []),
       ]);
-      const leftover = q
+      const leftover = (activeTab === 6 ? q.replace(/\bkam\s+\S+/gi, ' ') : q)
         .replace(/[^\w\sáéíóúñÁÉÍÓÚÑ/-]/g, ' ')
         .split(/\s+/)
         .filter((w) => w.length >= 2 && !ignoredWords.has(stripAccents(w)));
@@ -9814,504 +9818,6 @@ const OpRankList = ({ title, rows, darkMode, limit = 4 }) => !Array.isArray(rows
   </div>
 );
 
-const OnePagerPais = ({ dataset, tabsData, selectedCountry, darkMode, fxMode = 'nominal', basis = 'gestion', tableSearch = '' }) => {
-  const { monthlySeries, activeKpis } = dataset;
-  const { tab2, tab3, tab4, tab5, tab6 } = tabsData;
-  const code = OP_COUNTRY_CODE[selectedCountry] || selectedCountry.slice(0, 3).toUpperCase();
-  const muted = darkMode ? 'text-slate-400' : 'text-slate-500';
-  const rowBorder = darkMode ? 'border-slate-800' : 'border-slate-100';
-  const tableHead = `text-[10px] uppercase tracking-wider ${muted}`;
-
-  // 1. KPIs YTD (Abr–Nov = índices 0..7) y cierre proyectado FY (YTD + Run Rate)
-  const kpiDefs = [
-    { key: 'gb', label: 'GB', color: '#6366f1' },
-    { key: 'nr', label: 'NR', color: '#8b5cf6' },
-    { key: 'oc', label: basis === 'gestion_real' ? 'FVM' : 'OC', color: '#10b981' },
-  ].map((d) => {
-    const rows = monthlySeries[d.key];
-    const ytd27 = sumYTD(rows.map((r) => r.fy27));
-    const ytd26 = sumYTD(rows.map((r) => r.fy26));
-    const fy27 = sumFY(rows.map((r) => r.fy27));
-    return { ...d, rows, ytd27, ytd26, yoy: calcYoY(ytd27, ytd26), fy27 };
-  });
-  const ratioOf = { gb: null, nr: ['Take rate', 'nr', 'gb'], oc: [basis === 'gestion_real' ? 'Margen FVM/NR' : 'Margen OC/NR', 'oc', 'nr'] };
-
-  // 2. Venta de agencias: agencias con compra y agencias que concentran el 80% (Pareto), mensual (Tab 2)
-  // En live (ecosystem) algunos bloques pueden venir vacíos ({ empty, reason }) o con campos null: todo con fallback.
-  const live = !!tabsData.live;
-  const emptyNote = (t) => (
-    <div className={`text-[11.5px] py-6 text-center ${muted}`}>Sin data real para este bloque. {t.reason || ''}</div>
-  );
-  const agMonthly = tab2.agenciesMonthly || [];
-  // Búsqueda global del tablero ("Búsqueda en tablas"): filtra los rankings de agencias, KAM y comisiones de esta hoja
-  const sq = stripAccents((tableSearch || '').trim());
-  const hit = (...vals) => !sq || vals.some((v) => stripAccents(v || '').includes(sq));
-  const top5 = (tab2.top60Agencies || []).filter((a) => hit(a.name, a.code, a.kam, a.country)).slice(0, 5);
-  const top5Spark = (tab2.top8Monthly || []).slice(0, CLOSED_N); // solo meses reales (meses reales)
-  const top5Colors = tab2.top8Colors || [];
-  const hasPareto = agMonthly.some((d) => d.paretoCount !== null && d.paretoCount !== undefined);
-
-  // 3. Métodos de pago (Tab 3)
-  const payRows = tab3.paymentsYTD || [];
-  const payMonthly = tab3.paymentsMonthly100 || [];
-  const payColors = Object.fromEntries(payRows.map((p) => [p.key, p.color]));
-
-  // 4. Productos (Tab 4): en live el desglose mensual/por producto solo existe para el Total
-  const prodRows = tab4.productsYTD || [];
-  const prodMonthly = tab4.productsMonthly || [];
-  const pd = tab4.productDetails || {};
-  const pdList = (k, l) => (pd[k] && pd[k][l]) || null;
-
-  // 5. Ejecutivos (Tab 5): KPIs al cierre de Nov (MTD) y evolución mensual; en live: YTD y sin serie mensual por KAM
-  const kpiK = tab5.kpisNov || {};
-  const kamTop = (tab5.kamRows || []).filter((k) => !k.isNoKam && hit(k.kam, k.mainAgency, k.country)).sort((a, b) => b.gb27 - a.gb27).slice(0, 3);
-  const kamChartRows = tab5.kamChart || [];
-
-  // 6. Comisiones (Tab 6): top agencias por comisión, % sobre GB con 2 decimales
-  const commTop = [...(tab6.top60Agencies || [])].filter((a) => hit(a.name, a.kam, a.country)).sort((a, b) => b.commUSD - a.commUSD).slice(0, 6);
-  const ck = tab6.kpis || {};
-  const pct2 = (v) => (v === null || v === undefined || Number.isNaN(v) ? '–' : `${(v * 100).toFixed(2)}%`);
-
-  const axisTick = { fontSize: 9, fill: '#94a3b8' };
-
-  return (
-    <div className="op-root space-y-4">
-      <style>{`@media print {
-        header, .no-print, main > *:not(.op-root) { display: none !important; }
-        .op-root { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      }`}</style>
-
-      {/* ENCABEZADO */}
-      <div
-        className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-4 ${
-          darkMode
-            ? 'bg-gradient-to-r from-indigo-950/70 to-slate-900 border-indigo-900/60'
-            : 'bg-gradient-to-r from-indigo-50 to-white border-indigo-100'
-        }`}
-      >
-        <div className="flex items-center gap-4">
-          <span className="text-6xl font-black tracking-tight leading-none text-indigo-500">{code}</span>
-          <div>
-            <div className="text-lg font-bold">
-              {activeKpis.flag} {selectedCountry === 'Total' ? 'Total Despegar B2B · Canal HTML' : selectedCountry}
-            </div>
-            <div className={`text-xs mt-0.5 ${muted}`}>
-              One Pager · FY27 YTD {YTD_TXT} (Real) · Run Rate {RR_TXT} (RR) · {LIVE_MODE ? (fxMode === 'organic' ? 'USD organic (TC Budget FY27)' : 'USD nominal (sin organic para esta base)') : 'USD'} · {basis === 'gestion_real' ? 'Fecha de gestión (reserva) · FVM en lugar de OC' : LIVE_MODE ? 'P&L contable (≈ fecha de reconocimiento)' : basis === 'recognition' ? 'Recognition date' : 'Gestión date'}
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className={`no-print inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-            darkMode
-              ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
-              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          <Download className="w-3.5 h-3.5" />
-          Imprimir / PDF
-        </button>
-      </div>
-
-      {/* 1. EVOLUCIÓN GB · NR · OC */}
-      <OpSection n="1" title={basis === 'gestion_real' ? 'Evolución GB · NR · FVM' : 'Evolución GB · NR · OC'} subtitle={`YTD ${YTD_TXT} vs LY · barras translúcidas = Run Rate · línea = FY26`} darkMode={darkMode}>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {kpiDefs.map((k) => {
-            const rt = ratioOf[k.key];
-            const num = rt ? kpiDefs.find((x) => x.key === rt[1]) : null;
-            const den = rt ? kpiDefs.find((x) => x.key === rt[2]) : null;
-            return (
-              <div key={k.key} className={`rounded-xl border p-3 ${darkMode ? 'border-slate-800 bg-slate-950/40' : 'border-slate-100 bg-slate-50/60'}`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{k.label} YTD</span>
-                  <YoYBadge value={k.yoy} darkMode={darkMode} />
-                </div>
-                <div className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="text-2xl font-bold tabular-nums">{formatUSD(k.ytd27)}</span>
-                  <span className={`text-[11px] tabular-nums ${muted}`}>LY {formatUSD(k.ytd26)}</span>
-                </div>
-                <div className={`text-[10.5px] tabular-nums ${muted}`}>
-                  {rt
-                    ? `${rt[0]} ${formatPct(num.ytd27 / den.ytd27, 1)} (LY ${formatPct(num.ytd26 / den.ytd26, 1)}) · `
-                    : ''}
-                  Cierre FY27 YTD+RR {formatUSD(k.fy27)}
-                </div>
-                <div className="mt-2">
-                  <OpMiniChart
-                    data={k.rows}
-                    k27="fy27"
-                    k26="fy26"
-                    color={k.color}
-                    fmt={(v) => formatUSD(v)}
-                    darkMode={darkMode}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </OpSection>
-
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        {/* 2. DEMANDA */}
-        <OpSection
-          n="2"
-          title="Venta de agencias"
-          subtitle="Agencias con compra y concentración 80% de la venta"
-          darkMode={darkMode}
-          className="xl:col-span-7"
-        >
-          {tab2.empty ? emptyNote(tab2) : (<>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Agencias con compra</span>
-                <YoYBadge value={tab2.activeAgenciesYoY} darkMode={darkMode} size="xs" />
-              </div>
-              <div className="text-xl font-bold tabular-nums">{formatOrders(tab2.activeAgenciesYTD)}</div>
-              <OpMiniChart data={agMonthly} k27="active27" k26="active26" color="#6366f1" fmt={(v) => formatOrders(v)} darkMode={darkMode} />
-            </div>
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Agencias = 80% de la venta</span>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400">
-                  {formatPct(tab2.paretoPctBase, 1)} del total
-                </span>
-              </div>
-              <div className="text-xl font-bold tabular-nums">{formatOrders(tab2.pareto80Count)}</div>
-              {hasPareto ? (
-                <OpMiniChart data={agMonthly} k27="paretoCount" color="#8b5cf6" fmt={(v) => formatOrders(v)} darkMode={darkMode} />
-              ) : (
-                <div className={`text-[10.5px] mt-2 ${muted}`}>Sin serie mensual del Pareto en la fuente (solo corte YTD).</div>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-[11.5px]">
-              <thead>
-                <tr className={`${tableHead} text-left`}>
-                  <th className="py-1 font-semibold">Top 5 agencias</th>
-                  <th className="py-1 font-semibold text-right">GB YTD</th>
-                  <th className="py-1 font-semibold text-right">% total</th>
-                  <th className="py-1 font-semibold text-right">YoY</th>
-                  <th className="py-1 font-semibold w-24">{YTD_TXT}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {top5.map((a, i) => (
-                  <tr key={a.code} className={`border-t ${rowBorder}`}>
-                    <td className="py-1 pr-2">
-                      <span className="text-slate-400 tabular-nums mr-1.5">{a.rank}</span>
-                      <span className="font-medium">{a.name}</span>
-                    </td>
-                    <td className="py-1 text-right tabular-nums font-semibold">{formatUSD(a.gb27)}</td>
-                    <td className={`py-1 text-right tabular-nums ${muted}`}>{formatPct(a.share, 1)}</td>
-                    <td className="py-1 text-right">
-                      <YoYBadge value={a.yoy} darkMode={darkMode} size="xs" />
-                    </td>
-                    <td className="py-1 w-24">
-                      <OpSparkline data={top5Spark} dataKey={`ag${i}`} color={top5Colors[i] || '#6366f1'} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          </>)}
-        </OpSection>
-
-        {/* 3. MÉTODOS DE PAGO */}
-        <OpSection
-          n="3"
-          title="Métodos de pago"
-          subtitle="Mix mensual % del GB · franja gris = RR"
-          darkMode={darkMode}
-          className="xl:col-span-5"
-        >
-          {tab3.empty ? emptyNote(tab3) : (<>
-          <ResponsiveContainer width="100%" height={118}>
-            <AreaChart data={payMonthly} margin={{ top: 4, right: 2, left: 2, bottom: 0 }} stackOffset="expand">
-              <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} interval={0} />
-              <YAxis hide />
-              <ReferenceArea
-                x1={OP_RR_FROM}
-                x2={OP_RR_TO}
-                fill={darkMode ? '#0f172a' : '#ffffff'}
-                fillOpacity={0.45}
-              />
-              <Tooltip
-                {...tipProps(darkMode)}
-                formatter={(v, name) => [`${Number(v).toFixed(1)}%`, name]}
-              />
-              {payRows.map((p) => (
-                <Area
-                  key={p.key}
-                  type="monotone"
-                  dataKey={p.key}
-                  name={p.method}
-                  stackId="pay"
-                  stroke={payColors[p.key]}
-                  fill={payColors[p.key]}
-                  fillOpacity={0.75}
-                  isAnimationActive={false}
-                />
-              ))}
-            </AreaChart>
-          </ResponsiveContainer>
-          <table className="w-full text-[11.5px] mt-2">
-            <thead>
-              <tr className={`${tableHead} text-left`}>
-                <th className="py-1 font-semibold">Método</th>
-                <th className="py-1 font-semibold text-right">GB YTD</th>
-                <th className="py-1 font-semibold text-right">Mix</th>
-                <th className="py-1 font-semibold text-right">Δ pp</th>
-                <th className="py-1 font-semibold text-right">YoY</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payRows.map((p) => (
-                <tr key={p.key} className={`border-t ${rowBorder}`}>
-                  <td className="py-1">
-                    <span className="inline-block w-2 h-2 rounded-sm mr-1.5" style={{ background: p.color }} />
-                    {p.method}
-                  </td>
-                  <td className="py-1 text-right tabular-nums font-semibold">{formatUSD(p.gb27)}</td>
-                  <td className="py-1 text-right tabular-nums">{formatPct(p.share, 1)}</td>
-                  <td className={`py-1 text-right tabular-nums ${p.deltaPP === null || p.deltaPP === undefined ? muted : p.deltaPP >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {p.deltaPP === null || p.deltaPP === undefined ? '–' : `${p.deltaPP >= 0 ? '+' : ''}${p.deltaPP.toFixed(1)}`}
-                  </td>
-                  <td className="py-1 text-right">
-                    <YoYBadge value={p.yoy} darkMode={darkMode} size="xs" />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </>)}
-        </OpSection>
-      </div>
-
-      {/* 4. QUÉ VENDEMOS */}
-      <OpSection n="4" title="Venta por producto · ¿Qué vendemos?" subtitle="GB mensual por producto · franja gris = RR · detalle Top 4 YTD" darkMode={darkMode}>
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          <div className="xl:col-span-4">
-            {prodRows.length === 0 && (
-              <div className={`text-[11px] py-3 ${muted}`}>Sin desglose mensual por producto para {selectedCountry} en la fuente (solo Total).</div>
-            )}
-            <ResponsiveContainer width="100%" height={prodRows.length ? 130 : 1}>
-              <BarChart data={prodMonthly} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
-                <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} interval={0} />
-                <YAxis hide />
-                <ReferenceArea
-                  x1={OP_RR_FROM}
-                  x2={OP_RR_TO}
-                  fill={darkMode ? '#64748b' : '#94a3b8'}
-                  fillOpacity={darkMode ? 0.12 : 0.16}
-                />
-                <Tooltip
-                  {...tipProps(darkMode)}
-                  formatter={(v, name) => [formatUSD(v), name]}
-                />
-                {prodRows.map((p) => (
-                  <Bar key={p.key} dataKey={p.key} name={p.prod} stackId="prod" fill={p.color} isAnimationActive={false}>
-                    {prodMonthly.map((d, i) => (
-                      <Cell key={i} fill={p.color} fillOpacity={d.isRR ? 0.4 : 1} />
-                    ))}
-                  </Bar>
-                ))}
-              </BarChart>
-            </ResponsiveContainer>
-            <table className="w-full text-[11.5px] mt-2">
-              <thead>
-                <tr className={`${tableHead} text-left`}>
-                  <th className="py-1 font-semibold">Producto</th>
-                  <th className="py-1 font-semibold text-right">GB YTD</th>
-                  <th className="py-1 font-semibold text-right">Mix</th>
-                  <th className="py-1 font-semibold text-right">YoY</th>
-                </tr>
-              </thead>
-              <tbody>
-                {prodRows.map((p) => (
-                  <tr key={p.key} className={`border-t ${rowBorder}`}>
-                    <td className="py-1">
-                      <span className="inline-block w-2 h-2 rounded-sm mr-1.5" style={{ background: p.color }} />
-                      {p.prod}
-                    </td>
-                    <td className="py-1 text-right tabular-nums font-semibold">{formatUSD(p.gb27)}</td>
-                    <td className="py-1 text-right tabular-nums">{formatPct(p.share, 0)}</td>
-                    <td className="py-1 text-right">
-                      <YoYBadge value={p.yoy} darkMode={darkMode} size="xs" />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-3 content-start">
-            <OpRankList title="Hoteles (ciudad)" rows={pdList('Hoteles', 'listA')} darkMode={darkMode} />
-            <OpRankList title="Destinos hoteleros" rows={pdList('Hoteles', 'listB')} darkMode={darkMode} />
-            <OpRankList title={tab4.routesTop && tab4.routesTop.length ? "Vuelos · rutas" : "Vuelos · aerolíneas"} rows={tab4.routesTop && tab4.routesTop.length ? tab4.routesTop : pdList("Vuelos", "listA")} darkMode={darkMode} />
-            <OpRankList title="Aerolíneas" rows={pdList('Vuelos', 'listB')} darkMode={darkMode} />
-            <OpRankList title="Actividades" rows={pdList('Actividades', 'listA')} darkMode={darkMode} />
-            <OpRankList title="Destinos de actividades" rows={pdList('Actividades', 'listB')} darkMode={darkMode} />
-          </div>
-        </div>
-      </OpSection>
-
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        {/* 5. EJECUTIVOS */}
-        <OpSection
-          n="5"
-          title="Ejecutivos (KAM)"
-          subtitle={live ? `KPIs YTD ${YTD_TXT} · mismo período LY` : 'KPIs a Nov (MTD) vs LY'}
-          darkMode={darkMode}
-          className="xl:col-span-5"
-        >
-          {tab5.empty ? emptyNote(tab5) : (<>
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              { label: 'Ejecutivos', val: formatOrders(kpiK.activeKamsNov), yoy: kpiK.activeKamsYoY },
-              { label: 'Agencias / ejec.', val: formatOrders(kpiK.agPerKamNov === null || kpiK.agPerKamNov === undefined ? null : Math.round(kpiK.agPerKamNov)), yoy: kpiK.agPerKamYoY },
-              { label: 'GB / ejec.', val: formatUSD(kpiK.gbPerKamNov), yoy: kpiK.gbPerKamYoY },
-            ].map((x) => (
-              <div key={x.label}>
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">{x.label}</div>
-                <div className="text-xl font-bold tabular-nums">{x.val}</div>
-                <YoYBadge value={x.yoy} darkMode={darkMode} size="xs" />
-              </div>
-            ))}
-          </div>
-          {tab5.kamMonthly && tab5.kamMonthly.length ? (
-            <div className="mt-2">
-              <div className={`text-[10.5px] ${muted}`}>
-                {live ? 'Agencias activas por ejecutivo, meses cerrados (línea = LY)' : 'GB por ejecutivo mensual (línea = LY)'}
-              </div>
-              <OpMiniChart
-                data={tab5.kamMonthly}
-                k27={live ? 'agPerKam' : 'gbPerKam'}
-                k26={live ? 'agPerKamLY' : 'gbPerKamLY'}
-                color="#06b6d4"
-                fmt={live ? (v) => (v === null || v === undefined ? 's/d' : Math.round(v).toLocaleString('es-AR')) : (v) => formatUSD(v)}
-                darkMode={darkMode}
-                height={92}
-              />
-            </div>
-          ) : (
-            <div className="mt-2">
-              <div className={`text-[10.5px] ${muted}`}>
-                GB YTD por ejecutivo (FY27 vs mismo período FY26) · sin serie mensual por KAM en la fuente
-              </div>
-              {kamChartRows.length ? (
-                <ResponsiveContainer width="100%" height={92}>
-                  <BarChart data={kamChartRows.slice(0, 8)} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
-                    <XAxis dataKey="kam" tick={{ fontSize: 8, fill: '#94a3b8' }} axisLine={false} tickLine={false} interval={0} tickFormatter={(v) => String(v).split(' ')[0]} />
-                    <YAxis hide />
-                    <Tooltip {...tipProps(darkMode)} formatter={(v, name) => [formatUSD(v), name === 'gb27' ? 'FY27' : 'FY26']} />
-                    <Bar dataKey="gb27" fill="#06b6d4" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-                    <Bar dataKey="gb26" fill="#94a3b8" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className={`text-[10.5px] py-2 ${muted}`}>Sin KAMs con venta en el período.</div>
-              )}
-            </div>
-          )}
-          <table className="w-full text-[11.5px] mt-1">
-            <thead>
-              <tr className={`${tableHead} text-left`}>
-                <th className="py-1 font-semibold">Top ejecutivos</th>
-                <th className="py-1 font-semibold text-right">Ag.</th>
-                <th className="py-1 font-semibold text-right">GB YTD</th>
-                <th className="py-1 font-semibold text-right">YoY</th>
-              </tr>
-            </thead>
-            <tbody>
-              {kamTop.map((k) => (
-                <tr key={k.kam} className={`border-t ${rowBorder}`}>
-                  <td className="py-1 font-medium">{k.kam}</td>
-                  <td className="py-1 text-right tabular-nums">{formatOrders(k.agencies)}</td>
-                  <td className="py-1 text-right tabular-nums font-semibold">{formatUSD(k.gb27)}</td>
-                  <td className="py-1 text-right">
-                    <YoYBadge value={k.yoy} darkMode={darkMode} size="xs" />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className={`text-[10.5px] mt-1.5 ${muted}`}>Venta sin KAM asignado: {formatPct(kpiK.noKamShare, 1)} del GB</div>
-          </>)}
-        </OpSection>
-
-        {/* 6. COMISIONES */}
-        <OpSection
-          n="6"
-          title="Comisiones a agencias"
-          subtitle="% comisión sobre GB (2 decimales)"
-          darkMode={darkMode}
-          className="xl:col-span-7"
-        >
-          {tab6.empty ? emptyNote(tab6) : (<>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Comisión YTD</div>
-              <div className="text-xl font-bold tabular-nums">{formatUSD(ck.commTotal27)}</div>
-              <YoYBadge value={ck.commYoY} darkMode={darkMode} size="xs" />
-            </div>
-            <div>
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">% sobre GB</div>
-              <div className="text-xl font-bold tabular-nums">{pct2(ck.commRateYTD)}</div>
-              <span className={`text-[11px] tabular-nums ${muted}`}>LY {pct2(ck.commRateLY)}</span>
-            </div>
-            <div>
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Agencias comisionadas</div>
-              <div className="text-xl font-bold tabular-nums">{ck.commissionedAgencies === null || ck.commissionedAgencies === undefined ? '–' : formatOrders(ck.commissionedAgencies)}</div>
-              <span className={`text-[11px] tabular-nums ${muted}`}>Top 10 = {formatPct(ck.top10CommShare, 1)}</span>
-            </div>
-          </div>
-          <div className="mt-2">
-            <div className={`text-[10.5px] ${muted}`}>Comisión mensual USD (RR translúcido)</div>
-            <OpMiniChart
-              data={tab6.commissionsMonthly || []}
-              k27="commUSD"
-              color="#f59e0b"
-              fmt={(v) => formatUSD(v)}
-              darkMode={darkMode}
-              height={84}
-            />
-          </div>
-          <table className="w-full text-[11.5px] mt-1">
-            <thead>
-              <tr className={`${tableHead} text-left`}>
-                <th className="py-1 font-semibold">Top agencias por comisión</th>
-                <th className="py-1 font-semibold text-right">GB YTD</th>
-                <th className="py-1 font-semibold text-right">Comisión</th>
-                <th className="py-1 font-semibold text-right">% s/GB</th>
-              </tr>
-            </thead>
-            <tbody>
-              {commTop.map((a) => (
-                <tr key={a.code} className={`border-t ${rowBorder}`}>
-                  <td className="py-1 font-medium">{a.name}</td>
-                  <td className="py-1 text-right tabular-nums">{formatUSD(a.gb27)}</td>
-                  <td className="py-1 text-right tabular-nums font-semibold">{formatUSD(a.commUSD)}</td>
-                  <td className="py-1 text-right tabular-nums">{a.commPct === null || a.commPct === undefined ? '–' : `${a.commPct.toFixed(2)}%`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </>)}
-        </OpSection>
-      </div>
-
-      <p className={`text-[10.5px] ${muted}`}>
-        Fuente: The Hub (P&amp;L) &amp; Datalake B2B · Año fiscal Abr–Mar · YTD real {YTD_TXT}, Run Rate {RR_TXT} · USD.
-      </p>
-    </div>
-  );
-};
 
 // 'AAAA-MM' → 'Dic-26'
 const ymLabel = (ym) => {
@@ -10719,12 +10225,11 @@ export default function App() {
                       : 'border-slate-200 text-slate-500 hover:text-slate-800 hover:border-indigo-300'
                   }`;
                 const go = (id) => { setActiveTab(id); setTableSearch(''); setOtrosOpen(false); };
-                const otros = TABS.filter((t) => t.id >= 2 && t.id <= 6);
-                const otrosActive = activeTab >= 2 && activeTab <= 6;
+                const otros = TABS.filter((t) => t.id >= 1 && t.id <= 5);
+                const otrosActive = activeTab >= 1 && activeTab <= 5;
                 return (
                   <>
-                    <button onClick={() => go(1)} className={pill(activeTab === 1)}>Venta</button>
-                    <button onClick={() => go(10)} className={pill(activeTab === 10)}>P&amp;L contable</button>
+                    <button onClick={() => go(6)} className={pill(activeTab === 6)}>Comisiones</button>
                     <button onClick={() => go(8)} className={pill(activeTab === 8)}>Producto</button>
                     <button onClick={() => go(9)} className={pill(activeTab === 9)}>Recurrencia</button>
                     <button onClick={() => go(7)} className={pill(activeTab === 7)}>One Pager</button>
@@ -10799,6 +10304,7 @@ export default function App() {
               setTableSearch('');
               setDateBasis('gestion');
               venta.reset();
+              comisionesReset();
               producto.reset();
               recurrencia.reset();
             }}
@@ -10841,12 +10347,27 @@ export default function App() {
                   r.recPatch = p.patch;
                   r.actions = [...r.actions, ...p.actions];
                 }
+                // Comisiones (pestaña 6): producto, componente de carrito, Nac/Int y KAM del panel de Comisiones; el país lo toma la barra como siempre
+                const toC = r.tab === 6 || (activeTab === 6 && (r.tab === null || r.tab === undefined));
+                if (toC) {
+                  const c = parseComisionesQuery(q);
+                  r.comPatch = c.patch;
+                  r.actions = [...r.actions, ...c.actions];
+                }
+                const toO = r.tab === 7 || (activeTab === 7 && (r.tab === null || r.tab === undefined));
+                if (toO) {
+                  const o = parseOnePagerQuery(q);
+                  r.opPatch = o.patch;
+                  r.actions = [...r.actions, ...o.actions];
+                }
                 r.isProducto = toP || toR;
                 return r;
               },
               apply: (r) => {
                 if (r.prodPatch && Object.keys(r.prodPatch).length) producto.patch(r.prodPatch);
                 if (r.recPatch && Object.keys(r.recPatch).length) recurrencia.patch(r.recPatch);
+                if (r.comPatch && Object.keys(r.comPatch).length) comisionesPatch(r.comPatch);
+                if (r.opPatch && Object.keys(r.opPatch).length) onePagerPatch(r.opPatch);
                 if (r.patch && Object.keys(r.patch).length) venta.patch(r.patch);
                 if (r.metric) setChartMetric(r.metric);
                 if (r.tab !== null && r.tab !== undefined) { setActiveTab(r.tab); setTableSearch(''); }
@@ -10858,6 +10379,10 @@ export default function App() {
               ? 'Filtrá escribiendo: "autos avis brasil", "seguros nr", "paquetes ri", "vuelos latam", "cadena hilton", "peso relativo", "noviembre", "kam daniel"…'
               : activeTab === 1
               ? 'Filtrá escribiendo: "br ordenes", "ytd fiscal ri", "hoteles latam pam", "kam daniel", "ag cvc"…'
+              : activeTab === 6
+              ? 'Filtrá escribiendo: "carrito disney internacional", "vuelos nacional mx", "hoteles kam daniel", "seguros brasil"…'
+              : activeTab === 7
+              ? 'Filtrá escribiendo: "ri hoteles nacional", "gd carrito brasil", "fvm", "ordenes int"…'
               : activeTab === 10
               ? 'Filtrá escribiendo: "nov a feb", "ytd bgt", "oc fc1", "último mes", "br nr lrr", "q2 gb"…'
               : null}
@@ -10912,49 +10437,6 @@ export default function App() {
 
         {activeTab === 1 && <VentaTab venta={venta} headerCountry={selectedCountry} darkMode={darkMode} />}
 
-        {activeTab === 10 && (
-          <PnlContableTab darkMode={darkMode}>
-          <div className="space-y-6">
-            <EvolCards monthlySeries={monthlySeries} i0={evolRange.i0} i1={evolRange.i1} closedN={CLOSED_N} cmp={evolCmp} metric={evolMetric} onPick={setChartMetric} darkMode={darkMode} />
-
-            <MonthlyEvolutionChart
-              monthlySeries={monthlySeries}
-              metric={evolMetric}
-              compare={evolCmp}
-              darkMode={darkMode}
-              countryLabel={selectedCountry}
-              rangeFrom={evolRange.i0}
-              rangeTo={evolRange.i1}
-            />
-
-            <section className="grid grid-cols-1 2xl:grid-cols-12 gap-6 items-stretch">
-              <div className="2xl:col-span-5 flex flex-col">
-                <MarketYoYChart
-                  marketRows={marketRows}
-                  selectedCountry={selectedCountry}
-                  onSelectCountry={setSelectedCountry}
-                  darkMode={darkMode}
-                />
-              </div>
-              <div className="2xl:col-span-7 flex flex-col">
-                <EvolMarketTable
-                  countries={marketRows}
-                  opsSeries={dataset.opsSeries}
-                  getSeries={dataset.getCountrySeries}
-                  metric={evolMetric}
-                  i0={evolRange.i0}
-                  i1={evolRange.i1}
-                  cmp={evolCmp}
-                  selectedCountry={selectedCountry}
-                  onSelectCountry={setSelectedCountry}
-                  darkMode={darkMode}
-                />
-              </div>
-            </section>
-          </div>
-          </PnlContableTab>
-        )}
-
         {/* TAB 2: DEMANDA · AGENCIAS */}
         {activeTab === 2 && (
           <Tab2AgenciesView
@@ -11001,6 +10483,7 @@ export default function App() {
         )}
 
         {/* TAB 6: COMISIONES A AGENCIAS */}
+        {activeTab === 6 && <div className="mb-6"><ComisionesDetalle base={HW_BASE} country={selectedCountry} darkMode={darkMode} /></div>}
         {activeTab === 6 && (
           <Tab6CommissionsView
             data={tabsData.tab6}
@@ -11011,17 +10494,7 @@ export default function App() {
           />
         )}
         {/* TAB 7: ONE PAGER POR PAÍS */}
-        {activeTab === 7 && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-3 no-print">
-              <DateBasisToggle value={dateBasis} onChange={setDateBasis} darkMode={darkMode} />
-              {LIVE_MODE && (<FxBadge organic={fxMode === 'organic'} motivo={organicMotivo(dateBasis)} darkMode={darkMode} />)}
-              {LIVE_MODE && dateBasis === 'gestion_real' && (<span className={`text-[11px] ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>Fecha de gestión: no hay OC por fecha de reserva, se muestra el FVM (margen) en su lugar.</span>)}
-              {tableSearch.trim() && (<span className={`text-[11px] ${darkMode ? 'text-indigo-300' : 'text-indigo-700'}`}>Búsqueda «{tableSearch.trim()}» aplicada a los rankings de agencias, KAM y comisiones.</span>)}
-            </div>
-            <OnePagerPais dataset={tab1Dataset} tabsData={tabsData} selectedCountry={selectedCountry} darkMode={darkMode} fxMode={fxMode} basis={dateBasis} tableSearch={tableSearch} />
-          </div>
-        )}
+        {activeTab === 7 && <OnePagerSemanal base={HW_BASE} country={selectedCountry} darkMode={darkMode} />}
       </main>
     </div>
     </>

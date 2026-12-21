@@ -222,6 +222,30 @@ SELECT a.mes, a.pais, a.agency_code,
 FROM agg a
 LEFT JOIN cartera_ag c ON c.agency_code = a.agency_code
 """)
+    # Comisión (y GB/NR/órdenes) por agencia × producto × componente de carrito. Bloque aparte de `agencias` (no cambia el cuadre contra el P&L).
+    # componente = p.product_type solo cuando el producto es Carrito (Hoteles, Vuelos, Disney…); '-' para el resto. Las órdenes no suman entre componentes.
+    q_agencias_prod = (ds["_B2B_CTEs_RI"] + """
+base_metrics AS (
+    SELECT
+        date_format(""" + _FECHA_RI + """, '%Y-%m') AS mes,"""
+        + ds["_B2B_PAIS_CASE"]
+        + ds["_B2B_PROD_CASE"] + """
+        CASE WHEN fh.buy_type_code = 'Carrito' THEN COALESCE(NULLIF(TRIM(p.product_type), ''), 's/d') ELSE '-' END AS componente,
+        CASE WHEN fh.trip_type_code = 'Nac' THEN 'Nac' WHEN fh.trip_type_code = 'Int' THEN 'Int' ELSE 's/d' END AS viaje,
+        COALESCE(NULLIF(TRIM(fh.partner_id), ''), 'SIN_CODIGO') AS agency_code,"""
+        + ds["_B2B_COMPONENTS_RI"]
+        + ds["_B2B_JOINS_RI"]
+        + ds["_b2b_where_ri"](desde, hasta) + f"""
+        AND fh.parent_channel = '{HTML}'
+    GROUP BY 1, 2, 3, 4, 5, 6
+)
+SELECT mes, pais, agency_code, producto_original AS producto, componente, viaje,
+    SUM(gross_bookings) AS gb,
+    SUM(orders) AS ordenes,""" + ds["_B2B_OUTER_SELECT_NR"].replace("AS net_revenue", "AS nr") + """,
+    SUM(COALESCE(affiliates, 0)) AS comision
+FROM base_metrics
+GROUP BY 1, 2, 3, 4, 5, 6
+""")
     q_productos = f"""
 SELECT mes, pais, tipo, nombre, SUM(gb) AS gb, SUM(ordenes) AS ordenes FROM (
   SELECT date_format({_FECHA_RI}, '%Y-%m') AS mes, {pais} AS pais,
@@ -305,7 +329,7 @@ SELECT mes, pais, producto_original AS producto, dest_code, dest_pais, MAX(dest_
 FROM base_metrics
 GROUP BY 1, 2, 3, 4, 5
 """)
-    return {"agencias": q_agencias, "productos": q_productos, "rutas": q_rutas, "cuotas": q_cuotas, "medios": q_medios, "destinos": q_destinos}
+    return {"agencias": q_agencias, "productos": q_productos, "rutas": q_rutas, "cuotas": q_cuotas, "medios": q_medios, "destinos": q_destinos, "agencias_prod": q_agencias_prod}
 
 
 # ── transformaciones (puras: se prueban con --sintetico) ─────────────────────────
@@ -374,6 +398,11 @@ def bloque_agencias(df):
     ag = {"cols": ["mes", "pais", "agency_code", "gb", "ordenes", "nr", "comision", "kam_mes", "fvm"],
           "rows": [r[:3] + r[4:8] + [r[3], r[8]] for r in ag["rows"]]}
     return ag, {"cols": ["agency_code", "agency_name", "grupo", "kam", "director"], "rows": sorted(cartera.values())}
+
+
+def bloque_agencias_prod(df):
+    """agencia × producto × componente de carrito → gb, ordenes, nr, comision (comision = affiliates, negativa). Solo FY27 (tamaño del JSON)."""
+    return _agrupar(_records(df), ["mes", "pais", "agency_code", "producto", "componente", "viaje"], ["gb", "ordenes", "nr", "comision"])
 
 
 def bloque_productos_top(df, top_n=TOP_N, carriers=None):
@@ -525,11 +554,19 @@ def build_payload(fetch, ds, hasta, desde=FY26_DESDE):
                 break
             partes_d.append(d)
     dfs["destinos"] = pd.concat(partes_d, ignore_index=True) if partes_d else None
+    # Agencia × producto × componente de carrito: opcional, solo FY27 (query pesada y JSON grande). Si falla se publica igual sin el bloque.
+    ini_p = max(desde, FY27_DESDE)
+    dfs["agencias_prod"] = None
+    if ini_p <= hasta:
+        dfs["agencias_prod"] = _opcional(build_queries(ds, ini_p, hasta)["agencias_prod"], f"HTML WORLD agencias × producto × componente {ini_p}..{hasta}")
+        if dfs["agencias_prod"] is None or not len(dfs["agencias_prod"]):
+            print("  WARN HTML WORLD: sin agencias_prod — comisión por producto y componente de carrito no disponibles")
+            dfs["agencias_prod"] = None
     if dfs["destinos"] is None or len(dfs["destinos"]) < MIN_ROWS["destinos"]:
         print(f"  WARN HTML WORLD: destinos trajo {0 if dfs['destinos'] is None else len(dfs['destinos'])} filas (mínimo {MIN_ROWS['destinos']}) — se publica sin destinos")
         dfs["destinos"] = None
     for k, df in dfs.items():
-        if k == "destinos":
+        if k in ("destinos", "agencias_prod"):
             continue
         if df is None or len(df) < MIN_ROWS[k]:
             print(f"  WARN HTML WORLD: {k} trajo {0 if df is None else len(df)} filas (mínimo {MIN_ROWS[k]}) — no se publica")
@@ -560,6 +597,10 @@ def armar(dfs, hasta, desde=FY26_DESDE, carriers=None):
         out["destinos_nota"] = ("destinos = base GESTIÓN (fecha de reserva, mismas definiciones que b2b_gd del Daily), canal HTML, USD nominales: mes × pais × producto "
                                 "(producto_original del Daily) × destino (ciudad destino; '~XX' = otras ciudades del país XX; '?' = sin destino) → gb, nr, fvm. "
                                 "Sin órdenes: no son sumables entre destinos.")
+    if dfs.get("agencias_prod") is not None:
+        out["agencias_prod"] = bloque_agencias_prod(dfs["agencias_prod"])
+        out["agencias_prod_nota"] = ("agencias_prod = base RI, canal HTML, solo FY27, USD nominales: mes × pais × agency_code × producto (producto_original) × componente "
+                                   "(p.product_type solo en Carrito; '-' en el resto) → gb, ordenes, nr, comision (affiliates, negativa). Las órdenes no suman entre componentes.")
     return out
 
 

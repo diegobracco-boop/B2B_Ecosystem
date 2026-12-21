@@ -18,3 +18,8 @@ if (!process.env.HTML_PRODUCTO_DIR && require('fs').existsSync(path.join(product
 //   py recurrencia_sync.py --no-upload --out ../Ownia_B2B_Ecosystem/_store/_recurrencia_dev
 const recurrenciaDev = path.resolve(__dirname, '..', '_store', '_recurrencia_dev');
 if (!process.env.HTML_RECURRENCIA_DIR && require('fs').existsSync(path.join(recurrenciaDev, 'recurrencia_agencias.json'))) process.env.HTML_RECURRENCIA_DIR = recurrenciaDev;
+
+// Comisiones por producto / componente de carrito / agencia: html_world.json con el bloque agencias_prod (todavía no publicado en Drive). Se genera con (desde Daily_Dashboard/):
+//   py html_world_sync.py --out ../Ownia_B2B_Ecosystem/_store/_hw_dev/html_world.json
+const hwDev = path.resolve(__dirname, '..', '_store', '_hw_dev', 'html_world.json');
+if (!process.env.HTML_WORLD_JSON && require('fs').existsSync(hwDev)) process.env.HTML_WORLD_JSON = hwDev;

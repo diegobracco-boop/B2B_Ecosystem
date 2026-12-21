@@ -54,6 +54,8 @@ const { trackerApi } = require('./b2b2c-tracker');
 const { B2B2C_TRACKER, EMBUDO_B2B, HTML_WORLD, FIXED_COST } = require('./modules');
 const htmlWorld = require('./html-world');
 const { htmlWorldApi } = require('./html-world-data');
+const { consultarComisiones, cargarJson: cargarHtmlWorldJson } = require('./html-world-comisiones');
+const { onePagerSemanal, cargar: cargarOnePagerDaily } = require('./html-world-onepager');
 const { embudoPage } = require('./embudo-b2b-page');
 const { embudoApi } = require('./embudo-b2b');
 const { fixedCostPage, sinAccesoPage } = require('./fixed-cost-page');
@@ -760,6 +762,30 @@ function createApp(opts = {}) {
         return htmlWorld.toqanProxy(req, res, sub.slice('toqan-api/'.length), url.search, toqanKey, readBody, identity.email || '');
       }
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
+      if (sub === 'comisiones') {
+        // Cruce comisión × país × producto × componente de carrito × agencia (html_world.json → agencias_prod)
+        try {
+          const p = url.searchParams;
+          const out = consultarComisiones(cargarHtmlWorldJson(fileStore), { pais: p.get('pais'), producto: p.get('producto'), componente: p.get('componente'), agencia: p.get('agencia'), viaje: p.get('viaje'), kam: p.get('kam'), q: p.get('q') });
+          return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
+        } catch (e) {
+          log({ level: 'error', msg: 'html-world comisiones', error: e.message });
+          return sendJson(res, 500, { error: 'No se pudo armar Comisiones: ' + e.message });
+        }
+      }
+      if (sub === 'onepager-semanal') {
+        // One Pager semanal: gestión del canal HTML por semana ISO vs LY (daily_b2b_data.json → b2b_gd / b2b_ri), sin data contable
+        try {
+          const p = url.searchParams;
+          const prep = cargarOnePagerDaily(fileStore);
+          const out = prep ? onePagerSemanal(prep, { base: p.get('base'), pais: p.get('pais'), producto: p.get('producto'), viaje: p.get('viaje'), semanas: p.get('semanas') })
+            : { disponible: false, motivo: 'falta daily_b2b_data.json en el almacén (lo sube "Actualizar reales")' };
+          return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
+        } catch (e) {
+          log({ level: 'error', msg: 'html-world onepager-semanal', error: e.message });
+          return sendJson(res, 500, { error: 'No se pudo armar el One Pager semanal: ' + e.message });
+        }
+      }
       if (sub === 'data') {
         let out;
         try { out = await htmlWorldApi(fileStore, url.searchParams, { log, pnlFuente }); } catch (e) {

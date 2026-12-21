@@ -53,11 +53,15 @@ const addM = (o, r) => {
   o.gb += r.gb; o.nr += r.nr; o.fvm += r.fvm;
   o.gbY += r.gbY !== undefined ? r.gbY : r.gb; o.nrY += r.nrY !== undefined ? r.nrY : r.nr; o.fvmY += r.fvmY !== undefined ? r.fvmY : r.fvm;
 };
+// Carrito = producto 'Packages General' (buy_type Carrito). carrito: 'excl' lo saca de todo el recorte; sus componentes solo se abren en Comisiones y Producto.
+export const CARRITO_PROD = 'Packages General';
+export const okProd = (S, prod) => (S.prod !== 'all' ? prod === S.prod : S.carrito !== 'excl' || prod !== CARRITO_PROD);
+
 export const yoyVal = (cy, ly) => (!ly ? null : (cy - ly) / Math.abs(ly));
 export { COMP, MS, TOP_N, SEP, NO_KAM, NO_CON, NO_DIR, NO_PROV, WK_N, yv };
 
 export const DEFAULT_STATE = {
-  vista: 'gd', comp: 'budget', mDesde: '', mHasta: '', paises: null, dpais: 'all', prod: 'all', vdest: 'all',
+  vista: 'gd', comp: 'budget', mDesde: '', mHasta: '', paises: null, dpais: 'all', prod: 'all', carrito: 'incl', vdest: 'all',
   ags: [], kam: 'all', dir: 'all', con: 'all', vprovs: [], org: 'yes', coi: 'excl',
   metric: 'gb', gran: 'd', line: 'ly', apertura: 'prod', agrp: 'ag', vshare: 'ly',
 };
@@ -412,7 +416,7 @@ export function createEngine(raw) {
       const r = list[i];
       if (r.f !== null && (r.f < from || r.f > to)) continue;
       if (ps && !ps[r.pais]) continue;
-      if (prf !== 'all' && r.prod !== prf) continue;
+      if (!okProd(S, r.prod)) continue;
       if (sel && !sel[r.pid]) continue;
       if (xf && !xf(r)) continue;
       const k = keyFn(r), o = out[k] || (out[k] = { orders: 0, gb: 0, nr: 0, fvm: 0, gbY: 0, nrY: 0, fvmY: 0 });
@@ -470,7 +474,7 @@ export function createEngine(raw) {
   };
   const okFn = (s) => {
     const ps = paisSet(), prf = S.prod, sel = s.sel, xf = s.xf;
-    return (r) => (!ps || ps[r.pais]) && (prf === 'all' || r.prod === prf) && (!sel || sel[r.pid]) && (!xf || xf(r));
+    return (r) => (!ps || ps[r.pais]) && okProd(S, r.prod) && (!sel || sel[r.pid]) && (!xf || xf(r));
   };
   const series = (s, corte, gran) => {
     const sel = s.sel, bk = [], idx = {}, cd = +corte.slice(8), ym = corte.slice(0, 7), yStart = corte.slice(0, 4) + '-01-01', ok = okFn(s);
