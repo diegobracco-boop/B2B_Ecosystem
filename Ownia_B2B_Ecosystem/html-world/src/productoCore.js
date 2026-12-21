@@ -21,10 +21,18 @@ export const OTROS = {
 };
 // fila de recorte ("Otros hoteles", "Otras ciudades · AR", "Otras rutas"…): se agrupa y va al final, apagada
 export const isRest = (s) => /^otr[oa]s?\b/i.test(String(s || '').trim());
+// Componentes de Packages General que corresponden a cada producto (grupo del bloque `otros`, normalizado)
+export const PKG_GRP = {
+  hotels: ['hoteles'], flights: ['vuelos'], cars: ['autos'], insurance: ['asistencia al viajero'], rentals: ['alquileres'],
+  ds: ['universal', 'disney', 'excursiones', 'traslados', 'seaworld', 'espectaculos', 'busch gardens', 'tickets'],
+};
+const PKG_CROSS = { hotels: ['cad', 'dc', 'ho'], flights: ['air', 'route', 'vdc'], ds: ['ti', 'ddc', 'ac'], cars: ['ent', 'grp', 'odc'], insurance: ['ent', 'grp', 'odc'], rentals: ['ent', 'grp', 'odc'] };
 
 export const DEFAULT_PSTATE = {
   vista: 'gd', metric: 'gb', pprod: 'hotels', mes: '', ppais: 'all', pdest: 'all',
   ags: [], kam: 'all', dir: 'all', con: 'all', pcads: [], hots: [], exclInd: false, pshare: 'ly',
+  org: 'yes',    // Organic (actuals a TC Budget): YES por defecto; NO = USD nominales
+  pkg: false,    // sumar a cada producto su parte dentro de Packages General (Hoteles + Hoteles en paquetes, etc.)
   // filtros cruzados (nombre del valor elegido o null): Hoteles → cad, dc, ho · Flights → air, route, vdc · Dest. Serv. → ti, ddc, ac · resto → ent, grp, odc
   cad: null, dc: null, ho: null, air: null, route: null, vdc: null, ti: null, ddc: null, ac: null, ent: null, grp: null, odc: null,
 };
@@ -206,6 +214,34 @@ export function createProductoEngine(store, ventaEngine) {
   }
 
   const activeP = (S) => { const i = mesInfo(S.mes); return (i && monthP(i)) || Pmtd; };
+
+  // Organic: el período actual (cy) a TC Budget del mes; el año anterior queda nominal (igual que Venta). Devuelve una copia de P con las métricas ajustadas.
+  const fxF = ventaEngine && ventaEngine.hasOrg && ventaEngine.fxBudget ? ventaEngine.fxBudget() : null;
+  const hasOrg = !!fxF;
+  const ORGP = new WeakMap();
+  function orgOf(P) {
+    if (!fxF) return P;
+    if (ORGP.has(P)) return ORGP.get(P);
+    const ym = P.mes ? P.mes.mes : curYm;
+    const scale = (m, pe, pa, paises, n) => {
+      const out = { gb: new Float64Array(n), nr: new Float64Array(n), fvm: new Float64Array(n) }, memo = {};
+      for (let i = 0; i < n; i++) {
+        let f = 1;
+        if (pe[i] === 0) { const p = paises[pa[i]]; f = p in memo ? memo[p] : (memo[p] = fxF(p, ym)); }
+        out.gb[i] = m.gb[i] * f; out.nr[i] = m.nr[i] * f; out.fvm[i] = m.fvm[i] * f;
+      }
+      return out;
+    };
+    const fv = {};
+    const Q = Object.assign({}, P, {
+      m: scale(P.m, P.a.pe, P.a.pa, P.dic.pais, P.n),
+      ds: P.ds ? Object.assign({}, P.ds, { m: scale(P.ds.m, P.ds.pe, P.ds.pa, P.ds.dic.pais, P.ds.n) }) : P.ds,
+      ot: P.ot ? Object.assign({}, P.ot, { m: scale(P.ot.m, P.ot.pe, P.ot.pa, P.ot.dic.pais, P.ot.n) }) : P.ot,
+      vu: P.vu.map((r) => { if (r.p !== 'cy') return r; const k = r.pais; const f = k in fv ? fv[k] : (fv[k] = fxF(k, ym)); return Object.assign({}, r, { gb: r.gb * f, nr: r.nr * f, fvm: r.fvm * f }); }),
+    });
+    ORGP.set(P, Q);
+    return Q;
+  }
 
   // máscaras (Uint8Array sobre un dic) de los filtros de KAM / director, conector, agencia, cadena y hotel; null = sin filtro
   const kamMask = (S, list) => {
@@ -418,6 +454,24 @@ export function createProductoEngine(store, ventaEngine) {
     return t;
   }
 
+  // parte de un producto dentro de Packages General (filas del bloque `otros` con el componente que le corresponde); 0 si hay filtros propios del producto
+  function pkgTot(P, S, id) {
+    const t = { cy: 0, ly: 0 };
+    if (!P.ot || !PKG_GRP[id]) return t;
+    if (PKG_CROSS[id].some((k) => S[k] !== null && S[k] !== undefined)) return t;
+    if (id === 'hotels' && (S.pcads.length || S.hots.length || S.exclInd)) return t;
+    const c = oCtx(S, P, 'packages');
+    if (c.none) return t;
+    c.en = -1; c.gr = -1; c.dc = -1;
+    const o = P.ot, Mx = o.m[S.metric], gm = new Uint8Array(o.dic.grupo.length);
+    o.dic.grupo.forEach((g, j) => { if (PKG_GRP[id].includes(norm(g))) gm[j] = 1; });
+    for (let i = 0; i < o.n; i++) {
+      if (!gm[o.gr[i]] || !oPass(P, c, i, '')) continue;
+      if (o.pe[i] === 0) t.cy += Mx[i]; else t.ly += Mx[i];
+    }
+    return t;
+  }
+
   // los primeros TOP_MORE del ranking más el elegido (aunque no entre); cada item con su peso y el del año anterior
   const pick = (list, activeKey) => {
     const top = list.slice(0, TOP_MORE);
@@ -433,6 +487,7 @@ export function createProductoEngine(store, ventaEngine) {
   function rankList(spec, list, tot, activeK, labelOf, mk, noLy) {
     const main = [], rest = [];
     list.forEach((x) => (isRest(labelOf(x)) ? rest : main).push(x));
+    spec.tot = tot;
     spec.items = pick(main, activeK).map((x) => share(Object.assign(mk(x), { noYoy: noLy }), tot));
     spec.total = main.length;
     spec.rest = null;
@@ -449,12 +504,14 @@ export function createProductoEngine(store, ventaEngine) {
     const info = mesInfo(S.mes);
     let P = Pmtd;
     if (info) P = monthP(info);
+    const orgApplied = S.org === 'yes' && hasOrg;
+    if (orgApplied) P = orgOf(P);
     const meta = P.raw.meta, mes = P.mes, dic = P.dic;
     const perLbl = mes ? mesLbl(mes.mes, true) : 'MTD';
     const windows = mes
       ? [['cy', 'Mes', dm(mes.desde) + ' al ' + dmy(mes.hasta)], ['ly', 'Mes año anterior', dm(mes.ly_desde) + ' al ' + dmy(mes.ly_hasta)]]
       : [['cy', 'MTD', dm(meta.mtd_desde || meta.corte.slice(0, 7) + '-01') + ' al ' + dmy(meta.corte)], ['ly', 'MTD año anterior', dm(meta.ly_desde) + ' al ' + dmy(meta.ly_hasta)]];
-    const view = { P, mes, meta, perLbl, windows, loading: false, lists: [], empty: null, noLy: false, products: [], cross: [] };
+    const view = { P, mes, meta, perLbl, windows, loading: false, lists: [], empty: null, noLy: false, products: [], cross: [], orgApplied, hasOrg, pkgExtra: null };
 
     // selector: los 7 productos con los filtros globales (sin los cruzados del producto elegido)
     const hc = hotelsCtx(S, P);
@@ -465,8 +522,18 @@ export function createProductoEngine(store, ventaEngine) {
     let dc = null;
     if (P.ds) { dc = dsCtx(S, P); tots.ds = dTotals(P, S, Object.assign({}, dc, { ti: -1, dc: -1, ac: -1 })); }
     Object.keys(OTROS).forEach((id) => { if (P.ot && idxOf(P, 'ot_producto', P.ot.dic.producto, OTROS[id].key) >= 0) tots[id] = oTotals(P, S, id); });
+    // "Incluir Packages": a cada producto se le suma su componente dentro de Packages General (mismos filtros de mercado, destino, agencia, KAM…)
+    const pkgOf = {};
+    if (S.pkg && P.ot) {
+      Object.keys(PKG_GRP).forEach((id) => {
+        const pk = pkgTot(P, S, id);
+        pkgOf[id] = pk;
+        if (tots[id]) { tots[id] = { cy: tots[id].cy + pk.cy, ly: tots[id].ly + pk.ly }; }
+        else if (pk.cy || pk.ly) tots[id] = pk;
+      });
+    }
     const has = (id) => !!tots[id];
-    const sumCy = PROD_IDS.reduce((a, id) => a + (has(id) ? tots[id].cy : 0), 0);
+    const sumCy = PROD_IDS.reduce((a, id) => a + (has(id) && !(S.pkg && id === 'packages') ? tots[id].cy : 0), 0);   // con Packages abierto en sus productos, no se suma dos veces
     view.products = PROD_IDS.map((id, ord) => {
       const t = tots[id] || { cy: 0, ly: 0 };
       return { id, ord, name: PROD_NAME[id], cy: t.cy, ly: t.ly, share: sumCy > 0 ? t.cy / sumCy : 0, noBase: !t.ly || t.ly < 0.01 * t.cy, has: has(id) };
@@ -544,6 +611,17 @@ export function createProductoEngine(store, ventaEngine) {
         ];
       }
     }
+    // Packages abierto: una fila "En Packages" (sin filtro) en cada ranking, y los pesos pasan a calcularse sobre el total con Packages
+    const pk = S.pkg ? pkgOf[prod] : null;
+    if (pk && (pk.cy || pk.ly) && !view.empty) {
+      view.pkgExtra = { id: prod, cy: pk.cy, ly: pk.ly };
+      view.lists.forEach((spec) => {
+        const T = { cy: spec.tot.cy + pk.cy, ly: spec.tot.ly + pk.ly };
+        spec.items.forEach((it) => share(it, T));
+        if (spec.rest) share(spec.rest, T);
+        spec.extra = share({ key: '__pkg', label: 'En Packages', sub: 'componente de Packages General', cy: pk.cy, ly: pk.ly, rest: true, noYoy: view.noLy }, T);
+      });
+    }
     // filtros cruzados activos del producto elegido (para los chips): [{ label, value, field }]
     const cap1 = (s) => s.charAt(0).toUpperCase() + s.slice(1);
     const CROSS = {
@@ -615,7 +693,7 @@ export function createProductoEngine(store, ventaEngine) {
 
   return {
     meta: Pmtd.raw.meta, master: M, curYm, compute, options, patchState, kamOpts, agOpts, agPass,
-    mesesCerrados, mesInfo, hasCon, otrosIndex, tiposDs, paises: Pmtd.paises, destinos: Pmtd.destinos, dic: Pmtd.dic,
+    mesesCerrados, mesInfo, hasCon, hasOrg, otrosIndex, tiposDs, paises: Pmtd.paises, destinos: Pmtd.destinos, dic: Pmtd.dic,
     cadenas: () => options(DEFAULT_PSTATE).cadenas, hoteles: () => options(DEFAULT_PSTATE).hoteles, hasDs: !!Pmtd.ds,
     // términos reales (cadenas, hoteles, ciudades, aerolíneas, rutas, actividades) para el vocabulario de la barra TF-IDF
     vocab: () => {
@@ -635,6 +713,8 @@ export function productoChips(engine, S, patch) {
   const out = [];
   if (S.vista !== 'gd') out.push({ text: 'Vista: ' + VISTA_NAME[S.vista], remove: () => patch({ vista: 'gd' }) });
   if (S.metric !== 'gb') out.push({ text: 'Métrica: ' + METRIC_NAME[S.metric], remove: () => patch({ metric: 'gb' }) });
+  if (S.org !== 'yes') out.push({ text: 'Organic: NO', remove: () => patch({ org: 'yes' }) });
+  if (S.pkg) out.push({ text: 'Incluye Packages', remove: () => patch({ pkg: false }) });
   if (S.mes) out.push({ text: 'Mes: ' + mesLbl(S.mes, false) + ' (cerrado)', remove: () => patch({ mes: '' }) });
   if (S.ppais !== 'all') out.push({ text: 'Mercado: ' + paisLabel(S.ppais), remove: () => patch({ ppais: 'all' }) });
   if (S.pdest !== 'all') out.push({ text: 'Mercado destino: ' + destName(S.pdest), remove: () => patch({ pdest: 'all' }) });

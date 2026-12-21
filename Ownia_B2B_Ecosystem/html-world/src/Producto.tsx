@@ -85,7 +85,7 @@ const Rank = ({ spec, share, more, setMore, onPick }: any) => {
   const act = spec.items.find((x) => x.active);
   if (act && !items.includes(act)) items = [...items, act];
   let max = 0;
-  [...items, ...(spec.rest ? [spec.rest] : [])].forEach((it) => { max = Math.max(max, share ? it.sc || 0 : it.cy || 0); });
+  [...items, ...(spec.rest ? [spec.rest] : []), ...(spec.extra ? [spec.extra] : [])].forEach((it) => { max = Math.max(max, share ? it.sc || 0 : it.cy || 0); });
   if (max <= 0) max = 1;
   return (
     <div className="card rk">
@@ -94,6 +94,7 @@ const Rank = ({ spec, share, more, setMore, onPick }: any) => {
         <div className="rk-list">
           {items.map((it) => <RankRow key={it.key} it={it} share={share} max={max} onClick={(x) => onPick(spec.field, x.key)} />)}
           {spec.rest ? <RankRow it={spec.rest} share={share} max={max} onClick={null} /> : null}
+          {spec.extra ? <RankRow it={spec.extra} share={share} max={max} onClick={null} /> : null}
         </div>
       ) : <div className="bl-empty">Sin ventas para esta selección.</div>}
       {spec.total > TOP && (
@@ -130,10 +131,16 @@ export const ProductoTab = ({ producto, darkMode }) => {
 
   return shell(
     <>
-      <div className="vt-strip" aria-live="polite">
+      <div className="vt-strip" aria-live="polite" style={{ flexWrap: 'wrap', rowGap: 10, border: '2px solid #6366f1' }}>
         {view.windows.map(([k, l, t]) => <span key={k} className={`win ${k}`}><i />{l}<b>{t}</b></span>)}
-        <span className="chips" style={{ marginLeft: 'auto' }}>
-          <span className="chip chip-info">{VISTA_NAME[S.vista]} · {METRIC_NAME[m]}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginLeft: 12 }}>
+          <b style={{ fontSize: 14 }}>📦 Packages</b>
+          <Seg value={S.pkg} onChange={(v) => patch({ pkg: v })} label="Packages" options={[
+            { v: false, label: 'Aparte', title: 'Packages General se muestra como un producto más' },
+            { v: true, label: 'Sumar a cada producto', title: 'Suma a Hoteles, Flights, Dest. Serv., Cars, Insurance y Vacation Rentals su parte dentro de Packages General (Hoteles + Hoteles en paquetes, etc.)' }]} />
+          <Seg value={S.org} onChange={(v) => patch({ org: v })} label="Organic" disabled={!engine.hasOrg} options={[{ v: 'yes', label: 'Organic: SÍ', title: 'Actuals a TC Budget' }, { v: 'no', label: 'Organic: NO', title: 'USD nominales' }]} />
+        </span>
+        <span className="chips" style={{ marginLeft: 'auto' }}>          <span className="chip chip-info">{VISTA_NAME[S.vista]} · {METRIC_NAME[m]}</span>
           {panel.filter((c) => !/^(Vista|Métrica)/.test(c.text)).map((c, i) => (
             <span key={'p' + i} className="chip"><span title={c.text}>{c.text}</span><button type="button" aria-label={'Quitar ' + c.text} onClick={c.remove}>×</button></span>
           ))}
@@ -189,6 +196,14 @@ export const ProductoFilterPanel = ({ producto, darkMode }) => {
         </FG>
         <FG t="Métrica">
           <Seg cls="pchip" value={S.metric} onChange={(v) => patch({ metric: v })} label="Métrica" options={[{ v: 'gb', label: 'GB', title: 'Gross Bookings' }, { v: 'nr', label: 'NR', title: 'Net Revenue' }, { v: 'fvm', label: 'FVM' }]} />
+        </FG>
+      </div>
+      <div className="fg-row">
+        <FG t="Organic">
+          <Seg cls="pchip" value={S.org} onChange={(v) => patch({ org: v })} label="Organic" disabled={!engine.hasOrg} options={[{ v: 'no', label: 'NO', title: 'USD nominales' }, { v: 'yes', label: 'YES', title: 'Actuals a TC Budget (sin el efecto del tipo de cambio)' }]} />
+        </FG>
+        <FG t="Packages">
+          <Seg cls="pchip" value={S.pkg} onChange={(v) => patch({ pkg: v })} label="Packages" options={[{ v: false, label: 'Aparte', title: 'Packages General se muestra como un producto más' }, { v: true, label: 'Sumar a cada producto', title: 'Suma a Hoteles, Flights, Dest. Serv., Cars, Insurance y Vacation Rentals su parte dentro de Packages General (Hoteles + Hoteles en paquetes, etc.)' }]} />
         </FG>
       </div>
       <FG t="Mes">

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { VentaTab, PnlContableTab, VentaFilterPanel, EvolFilterPanel, EvolCards, EvolMarketTable, useVenta, setVentaRaw, loadVentaDev, parseTab1Query, ventaChips } from './Venta.tsx';
-import { OnePagerSemanal, parseOnePagerQuery, onePagerPatch } from './OnePagerSemanal.tsx';
+import { OnePagerSemanal, OnePagerBar, parseOnePagerQuery, onePagerPatch } from './OnePagerSemanal.tsx';
 import { ComisionesDetalle, parseComisionesQuery, comisionesPatch, comisionesReset } from './Comisiones.tsx';
 import { ProductoTab, ProductoFilterPanel, useProducto, setProductoRaw, productoActiveCount, parseProductoQuery } from './Producto.tsx';
 import { RecurrenciaTab, RecurrenciaFilterPanel, useRecurrencia, setRecurrenciaRaw, recurrenciaActiveCount, parseRecurrenciaQuery } from './Recurrencia.tsx';
@@ -6801,6 +6801,7 @@ const TfIdfTabFilterBar = ({
   onResetFilters,
   manualFilters = [],
   extraPanel = null,
+  inlineBar = null,
   extraActiveCount = 0,
   ventaHook = null,
   placeholder = null,
@@ -6989,7 +6990,7 @@ const TfIdfTabFilterBar = ({
             e.preventDefault();
             executeLocalTfIdfFilter();
           }}
-          className="flex-1 flex items-center gap-2"
+          className={inlineBar ? 'flex-1 min-w-[220px] flex items-center gap-2' : 'flex-1 flex items-center gap-2'}
         >
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -7014,6 +7015,8 @@ const TfIdfTabFilterBar = ({
             />
           </div>
         </form>
+
+        {inlineBar}
 
         {/* Filtros manuales */}
         <div ref={filtersRef} className="relative shrink-0">
@@ -9896,8 +9899,8 @@ function DataStatusBar({ activeTab, darkMode }) {
 export default function App() {
   const [darkMode, setDarkMode] = useState(true);
   const [showIntro, setShowIntro] = useState(true);
-  // Página Inicial de entrada (Tab 0) = Copiloto B2B con Agente Toqan
-  const [activeTab, setActiveTab] = useState(1);
+  // Página de entrada = One Pager (Tab 7)
+  const [activeTab, setActiveTab] = useState(7);
   const [selectedCountry, setSelectedCountry] = useState('Total');
   const [otrosOpen, setOtrosOpen] = useState(false);
   const [chartMetric, setChartMetric] = useState('gb');
@@ -10229,10 +10232,10 @@ export default function App() {
                 const otrosActive = activeTab >= 1 && activeTab <= 5;
                 return (
                   <>
-                    <button onClick={() => go(6)} className={pill(activeTab === 6)}>Comisiones</button>
+                    <button onClick={() => go(7)} className={pill(activeTab === 7)}>One Pager</button>
                     <button onClick={() => go(8)} className={pill(activeTab === 8)}>Producto</button>
                     <button onClick={() => go(9)} className={pill(activeTab === 9)}>Recurrencia</button>
-                    <button onClick={() => go(7)} className={pill(activeTab === 7)}>One Pager</button>
+                    <button onClick={() => go(6)} className={pill(activeTab === 6)}>Comisiones</button>
                     <button onClick={() => go(0)} className={pill(activeTab === 0)}>Copiloto B2B</button>
                     <div className="relative">
                       <button onClick={() => setOtrosOpen((v) => !v)} className={pill(otrosActive)}>
@@ -10308,6 +10311,7 @@ export default function App() {
               producto.reset();
               recurrencia.reset();
             }}
+            inlineBar={activeTab === 7 ? <OnePagerBar darkMode={darkMode} /> : null}
             extraPanel={activeTab === 9
               ? <RecurrenciaFilterPanel recurrencia={recurrencia} darkMode={darkMode} />
               : activeTab === 8

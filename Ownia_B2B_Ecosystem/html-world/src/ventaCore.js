@@ -678,6 +678,7 @@ export function createEngine(raw) {
     meta, raw, D, V, COMP, compute, patchState, agInfo, kamOf, conOf, dirOf, agPass, kamOfDir, periodText: (st, P, ly) => { S = st; return periodText(P, ly); },
     hasWeekly: !!WK, hasMonthly: !!mens, hasAgDaily: !!agD, hasAjustes: !!AJ,
     hasOrg: !!(AJ && AJ.fx), hasCoi: !!(AJ && AJ.coi),
+    fxBudget: () => (AJ && AJ.fx ? fxFactor('budget') : null),   // (país, 'YYYY-MM') → factor TC actual / TC Budget (Organic) para las otras pestañas
     curMonth, minMonth, addMonths, mLabel, periodOf: (st) => { S = st; return period(); },
     // opciones de período: atajos
     ranges() {
