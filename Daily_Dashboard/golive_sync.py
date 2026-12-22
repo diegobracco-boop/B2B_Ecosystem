@@ -46,7 +46,15 @@ _COLS = {
 
 
 def _ym(label):
-    """'Dic-26 · mes en curso' -> '2026-12'. None si no es un mes."""
+    """'Dic-26 · mes en curso' -> '2026-12'. None si no es un mes.
+    Google Sheets convierte 'Ene-27' en fecha leyendo el año como día (27/01 del año de carga): el año real es el día -> '2027-01'.
+    Una fecha en día 1 es un mes bien cargado (01/01/2027 -> '2027-01'). Otro día no es una etiqueta de mes: None."""
+    if isinstance(label, datetime):   # incluye pd.Timestamp
+        if pd.isna(label):
+            return None
+        if label.day == 1:
+            return "%d-%02d" % (label.year, label.month)
+        return "20%02d-%02d" % (label.day, label.month) if label.day >= 26 else None
     m = re.match(r"\s*([A-Za-z]{3})-(\d{2})\b", str(label))
     if not m or m.group(1).lower() not in _MESES:
         return None
