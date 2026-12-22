@@ -1408,6 +1408,7 @@ header > img{filter:brightness(0) invert(1);opacity:.92}
       <label>Baseline</label>
       <select id="f-baseline-bar" onchange="switchBaselineBar()">
         <option value="baseline">Actuals + Run Rate</option>
+        <option value="lrr">Actuals + Last Run Rate</option>
         <option value="forecast">Forecast</option>
       </select>
     </div>
@@ -2172,7 +2173,7 @@ var _state = {
   lob:             'all',
   canal:           'all',
   goal:            'budget',
-  baselineSource:  'baseline',  // 'baseline' (Actuals + Projections) | 'forecast' (forecast.json entero)
+  baselineSource:  'baseline',  // 'baseline' (Actuals + Projections) | 'lrr' (Actuals + Last Run Rate) | 'forecast' (forecast.json entero)
   fcSource:        '',          // 'btb' = Goal "Forecast - Bridge to budget": goal 'forecast' con forecastbtb.json
   rrSource:        '',          // con goal 'runRate': 'rrv' = Goal "Run Rate" (RR vigente), 'lrr' = Goal "Last Run Rate" (ronda anterior)
   organic:         true,        // switch ORGANIC (B2B, B2B2C, B2B+B2B2C; no aplica con Goal Run Rate). YES por default desde 2026-10-26 (Diego)
@@ -3110,8 +3111,11 @@ function switchBaselineBar() {
   reload();
 }
 function _baselineLabel() {
-  return _state.baselineSource === 'forecast' ? 'Forecast' : 'Actuals + Run Rate';
+  return _state.baselineSource === 'forecast' ? 'Forecast' : 'Actuals + ' + _projLabel_();
 }
+// Con qué se completan los meses sin cierre según el Baseline elegido
+function _projLabel_() { return _state.baselineSource === 'lrr' ? 'Last Run Rate' : 'Run Rate'; }
+function _projShort_() { return _state.baselineSource === 'lrr' ? 'LRR' : 'RR'; }
 // Nominal format toggle
 function switchNumFmt(btn) {
   document.querySelectorAll('.numfmt-btn').forEach(function(b){ b.classList.remove('active'); });
@@ -3276,11 +3280,11 @@ function _renderDataStamp_() {
   var loaded = two(d.getDate()) + '/' + two(d.getMonth() + 1) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
   var parts = [];
   if (f.lastActuals) parts.push('Actuals hasta ' + _ymShort_(f.lastActuals));
-  if (f.lastRunRate) parts.push('Run Rate desde ' + _ymShort_(f.lastRunRate));
+  if (f.lastRunRate) parts.push(_projLabel_() + ' desde ' + _ymShort_(f.lastRunRate));
   if (_orgOn_()) parts.push('ORGANIC (TC ' + _orgTargetLabel_() + ')');
   parts.push('Cargado ' + loaded);
   el.textContent = parts.join(' · ');
-  el.title = 'Datos reales hasta el último mes cerrado; los meses siguientes son Run Rate. "Cargado" es la hora en que se bajaron los datos a esta pantalla.';
+  el.title = 'Datos reales hasta el último mes cerrado; los meses siguientes son ' + _projLabel_() + '. "Cargado" es la hora en que se bajaron los datos a esta pantalla.';
 }
 
 // ── P&L group label con banderas ──────────────────────────
@@ -3591,7 +3595,7 @@ function renderWf() {
 
   var goalKey   = _state.goal;
   var goalLabel = goalKey === 'budget' ? 'Budget' : goalKey === 'lastYear' ? 'Last Year' : goalKey === 'forecast' ? _fcLabel_() : _rrLabel_();
-  var baseLabel = 'Actuals + RR';
+  var baseLabel = 'Actuals + ' + _projShort_();
 
   // Short period suffix for bar labels (e.g. "Jun'26" or "Abr'26 – Jun'26")
   var _periodShort_ = (function() {
@@ -4755,13 +4759,13 @@ function renderDrilldown() {
     })() : null;
 
     var seriesDefs = [
-      { key:'s0', label: lobLabel + ' Actuals + RR ' + FY_TAG, data: combinedArr,
+      { key:'s0', label: lobLabel + ' Actuals + ' + _projShort_() + ' ' + FY_TAG, data: combinedArr,
         color:'#5457D9', dash:[], pointR:3 },
       { key:'s1', label: lobLabel + ' Budget ' + FY_TAG,     data: budgetArr,
         color:'#EAB308', dash:[5,3], pointR:2 },
       { key:'s2', label: lobLabel + ' Last Year',       data: lyArr,
         color:'rgba(140,149,159,.8)', dash:[3,3], pointR:2 },
-      { key:'s3', label: 'B2C Actuals + RR ' + FY_TAG,         data: b2cCombined,
+      { key:'s3', label: 'B2C Actuals + ' + _projShort_() + ' ' + FY_TAG,         data: b2cCombined,
         color:'#10b981', dash:[], pointR:3 },
       { key:'s4', label: 'B2C Budget ' + FY_TAG,             data: b2cBudget,
         color:'rgba(16,185,129,.5)', dash:[5,3], pointR:2 },
@@ -6002,22 +6006,23 @@ function switchMktGran(btn) {
   if (_mktData) renderMarketing(_mktData);
 }
 
+var _mktBlKey = '';      // Baseline con el que se cargó _mktData ('lrr' o '')
 var _mktOrgKey = null;   // target organic con el que se cargó _mktData ('' = sin organic)
 function loadMarketingData() {
-  var orgKey = _organicTarget_();
-  if (_mktLoaded && _mktOrgKey === orgKey) return;
+  var orgKey = _organicTarget_(), blKey = _state.baselineSource === 'lrr' ? 'lrr' : '';
+  if (_mktLoaded && _mktOrgKey === orgKey && _mktBlKey === blKey) return;
   _mktLoaded = true;
-  _mktOrgKey = orgKey;
+  _mktOrgKey = orgKey; _mktBlKey = blKey;
   if (IS_DEMO) { _mktData = demoMarketingData(); renderMarketing(_mktData); return; }
   google.script.run
     .withSuccessHandler(function(res) {
-      if (_mktOrgKey !== orgKey) return;   // llegó tarde: ya se pidió otro target
+      if (_mktOrgKey !== orgKey || _mktBlKey !== blKey) return;   // llegó tarde: ya se pidió otro target
       if (!res || !res.success) { _mktLoaded = false; mktWarn_(['No se pudieron cargar los datos de Marketing & Media' + (res && res.error ? ': ' + res.error : '') + '.']); return; }
       _mktData = res;
       renderMarketing(_mktData);
     })
-    .withFailureHandler(function(err) { if (_mktOrgKey === orgKey) { _mktLoaded = false; mktWarn_(['No se pudieron cargar los datos de Marketing & Media' + (err && err.message ? ': ' + err.message : '') + '.']); } })
-    .getMarketingData(orgKey);
+    .withFailureHandler(function(err) { if (_mktOrgKey === orgKey && _mktBlKey === blKey) { _mktLoaded = false; mktWarn_(['No se pudieron cargar los datos de Marketing & Media' + (err && err.message ? ': ' + err.message : '') + '.']); } })
+    .getMarketingData(orgKey, blKey);
 }
 
 // Cartel de error / aviso de "Marketing & Media Investment": nada se tapa, si falla la query o el dato de Overs se dice acá.

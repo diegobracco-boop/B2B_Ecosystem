@@ -182,13 +182,14 @@
     var sub = document.getElementById('evo-subtitle');
     if (sub) sub.textContent = sub.textContent.replace(/^Evolución (mensual|por quarter|por half)/, 'Evolución ' + GRAN_LBL[gran]);
     var hatch = 'background:repeating-linear-gradient(45deg,' + OM_C.base + ' 0 2px,#efeafd 2px 4.5px);outline:1px solid ' + OM_C.base;
+    var proj = st.baselineSource === 'lrr' ? 'Last Run Rate' : 'Run Rate';   // con qué se completan los meses sin real (selector Baseline)
     host.innerHTML = '<div class="ohn-gran">' + [['month', 'Mes'], ['quarter', 'Quarter'], ['half', 'Half']].map(function (g) {
         return '<button type="button" data-gran="' + g[0] + '"' + (g[0] === gran ? ' class="on"' : '') + '>' + g[1] + '</button>';
       }).join('') + '</div>' +
       '<div class="hs-omleg">' + [
         ['ly', 'LY', 'background:' + OM_C.ly],
         ['real', 'Baseline · real', 'background:' + OM_C.base],
-        ['rr', 'Baseline · Run Rate', hatch],
+        ['rr', 'Baseline · ' + proj, hatch],
         ['bud', 'Budget', 'background:' + OM_C.bud]
       ].map(function (l) {
         return '<button type="button" class="hs-omk' + (OFF[l[0]] ? ' off' : '') + '" data-serie="' + l[0] + '" aria-pressed="' + !OFF[l[0]] + '" title="' + (OFF[l[0]] ? 'Mostrar ' : 'Ocultar ') + l[1] + '">' +
@@ -196,7 +197,7 @@
       }).join('') + '<span class="hs-omu">USD $M</span></div>' +
       omPanel(st.evoMetric, grp.arr, m.label || 'Evolución', grp.labels, arr, FY[11].slice(2, 4)) +
       '<div class="hs-omn">YoY = real vs mismo mes del año anterior' + (st.organic ? ' (Organic: el real a TC del año anterior)' : '') +
-      ' · FY = real + Run Rate; Budget % = Baseline / Budget − 1 · n/d: base negativa o cero' + (gran !== 'month' ? ' · rayado = incluye meses de Run Rate' : '') + '</div>';
+      ' · FY = real + ' + proj + '; Budget % = Baseline / Budget − 1 · n/d: base negativa o cero' + (gran !== 'month' ? ' · rayado = incluye meses de ' + proj : '') + '</div>';
   }
 
   W.__ohnEvoOm = draw;   // para probar desde la consola

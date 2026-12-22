@@ -9,6 +9,7 @@ CONTABLE: los JSON canónicos de Inputs_Planning_PnL (mismo input que P&L_Accoun
 
   ac = actuals.json                       -> qué meses están cerrados (meta.fechas)
   bl = baseline_actuals+projections.json  -> actuals cerrados + Run Rate contable del resto
+  lrr = lastrunrate.json (Baseline "Actuals + Last Run Rate" del Flow; opcional)
   bg = budget.json · rr = runrate.json · ly = actuals_previos_fy26.json (LY)
 
 Se publica dentro de daily_b2b2c_data.json como "flow_oc" (chico: mes x escenario x país).
@@ -21,6 +22,7 @@ CANONICAL_OC_IDS = {
     "bl": "1Su36jhCMdNgC6nixxX5TyvtCI4ESG2Tv",   # baseline_actuals+projections.json
     "bg": "1f2JF8pq7gtpxfdkVzbT9wvamn_ny3RBW",   # budget.json
     "rr": "1UGg60kE397nsGAivtFqI8NX5CVFj1gqO",   # runrate.json
+    "lrr": "1Nk56QlEA2hKuWGhfZ1357Eds6DhU8zwC",  # lastrunrate.json
     "ly": "1zd5gnMFztKiCSgeY-VmsfVOr0LQ6ftGI",   # actuals_previos_fy26.json
 }
 
@@ -33,7 +35,7 @@ _PAIS = {
 
 
 def load_canonical(k, dl=None):
-    """El canónico `k` ('ac', 'bl', 'bg', 'rr', 'ly') como dict. Desde 2026-11-18 sale del consolidador (mirror/pnl_conso.py); `dl(file_id)`
+    """El canónico `k` ('ac', 'bl', 'bg', 'rr', 'lrr', 'ly') como dict. Desde 2026-11-18 sale del consolidador (mirror/pnl_conso.py); `dl(file_id)`
     -> bytes de Drive solo se usa con PNL_FUENTE=drive (salida de emergencia explícita). Si el consolidador no responde, lanza."""
     import json
     import sys
@@ -70,8 +72,15 @@ def build_flow_oc(load) -> dict:
     {cols, rows: [fecha, escenario, pais, oc], actual_months: ['YYYY-MM', ...]}."""
     actual_months = sorted({f[:7] for f in (load("ac").get("meta") or {}).get("fechas", [])})
     rows = []
-    for esc in ("bl", "bg", "rr", "ly"):
-        for (fecha, pais), v in sorted(oc_rows(load(esc), esc).items()):
+    for esc in ("bl", "bg", "rr", "lrr", "ly"):
+        try:
+            canon = load(esc)
+        except Exception as e:
+            if esc != "lrr":
+                raise
+            print(f"  WARN flow_oc: sin Last Run Rate contable ({e})")   # opcional: el OC del Flow sigue con Run Rate
+            continue
+        for (fecha, pais), v in sorted(oc_rows(canon, esc).items()):
             rows.append([fecha, esc, pais, round(v, 2)])
     return {"cols": ["fecha", "escenario", "pais", "oc"], "rows": rows, "actual_months": actual_months}
 

@@ -111,7 +111,7 @@ function getCountryPageData(params) {
   var lyRows   = readJson_(JSON_IDS.ly);
 
   // Baseline seleccionable (ver getAllData en Codigo.js)
-  var blRows = (baselineSource === 'forecast') ? fcRows : baseRows;
+  var blRows = (baselineSource === 'forecast') ? fcRows : (baselineSource === 'lrr') ? baselineLrrRows_(baseRows) : baseRows;
 
   var baseMap    = buildMap_(blRows);
   var rrMap      = buildMap_(rrRows);

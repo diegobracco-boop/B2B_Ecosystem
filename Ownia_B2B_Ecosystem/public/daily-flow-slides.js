@@ -107,7 +107,7 @@
     Object.keys(oc).forEach(function (k) { if (k !== '_owOrg') out[k] = oc[k]; });
     out.rows = oc.rows.map(function (r) {
       var p = /^rg$/i.test(r[2]) ? 'Brasil' : r[2];
-      return [r[0], r[1], p, r[1] === 'bl' ? r[3] * f(r[2], r[0]) : r[3]];
+      return [r[0], r[1], p, r[1] === 'bl' || r[1] === 'lrr' ? r[3] * f(r[2], r[0]) : r[3]];
     });
     oc._owOrg = { key: key, oc: out };
     return out;
@@ -165,7 +165,7 @@
     for (var i = a; i < b; i++) { var mm = (3 + i) % 12 + 1; hm[(fy0 + (i >= 9 ? 1 : 0)) + '-' + (mm < 10 ? '0' : '') + mm] = 1; }
     function mOf(r) { return r[1] === 'ly' ? (+r[0].substring(0, 4) + 1) + r[0].substring(4, 7) : r[0].substring(0, 7); }
     (oc.rows || []).forEach(function (r) { if (r[1] === ge && hm[mOf(r)]) hasG[mOf(r)] = 1; });
-    (oc.rows || []).forEach(function (r) {
+    W.flOcRows_(oc).forEach(function (r) {
       var m = mOf(r); if (!hasG[m]) return;
       var k = W.getRegion_(r[2]), x = R[k] = R[k] || { base: 0, goal: 0 };
       if (r[1] === 'bl') x.base += r[3]; else if (r[1] === ge) x.goal += r[3];

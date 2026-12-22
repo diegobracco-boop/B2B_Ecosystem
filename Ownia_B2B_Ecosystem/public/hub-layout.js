@@ -480,7 +480,7 @@
       if (/^Baseline:/.test(t)) {
         var sel = (st.selectedPeriods || []).slice().sort(), last = st.filters && st.filters.lastActuals;
         var closed = sel.length && last && sel[sel.length - 1] <= last;
-        var base = /forecast/i.test(t) && !/Actuals/.test(t) ? 'Forecast' : closed ? 'Real' : 'Real + proyección';
+        var base = /forecast/i.test(t) && !/Actuals/.test(t) ? 'Forecast' : closed ? 'Real' : st.baselineSource === 'lrr' ? 'Real + Last Run Rate' : 'Real + proyección';
         return '<span class="ohn-pill">Baseline: <b>' + esc(base) + '</b></span>';
       }
       return '<span class="ohn-pill">' + c.innerHTML + '</span>';
@@ -856,6 +856,8 @@
     });
     var ob = bar.querySelector('#f-baseline-bar option[value="baseline"]');
     if (ob) ob.textContent = 'Real + proyección (Run Rate)';
+    var obl = bar.querySelector('#f-baseline-bar option[value="lrr"]');
+    if (obl) obl.textContent = 'Real + Last Run Rate';
     var ol = bar.querySelector('#f-goal-bar option[value="lastYear"]');
     if (ol) ol.textContent = 'Año pasado (LY)';
     document.addEventListener('keydown', function (ev) {
@@ -1024,6 +1026,9 @@
     };
   }
 
+  // Con qué se proyectan los meses sin cierre según el Baseline elegido (2026-12-22)
+  function projLbl() { return window._state && window._state.baselineSource === 'lrr' ? 'Last Run Rate' : 'Run Rate'; }
+
   // "¿Cómo viene el año?": H1 / H2 / año contra Budget. No depende del período elegido; sí de los filtros de país y producto.
   function yearHtml() {
     var rows = KPIS.map(function (k) { return [k[1], fyStats(k[0])]; }).filter(function (r) { return r[1]; });
@@ -1035,7 +1040,7 @@
     };
     return '<div class="ohn-yr"><h3>¿Cómo viene el año? <span style="font-weight:500;color:#6b6b85">vs Budget · USD $M</span></h3><div class="ohn-yr-wrap"><table><thead><tr><th></th>' +
       '<th>H1 <small>' + esc(f.h1Lbl) + ' · ' + (f.h1Open ? 'real + proyección' : 'real') + '</small></th>' +
-      '<th>H2 <small>' + esc(f.h2Lbl) + ' · ' + (f.h2Started ? 'real + proyección' : 'proyección (Run Rate)') + '</small></th>' +
+      '<th>H2 <small>' + esc(f.h2Lbl) + ' · ' + (f.h2Started ? 'real + proyección' : 'proyección (' + projLbl() + ')') + '</small></th>' +
       '<th>' + esc(f.fyLbl) + ' <small>cierre proyectado</small></th></tr></thead><tbody>' +
       rows.map(function (r) { return '<tr><td>' + esc(r[0]) + '</td>' + cell(r[1].h1) + cell(r[1].h2) + cell(r[1].fy) + '</tr>'; }).join('') +
       '</tbody></table></div></div>';
@@ -1208,6 +1213,7 @@
       var t = td.textContent.trim();
       if (t === 'Baseline YoY %') td.textContent = 'vs año pasado';
       else if (t === 'Actuals + RR') td.textContent = 'Real + proyección';
+      else if (t === 'Actuals + LRR') td.textContent = 'Real + Last Run Rate';
     });
     // Waterfalls: el Hub arma #wf-grid en cada render con Operating Contribution primero; acá quedan juntos, en orden GB, NR, OC.
     var grid = document.getElementById('wf-grid');
@@ -1243,7 +1249,7 @@
     var ym = window._ymShort_ || function (x) { return x; };
     var parts = ['Contable'];
     if (f.lastActuals) parts.push('real cerrado a ' + ym(f.lastActuals));
-    if (f.lastRunRate) parts.push('proyección (Run Rate) desde ' + ym(f.lastRunRate));
+    if (f.lastRunRate) parts.push('proyección (' + projLbl() + ') desde ' + ym(f.lastRunRate));
     sub.textContent = parts.join(' · ');
     var t = upd.textContent, org = /ORGANIC \([^)]*\)/.exec(t), at = /Cargado (.*)$/.exec(t);
     upd.textContent = [org ? org[0] : '', at ? 'Actualizado ' + at[1] : ''].filter(Boolean).join(' · ');

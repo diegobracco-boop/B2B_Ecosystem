@@ -51,6 +51,7 @@
     // Base de lo que se mide. "forecast" suelto es el Goal; para la base hay que decir "base forecast".
     baseline: {
       'baseline': ['Base: Real + proyección', 'base real', 'baseline real', 'base actuals'],
+      'lrr': ['Base: Real + Last Run Rate', 'base last run rate', 'base lrr', 'baseline last run rate', 'baseline lrr'],
       'forecast': ['Base: Forecast', 'base forecast', 'baseline forecast']
     },
     producto: {

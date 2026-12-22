@@ -191,12 +191,34 @@ function lastRunRateRowsOrg_(baseRows, src) {
   return { rows: a.rows.concat(l.rows), missing: missing };
 }
 
+// Baseline "Actuals + Last Run Rate" (baselineSource 'lrr', Antonella, 2026-12-22): los reales de los meses CERRADOS (hasta
+// LAST_ACTUALS_YM inclusive) y, desde el mes siguiente, lastrunrate.json (la ronda anterior del RR) en lugar del Run Rate vigente.
+// Ojo: no es lastRunRateRows_ (el goal Last RR), que toma la proyección también para el último mes cerrado.
+// Un LoB que el LRR no trae sigue con las filas del baseline, así no queda en cero. Con Organic: cerrados a TC Actuals, LRR al TC de su ronda.
+function baselineLrrParts_(baseRows) {
+  var p = nextMonth_(LAST_ACTUALS_YM).split('-'), corte = Date.UTC(+p[0], +p[1] - 1, 1), lobs = {};
+  function lobOf(r) { return String(r['lob'] || '').trim().toLowerCase(); }
+  var lrr = readJson_(JSON_IDS.lastrunrate).filter(function(r) { return r['fecha'] >= corte; });
+  lrr.forEach(function(r) { lobs[lobOf(r)] = true; });
+  return { base: baseRows.filter(function(r) { return r['fecha'] < corte || !lobs[lobOf(r)]; }), lrr: lrr };
+}
+function baselineLrrRows_(baseRows) {
+  var x = baselineLrrParts_(baseRows);
+  return x.base.concat(x.lrr);
+}
+function baselineLrrRowsOrg_(baseRows, target) {
+  var x = baselineLrrParts_(baseRows), a = applyOrganic_(x.base, target, 'actuals'), l = applyOrganic_(x.lrr, target, 'lrr');
+  var missing = a.missing.slice();
+  l.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
+  return { rows: a.rows.concat(l.rows), missing: missing };
+}
+
 // Fuente del goal Run Rate del request: 'rrv' (Run Rate vigente), 'lrr' (Last Run Rate) o '' (runrate.json tal cual).
 function _goalRrSrc_(p) { return (p.rrSource === 'lrr' || p.rrSource === 'rrv') ? p.rrSource : ''; }
 
 function makeCacheKey_(p) {
   return JSON.stringify({
-    v:        40,   // 40: goals Run Rate (rrSource 'rrv') y Last Run Rate ('lrr'). 39: barra FX con Organic YES (conceptos nominales + FX). 38: Fee SaaS en palancas (mapa por Managerial View). 37: bridge de OC con palancas por negocio y barra de TC (fxBridge). 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
+    v:        41,   // 41: Baseline Actuals + Last Run Rate (baselineSource 'lrr'). 40: goals Run Rate (rrSource 'rrv') y Last Run Rate ('lrr'). 39: barra FX con Organic YES (conceptos nominales + FX). 38: Fee SaaS en palancas (mapa por Managerial View). 37: bridge de OC con palancas por negocio y barra de TC (fxBridge). 36: Organic vs Last RR a TC Budget. 35: Last RR = reales antes del último cierre. 34: Goal Last Run Rate (rrSource 'lrr').   // 33: Organic vs Forecast a TC Budget (baseline y goal). 32: ORGANIC vs Last Year + YoY organic. 31: B2B2C y B2B+B2B2C
     lob:      p.lob      || 'all',
     pais:     p.pais     || 'all',
     producto: p.producto || 'all',
@@ -266,7 +288,7 @@ function writeResultCache_(key, value) {
 function clearAllCache() {
   _jsonCache_ = {};   // resetea cache en memoria de esta instancia
   var sc = CacheService.getScriptCache();
-  sc.removeAll(['okr_json_v1', 'mkt_b2b_v4', 'mkt_b2b_v4_org3_budget', 'mkt_b2b_v4_org3_forecast', 'mkt_b2b_v4_org3_lastYear', 'mkt_b2b_v5', 'mkt_b2b_v5_org3_budget', 'mkt_b2b_v5_org3_forecast', 'mkt_b2b_v5_org3_lastYear', 'mkt_b2b_v6', 'mkt_b2b_v6_org3_budget', 'mkt_b2b_v6_org3_forecast', 'mkt_b2b_v6_org3_lastYear', _MOD_CACHE_KEY_]);  // fuerza re-check de mod times
+  sc.removeAll(['okr_json_v1', 'mkt_b2b_v4', 'mkt_b2b_v4_org3_budget', 'mkt_b2b_v4_org3_forecast', 'mkt_b2b_v4_org3_lastYear', 'mkt_b2b_v5', 'mkt_b2b_v5_org3_budget', 'mkt_b2b_v5_org3_forecast', 'mkt_b2b_v5_org3_lastYear', 'mkt_b2b_v6', 'mkt_b2b_v6_org3_budget', 'mkt_b2b_v6_org3_forecast', 'mkt_b2b_v6_org3_lastYear', 'mkt_b2b_v6_lrr', 'mkt_b2b_v6_org3_budget_lrr', 'mkt_b2b_v6_org3_forecast_lrr', 'mkt_b2b_v6_org3_lastYear_lrr', _MOD_CACHE_KEY_]);  // fuerza re-check de mod times
   Logger.log('Cache cleared: ' + new Date());
 }
 
@@ -390,9 +412,9 @@ function getAllData(params) {
   var fcRows   = readJson_(JSON_IDS.forecast);
   var lyRows   = readJson_(JSON_IDS.ly);
 
-  // Baseline seleccionable: 'baseline' (Actuals + Projections) | 'forecast' (forecast.json entero:
+  // Baseline seleccionable: 'baseline' (Actuals + Projections) | 'lrr' (Actuals + Last Run Rate, baselineLrrRows_) | 'forecast' (forecast.json entero:
   // actuals de meses cerrados + fc el resto). Todos los base*Map se arman de blRows.
-  var blRows = (p.baselineSource === 'forecast') ? fcRows : baseRows;
+  var blRows = (p.baselineSource === 'forecast') ? fcRows : (p.baselineSource === 'lrr') ? baselineLrrRows_(baseRows) : baseRows;
 
   // Goal "Forecast - Bridge to budget" (2026-10-26): el front lo trata como el Goal Forecast y pide
   // fcSource='btb' → todo lo que compara contra el Forecast usa forecastbtb.json. El baseline
@@ -412,10 +434,11 @@ function getAllData(params) {
     try {
       // Baseline "Forecast" (forecast.json entero): sus filas están a TC Forecast, no a TC Actuals
       var blSrc = (p.baselineSource === 'forecast') ? 'forecast' : 'actuals';
-      var org = applyOrganic_(blRows, orgTarget, blSrc);
+      var orgBl = function(t) { return p.baselineSource === 'lrr' ? baselineLrrRowsOrg_(baseRows, t) : applyOrganic_(blRows, t, blSrc); };
+      var org = orgBl(orgTarget);
       var missing = org.missing;
       if (orgTarget !== 'ly') {
-        var orgY = applyOrganic_(blRows, 'ly', blSrc);
+        var orgY = orgBl('ly');
         orgYoYRows = orgY.rows;
         // TC LY faltante → esas filas del YoY quedan sin convertir: también se avisa
         orgY.missing.forEach(function(k) { if (missing.indexOf(k) < 0) missing.push(k); });
@@ -1840,7 +1863,8 @@ function attachOvers_(result) {
 }
 
 // organic (opcional): 'budget' | 'forecast' | 'lastYear' → baseline convertido a USD organic (ver applyOrganic_).
-function getMarketingData(organic) {
+// baselineSource (opcional): 'lrr' → meses sin cierre con el Last Run Rate, como getAllData.
+function getMarketingData(organic, baselineSource) {
   try {
     var orgTarget = organicTargetOf_({ lob: 'b2b', organic: organic });
     var sc  = CacheService.getScriptCache();
@@ -1848,12 +1872,13 @@ function getMarketingData(organic) {
     // bumpear esta clave cada vez que cambie MKT_COUNTRIES o la agregación,
     // si no la cache vieja (6h TTL) tapa el cambio.
     // v5: agregó Overs en el bloque Total (attachOvers_). v6: result.overs.error / .warn (avisos del tablero).
-    var ck  = 'mkt_b2b_v6' + (orgTarget ? '_org3_' + organic : '');   // org3: vs Forecast a TC Budget (2026-10-26)
+    var ck  = 'mkt_b2b_v6' + (orgTarget ? '_org3_' + organic : '') + (baselineSource === 'lrr' ? '_lrr' : '');   // org3: vs Forecast a TC Budget (2026-10-26)
     var hit = sc.get(ck);
     if (hit) { try { return JSON.parse(hit); } catch(e) {} }
 
     var baseRows = readJson_(JSON_IDS.baseline);
-    if (orgTarget) baseRows = applyOrganic_(baseRows, orgTarget).rows;
+    if (baselineSource === 'lrr') baseRows = orgTarget ? baselineLrrRowsOrg_(baseRows, orgTarget).rows : baselineLrrRows_(baseRows);
+    else if (orgTarget) baseRows = applyOrganic_(baseRows, orgTarget).rows;
     var budRows  = readJson_(JSON_IDS.budget);
     var rrRows   = readJson_(JSON_IDS.runrate);
     var fcRows   = readJson_(JSON_IDS.forecast);

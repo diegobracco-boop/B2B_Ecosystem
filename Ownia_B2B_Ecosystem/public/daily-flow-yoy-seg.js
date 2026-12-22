@@ -71,7 +71,7 @@
     (sub.actuals || []).concat(sub.actuals_fy_rest || []).forEach(function (r) {
       if (r.fecha > L) return; var m = r.fecha.slice(0, 7), v = r[MF] || 0; add(R[W.flSeg_(r)], m, v); add(RA[W.flSeg_(r)], m, v); addP(r, m, 'r', v);
     });
-    (sub.runrate || []).concat(sub.runrate_fy_rest || []).forEach(function (r) {
+    W.flProjRows_(sub).forEach(function (r) {
       if (r.fecha <= L) return; var m = r.fecha.slice(0, 7); add(R[W.flSeg_(r)], m, r[BF]); addP(r, m, 'r', r[BF]);
     });
     // LY como flowFY12_: actuals_ly + actuals_ly_fy_rest + ene–mar del año calendario en curso, corridos +1 año, a TC Budget
@@ -163,7 +163,7 @@
       (up.length === 2 ? ', con Existing y Onboarding los dos arriba del Budget' : up.length === 1 ? ', con ' + (up[0] === 'f' ? 'Existing' : 'Onboarding') + ' arriba del Budget' : ', con Existing y Onboarding abajo del Budget') + '</li>');
     var lag = S.nr.h2.parts.filter(function (x) { return x.gap < 0; }).sort(function (a, b) { return a.gap - b.gap; }).slice(0, 5).map(function (x) { return esc(x.p); });
     if (lag.length) out.push('<li><b>Onboarding más atrasado en H2</b>: ' + (lag.length > 1 ? lag.slice(0, -1).join(', ') + ' y ' + lag[lag.length - 1] : lag[0]) + '.</li>');
-    return '<div class="ys-notes"><ul>' + out.join('') + '</ul><div class="ys-foot">H1 = real abr–sep. H2 = actual + Run Rate. Δ YoY Bud = Budget − LY · Gap vs Bud = Real − Budget. Existing = mismas cuentas los dos años. ' +
+    return '<div class="ys-notes"><ul>' + out.join('') + '</ul><div class="ys-foot">H1 = real abr–sep. H2 = actual + ' + W.flProjLbl_() + '. Δ YoY Bud = Budget − LY · Gap vs Bud = Real − Budget. Existing = mismas cuentas los dos años. ' +
       (W._orgTargetFlow_() === 'budget' ? 'Organic: todo a TC Budget (gap = oficial del Flow).' : 'Montos sin Organic a TC Budget.') + '</div></div>';
   }
 
@@ -191,7 +191,7 @@
     var title = fyT + ' WLs | Farming ' + ritmo(fv[0], fv[1], 5) + ' el FVM en H2 al ' + pc(fv[1]) + ' vs un YTD al ' + pc(fv[0]) + ' con un NR ' + nrTxt + ' (' + pc(nv[0]) + ' → ' + pc(nv[1]) + ')';
     var kick = 'B2B2C — NR y FVM: crecimiento YoY por segmento (Existentes / Onboarding / TBD)';
     var legend = '<div class="fl-legend">' + W.FL_SEG_.map(function (g) { return '<span><i style="background:' + g.c + '"></i>' + LBL[g.k].replace(/ \(.*/, '') + '</span>'; }).join('') +
-      '<span><i style="background:#c9c9d6"></i>LY</span><span style="font-style:italic">tono claro = proyección (Run Rate)</span></div>';
+      '<span><i style="background:#c9c9d6"></i>LY</span><span style="font-style:italic">tono claro = proyección (' + W.flProjLbl_() + ')</span></div>';
     var charts = MK.map(function (mk) {
       var cid = 'flc' + idx + '-yseg-' + mk;
       W._flowSeries[idx].push({ id: cid, series: S[mk].fy, gran: 'monthly',

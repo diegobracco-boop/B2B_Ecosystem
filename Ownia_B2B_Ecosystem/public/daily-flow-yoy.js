@@ -50,7 +50,7 @@
       if (r.fecha > L) return; var m = r.fecha.slice(0, 7), y = W._yv_(r, MF);
       add(YA, m, y); if (far(r)) add(YF, m, y);
     });
-    (sub.runrate || []).concat(sub.runrate_fy_rest || []).forEach(function (r) { if (r.fecha > L && far(r)) add(PF, r.fecha.slice(0, 7), r[BF]); });
+    W.flProjRows_(sub).forEach(function (r) { if (r.fecha > L && far(r)) add(PF, r.fecha.slice(0, 7), r[BF]); });
     // LY como flowFY12_: actuals_ly + actuals_ly_fy_rest + ene–mar del año calendario en curso, corridos +1 año (nominal)
     function addLY(r) { var m = (+r.fecha.slice(0, 4) + 1) + r.fecha.slice(4, 7); add(LT, m, r[MF]); if (far(r)) add(LF, m, r[MF]); }
     (sub.actuals_ly || []).forEach(addLY);
@@ -87,7 +87,7 @@
       W._flowSeries[idx].push({ id: cid, series: s.fy, gran: 'monthly',
         opts: { labels: true, yoy: true, stackProj: true, yoyRows: [{ lbl: 'Farming', key: 'yoyF', colored: true }] } });
       return '<div class="fy-row"><div class="fy-h"><div class="fl-chart-title">' + W.FLOW_MET[mk].label + ', en $</div>' +
-        '<div class="fl-legend"><span><i style="background:#5626e9"></i>Actual</span><span><i style="background:rgba(86,38,233,.35)"></i>Proyección (Run Rate)</span>' +
+        '<div class="fl-legend"><span><i style="background:#5626e9"></i>Actual</span><span><i style="background:rgba(86,38,233,.35)"></i>Proyección (' + W.flProjLbl_() + ')</span>' +
         '<span>Debajo: YoY total y YoY Farming (mismas cuentas los dos años)</span></div></div>' +
         '<div class="fy-in"><div class="fl-canvas-wrap" style="flex:1;min-width:0;height:100%"><canvas id="' + cid + '"></canvas></div>' +
         '<div class="fy-boxes">' + box(ytdLbl + ' · YoY', s.ytd.y, 'meses cerrados') + box(ytdLbl + ' · Farming', s.ytd.yf, 'meses cerrados') + '</div></div></div>';

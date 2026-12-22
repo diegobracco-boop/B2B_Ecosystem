@@ -141,7 +141,7 @@
     var lyFx = function (pais, cur) { if (!fxG) return 1; var f = fxG(pais, cur); return f ? 1 / f : 1; };
     return aggregate({
       act: (sub.actuals || []).concat(sub.actuals_fy_rest || []),
-      rr: (sub.runrate || []).concat(sub.runrate_fy_rest || []),
+      rr: W.flProjRows_(sub),   // Run Rate o Last Run Rate, según el Baseline del Flow
       bud: (sub.budget || []).concat(sub.budget_fy_rest || []),
       ly: (sub.actuals_ly || []).concat(sub.actuals_ly_fy_rest || []),
       lyCur: base.actuals,
@@ -210,7 +210,7 @@
     var legend = '<div class="nq-leg"><span><i style="background:' + SEG_UI.f.c + '"></i>Real (barra llena)</span>' +
       '<span><i style="background:' + SEG_UI.f.cp + ';outline:1px dashed ' + SEG_UI.f.cpb + '"></i>Proyectado (barra punteada)</span>' +
       '<span><i style="height:2px;background:#1d1d2b"></i>Budget</span></div>';
-    var foot = '<div class="nq-foot">NR en USD' + (org ? ' (Organic: real a TC Budget, LY a TC Budget)' : '') + '. Real = abr → ' + dd(L) + '; proyectado = Run Rate del Daily (' + dd(nextDay(L)) + ' → mar); ' +
+    var foot = '<div class="nq-foot">NR en USD' + (org ? ' (Organic: real a TC Budget, LY a TC Budget)' : '') + '. Real = abr → ' + dd(L) + '; proyectado = ' + W.flProjLbl_() + ' del Daily (' + dd(nextDay(L)) + ' → mar); ' +
       'Q' + (A.cur + 1) + ' incluye real hasta el ' + dd(L) + '. YoY vs NR real del FY anterior de las mismas cuentas ("n/a" sin base). Escala del eje Y distinta en cada gráfico. ' +
       'Existentes = cuentas de la cartera; Nuevas = cuentas nuevas con meta en el Budget; TBD = Budget sin partners asignados + cuentas nuevas firmadas fuera del plan.' +
       (def.region === 'SAH' ? ' Hispa sin Other Countries (globales), como el Flow semanal.' : '') + '</div>';

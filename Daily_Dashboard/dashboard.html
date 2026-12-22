@@ -1062,11 +1062,12 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
         <button class="dm-btn" id="btn-b2bc-comp-rr" onclick="switchComparison('b2bc','runrate')">Run Rate</button>
       </div>
     </div>
-    <div class="dm-group" title="MTD: real acumulado hasta el día elegido, contra los mismos días del Goal y del año pasado. MTD + RR: ese real más el Run Rate de los días que faltan del mes, contra el mes completo.">
+    <div class="dm-group" title="MTD: real acumulado hasta el día elegido, contra los mismos días del Goal y del año pasado. MTD + RR: ese real más el Run Rate de los días que faltan del mes, contra el mes completo. MTD + LRR: lo mismo con el Last Run Rate (la ronda anterior).">
       <span class="dm-group-lbl">Ver</span>
       <div class="dm-toggle">
         <button class="dm-btn active" data-mtdmode="mtd" onclick="setMtdMode_('mtd')">MTD</button>
         <button class="dm-btn" data-mtdmode="rr" onclick="setMtdMode_('rr')">MTD + RR</button>
+        <button class="dm-btn" data-mtdmode="lrr" onclick="setMtdMode_('lrr')">MTD + LRR</button>
       </div>
     </div>
     <div id="chart-focus-chip"></div>
@@ -1382,11 +1383,12 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
         <button class="dm-btn" id="btn-b2b-comp-rr" onclick="switchComparison('b2b','runrate')">Run Rate</button>
       </div>
     </div>
-    <div class="dm-group" title="MTD: real acumulado hasta el día elegido, contra los mismos días del Goal y del año pasado. MTD + RR: ese real más el Run Rate de los días que faltan del mes, contra el mes completo.">
+    <div class="dm-group" title="MTD: real acumulado hasta el día elegido, contra los mismos días del Goal y del año pasado. MTD + RR: ese real más el Run Rate de los días que faltan del mes, contra el mes completo. MTD + LRR: lo mismo con el Last Run Rate (la ronda anterior).">
       <span class="dm-group-lbl">Ver</span>
       <div class="dm-toggle">
         <button class="dm-btn active" data-mtdmode="mtd" onclick="setMtdMode_('mtd')">MTD</button>
         <button class="dm-btn" data-mtdmode="rr" onclick="setMtdMode_('rr')">MTD + RR</button>
+        <button class="dm-btn" data-mtdmode="lrr" onclick="setMtdMode_('lrr')">MTD + LRR</button>
       </div>
     </div>
     <div style="min-width:80px"></div>
@@ -1769,6 +1771,11 @@ body.krd-only #section-b2b > :not(.krd-keep) { display:none !important; }
     <span class="flow-tool-sep"></span>
     <label class="flow-ctl-lbl">Mes</label>
     <select class="flow-jump" id="flow-month" onchange="flowSetMonth_(this.value)"></select>
+    <label class="flow-ctl-lbl" title="Con qué se completan los días y meses que todavía no tienen reales: Run Rate vigente o Last Run Rate (la ronda anterior).">Baseline</label>
+    <select class="flow-jump" id="flow-base" onchange="flowSetBase_(this.value)">
+      <option value="runrate">Actuals + Run Rate</option>
+      <option value="lastrunrate">Actuals + Last Run Rate</option>
+    </select>
     <label class="flow-ctl-lbl">Goal</label>
     <select class="flow-jump" id="flow-comp" onchange="flowSetComp_(this.value)">
       <option value="budget">Budget</option>
@@ -1827,7 +1834,7 @@ var _tbdPartnerNames = {};   // grafías de TBD vistas al cargar (solo budget/pr
 function seedTBDNew_(pAT, raw, extra) {
   Object.keys(_tbdPartnerNames).forEach(function(n){ pAT[n] = 'TBD'; });
   var src = raw || _rawB2BC || {};
-  var lists = ['budget','runrate','forecast','lastrunrate','budget_fy_rest','runrate_fy_rest'].map(function(k){ return src[k] || []; });
+  var lists = ['budget','runrate','forecast','lastrunrate','budget_fy_rest','runrate_fy_rest','lastrunrate_fy_rest'].map(function(k){ return src[k] || []; });
   if (extra) lists.push(extra);   // fuente de budget alternativa (compSrc)
   lists.forEach(function(rows){
     rows.forEach(function(r){
@@ -1872,7 +1879,7 @@ function setExclTBD(on) {
 // servidor: van con el parámetro exCoiBr.
 var _exCoiBr = true;   // Excluir por default (Diego, 2026-10-26)
 var _COIBR_KEYS_ = {
-  b2bc:  ['actuals', 'actuals_ly', 'budget', 'runrate', 'forecast', 'lastrunrate', 'budget_fy_rest', 'runrate_fy_rest', 'actuals_fy_rest', 'actuals_ly_fy_rest'],
+  b2bc:  ['actuals', 'actuals_ly', 'budget', 'runrate', 'forecast', 'lastrunrate', 'budget_fy_rest', 'runrate_fy_rest', 'lastrunrate_fy_rest', 'actuals_fy_rest', 'actuals_ly_fy_rest'],
   b2b:   ['b2b_gd', 'b2b_gd_ly', 'b2b_ri', 'b2b_ri_ly', 'b2b_budget_gd', 'b2b_budget_ri',
           'b2b_runrate_gd', 'b2b_runrate_ri', 'b2b_forecast_gd', 'b2b_forecast_ri', 'b2b_lastrunrate_gd', 'b2b_lastrunrate_ri'],
   okrH2: ['b2b_gd', 'b2b_gd_ly', 'b2b_ri', 'b2b_ri_ly', 'b2b_budget_gd', 'b2b_budget_ri']
@@ -2302,7 +2309,7 @@ var _DIR_NONE = 'Sin director';
 var _DIR_B2B_ACT  = ['b2b_gd', 'b2b_gd_ly', 'b2b_ri', 'b2b_ri_ly'];
 var _DIR_B2B_EXT  = ['b2b_gd_ly_ext', 'b2b_ri_ly_ext'];   // LY de nov-dic: lo lee la solapa Industry events de Ownia
 var _DIR_B2B_GOAL = ['b2b_budget_gd', 'b2b_budget_ri', 'b2b_runrate_gd', 'b2b_runrate_ri', 'b2b_forecast_gd', 'b2b_forecast_ri', 'b2b_lastrunrate_gd', 'b2b_lastrunrate_ri'];
-var _DIR_B2BC_KEYS = ['actuals', 'actuals_ly', 'budget', 'runrate', 'forecast', 'lastrunrate', 'budget_fy_rest', 'runrate_fy_rest', 'actuals_fy_rest', 'actuals_ly_fy_rest'];
+var _DIR_B2BC_KEYS = ['actuals', 'actuals_ly', 'budget', 'runrate', 'forecast', 'lastrunrate', 'budget_fy_rest', 'runrate_fy_rest', 'lastrunrate_fy_rest', 'actuals_fy_rest', 'actuals_ly_fy_rest'];
 function _dirOfPartner_(p) {
   var m = (_rawB2BC && _rawB2BC.director_by_partner) || {};
   return m[String(p || '').trim().toLowerCase()] || _DIR_NONE;
@@ -2380,7 +2387,7 @@ function dirSet_(val) {
   _orgRefreshAll_();
 }
 function applyPartnerAlias_(raw){
-  ['actuals','actuals_ly','budget','runrate','forecast','lastrunrate','budget_fy_rest','runrate_fy_rest','actuals_fy_rest','actuals_ly_fy_rest'].forEach(function(k){
+  ['actuals','actuals_ly','budget','runrate','forecast','lastrunrate','budget_fy_rest','runrate_fy_rest','lastrunrate_fy_rest','actuals_fy_rest','actuals_ly_fy_rest'].forEach(function(k){
     (raw[k]||[]).forEach(function(r){ var a=PARTNER_ALIAS_[r.partner]; if(a) r.partner=a; });
   });
 }
@@ -2901,12 +2908,13 @@ window.onload = function() {
       raw.lastrunrate = expandCompact_(raw.lastrunrate || {cols:[],rows:[]});   // Goal Last RR (JSON anterior: vacío)
       raw.budget_fy_rest  = expandCompact_(raw.budget_fy_rest  || {cols:[],rows:[]});   // ene-mar (mensual), solo portada del Flow
       raw.runrate_fy_rest = expandCompact_(raw.runrate_fy_rest || {cols:[],rows:[]});
+      raw.lastrunrate_fy_rest = expandCompact_(raw.lastrunrate_fy_rest || {cols:[],rows:[]});   // Baseline Actuals + LRR del Flow
       raw.unique_buyers_daily = expandCompact_(raw.unique_buyers_daily || {cols:[],rows:[]});
       applyCoiBr_(raw, _COIBR_KEYS_.b2bc);
       applyPartnerAlias_(raw);
       // Partner TBD = New partners / Hunting, aunque la cartera de ComDev no lo tenga.
       ['actuals','actuals_ly','actuals_fy_rest','actuals_ly_fy_rest'].forEach(function(k){ (raw[k]||[]).forEach(function(r){ if(isTBDPartner_(r.partner)) r.account_type='New'; }); });
-      ['budget','runrate','forecast','lastrunrate','budget_fy_rest','runrate_fy_rest'].forEach(function(k){ (raw[k]||[]).forEach(function(r){ if(isTBDPartner_(r.partner)){ r.stage='New'; _tbdPartnerNames[r.partner]=1; } }); });
+      ['budget','runrate','forecast','lastrunrate','budget_fy_rest','runrate_fy_rest','lastrunrate_fy_rest'].forEach(function(k){ (raw[k]||[]).forEach(function(r){ if(isTBDPartner_(r.partner)){ r.stage='New'; _tbdPartnerNames[r.partner]=1; } }); });
       dirApplyB2BC_(raw);
       _rawB2BC         = raw;
       dirFillSelects_();
@@ -3021,7 +3029,7 @@ var _B2B_REST_HISPA = {Peru:1, Ecuador:1, Uruguay:1, Paraguay:1};
 function b2bPaisGroup_(pais) { return _B2B_REST_HISPA[pais] ? 'Rest of Hispa' : pais; }
 
 // ── B2B2C client-side recompute ─────────────────────────────────
-// ── Selector "Ver": MTD | MTD + RR (Antonella, 2026-12-22) ──────
+// ── Selector "Ver": MTD | MTD + RR | MTD + LRR (Antonella, 2026-12-22) ──────
 // MTD + RR = real hasta el día elegido + Run Rate diario de los días que faltan del mes (cierre proyectado), y se
 // compara contra el mes COMPLETO del Goal y del LY (misma convención que la portada mensual del Flow). Lo siguen los
 // KPIs, los encabezados y las barras de los gráficos (Diario y Mensual) y las tablas de B2B2C y B2B. Los KRs no.
@@ -3029,13 +3037,17 @@ function b2bPaisGroup_(pais) { return _B2B_REST_HISPA[pais] ? 'Rest of Hispa' : 
 // Cómo: las filas de Run Rate de los días que faltan se suman a los actuals (con los nombres de campo de actuals) y se
 // corren las mismas funciones de siempre con fecha = último día del mes. Si el Run Rate no llega a fin de ese mes
 // (meses viejos) o la selección no lo tiene (B2B con director elegido), se sigue mostrando MTD y la nota lo aclara.
-var _mtdMode = 'mtd';   // 'mtd' | 'rr' (compartido por B2B2C y B2B)
+// MTD + LRR = lo mismo con el Last Run Rate (la ronda anterior) en lugar del Run Rate vigente.
+var _mtdMode = 'mtd';   // 'mtd' | 'rr' | 'lrr' (compartido por B2B2C y B2B)
+function mtdSrc_()   { return _mtdMode === 'lrr' ? 'lastrunrate' : 'runrate'; }       // clave del raw (B2B: 'b2b_' + clave + '_gd' / '_ri')
+function mtdShort_() { return _mtdMode === 'lrr' ? 'LRR' : 'RR'; }
+function mtdName_()  { return _mtdMode === 'lrr' ? 'Last Run Rate' : 'Run Rate'; }
 function monthEnd_(ds) { var p = ds.split('-'), d = new Date(+p[0], +p[1], 0).getDate(); return p[0] + '-' + p[1] + '-' + d; }
 // rr: Run Rate de la selección; avail: el Run Rate sin filtros (para saber si el mes está cargado)
 // -> {on, end, rows, why}: on = se puede proyectar; rows = filas de RR de los días que faltan
 function mtdRRPlan_(rr, avail, vDate) {
   var end = monthEnd_(vDate);
-  if (_mtdMode !== 'rr') return { on: false, end: end, why: '' };
+  if (_mtdMode === 'mtd') return { on: false, end: end, why: '' };
   if (vDate === end) return { on: false, end: end, why: 'closed' };
   if (!(avail || []).some(function(r) { return r.fecha === end; })) return { on: false, end: end, why: 'norr' };
   return { on: true, end: end, why: '', rows: (rr || []).filter(function(r) { return r.fecha > vDate && r.fecha <= end; }) };
@@ -3071,31 +3083,31 @@ function setMtdMode_(m) {
   if (_rawB2BC && state.viewDate) recomputeB2BC_();
   if (_rawB2B && state_b2b.viewDate) recomputeB2B_();
 }
-function mtdLbl_(plan) { return plan && plan.on ? 'MTD + RR' : 'MTD'; }
+function mtdLbl_(plan) { return plan && plan.on ? 'MTD + ' + mtdShort_() : 'MTD'; }
 // ms: métricas que se están mostrando; sinRR = la selección (partner, producto, canal…) no tiene Run Rate en esos días
 function renderMtdNote_(id, plan, vDate, ms) {
   var el = document.getElementById(id); if (!el) return;
   var t = '', sinRR = false;
-  if (_mtdMode === 'rr') {
+  if (_mtdMode !== 'mtd') {
     var nx = new Date(+vDate.substring(0,4), +vDate.substring(5,7) - 1, +vDate.substring(8,10) + 1);
     var dm = function(ds) { return ds.substring(8,10) + '/' + ds.substring(5,7); };
     sinRR = plan.on && ms && ['gb','nr','fvm'].every(function(m) { return !ms[m] || Math.abs(ms[m].mtd - ms[m].mtdReal) < 0.01; });
-    if (sinRR) t = 'Esta selección no tiene Run Rate para los días que faltan: el número es solo el real, pero el Goal y el año pasado son del mes completo.';
-    else if (plan.on) t = 'Real hasta el ' + dm(vDate) + ' + Run Rate del ' + String(nx.getDate()).padStart(2,'0') + '/' + vDate.substring(5,7) + ' al ' + dm(plan.end) + ' (en el gráfico diario, barras más claras). El Goal y el año pasado son del mes completo.';
-    else if (plan.why === 'closed') t = 'Mes cerrado: no quedan días para sumar Run Rate, MTD es el mes completo.';
-    else t = 'No hay Run Rate diario hasta el ' + dm(plan.end) + ' para esta selección: se muestra MTD.';
+    if (sinRR) t = 'Esta selección no tiene ' + mtdName_() + ' para los días que faltan: el número es solo el real, pero el Goal y el año pasado son del mes completo.';
+    else if (plan.on) t = 'Real hasta el ' + dm(vDate) + ' + ' + mtdName_() + ' del ' + String(nx.getDate()).padStart(2,'0') + '/' + vDate.substring(5,7) + ' al ' + dm(plan.end) + ' (en el gráfico diario, barras más claras). El Goal y el año pasado son del mes completo.';
+    else if (plan.why === 'closed') t = 'Mes cerrado: no quedan días para sumar ' + mtdName_() + ', MTD es el mes completo.';
+    else t = 'No hay ' + mtdName_() + ' diario hasta el ' + dm(plan.end) + ' para esta selección: se muestra MTD.';
   }
   el.textContent = t; el.style.display = t ? '' : 'none';
-  el.classList.toggle('warn', _mtdMode === 'rr' && (plan.why === 'norr' || !!sinRR));
+  el.classList.toggle('warn', _mtdMode !== 'mtd' && (plan.why === 'norr' || !!sinRR));
 }
 // Etiquetas de KPI, encabezado del gráfico y tabla según el modo; el número de KPI lleva el desglose al pasar el mouse
 function mtdLabels_(def, d, plan, name) {
   var lbl = mtdLbl_(plan), k = document.getElementById(def.kMtd), mc = document.getElementById(def.mcMtd);
   var kl = k.closest('.kpi-card').querySelector('.kpi-lbl'); if (kl) kl.textContent = name + ' — ' + lbl;
   if (mc.previousElementSibling) mc.previousElementSibling.textContent = lbl;
-  k.title = mc.title = plan && plan.on ? 'Real ' + fmt(d.mtdReal) + ' + Run Rate ' + fmt(d.mtd - d.mtdReal) : '';
+  k.title = mc.title = plan && plan.on ? 'Real ' + fmt(d.mtdReal) + ' + ' + mtdName_() + ' ' + fmt(d.mtd - d.mtdReal) : '';
   var th = document.getElementById(def.tblId).closest('table').querySelectorAll('thead th')[1];
-  if (th) th.textContent = plan && plan.on ? 'Actuals + RR' : 'Actuals';
+  if (th) th.textContent = plan && plan.on ? 'Actuals + ' + mtdShort_() : 'Actuals';
 }
 
 function recomputeB2BC_() {
@@ -3114,7 +3126,7 @@ function recomputeB2BC_() {
   _b2bcArgs = { raw: raw, vDate: state.viewDate, pai: gl_pai, par: gl_par, pro: gl_pro, at: gl_at, comp: compSrc };
   state.data       = compute_(raw, 'nr', state.viewDate, gl_pai, gl_par, gl_pro, gl_at, 'daily', compSrc);
   state.allMetrics = computeAll_(raw, state.viewDate, gl_pai, gl_par, gl_pro, gl_at, gran, _partnerTab, compSrc);
-  var plan = mtdRRPlan_(raw.runrate, (_rawB2BC._dirOrig && _rawB2BC._dirOrig.runrate) || raw.runrate, state.viewDate);
+  var plan = mtdRRPlan_(raw[mtdSrc_()], (_rawB2BC._dirOrig && _rawB2BC._dirOrig[mtdSrc_()]) || raw[mtdSrc_()], state.viewDate);
   var rawRR = plan.on ? b2bcRawRR_(raw, plan, state.viewDate) : null;
   state.rrPlan = plan; _b2bcArgs.rawRR = rawRR; _b2bcArgs.end = plan.end;
   if (rawRR) state.allMetrics = mtdRRMerge_(state.allMetrics, computeAll_(rawRR, plan.end, gl_pai, gl_par, gl_pro, gl_at, gran, _partnerTab, compSrc));
@@ -3442,7 +3454,7 @@ function renderMetrics(all) {
     var tblGroups = (gl_tbl_period === 'ytd' && dTbl.groups_ytd) ? dTbl.groups_ytd : dTbl.groups;
     renderGroupedTable3(def.tblId, tblGroups, {newFlagKey:'isNew', focusable:true});
     mtdLabels_(def, d, state.rrPlan, {gb:'Gross Bookings',nr:'Net Revenues',fvm:fvmLabel_()}[def.key]);
-    var periodLbl = gl_tbl_period === 'ytd' ? ('YTD' + (state.rrPlan && state.rrPlan.on ? ' + RR' : '') + (d.ytd_from ? ' ('+d.ytd_from+')' : '')) : mtdLbl_(state.rrPlan);
+    var periodLbl = gl_tbl_period === 'ytd' ? ('YTD' + (state.rrPlan && state.rrPlan.on ? ' + ' + mtdShort_() : '') + (d.ytd_from ? ' ('+d.ytd_from+')' : '')) : mtdLbl_(state.rrPlan);
     var tcard = document.getElementById(def.tblId).closest('.tcard');
     if (tcard) tcard.querySelector('.card-ttl').textContent = ({gb:'Gross Bookings',nr:'Net Revenues',fvm:fvmLabel_()}[def.key]) + ' — ' + periodLbl;
   });
@@ -4068,7 +4080,7 @@ function recomputeB2B_() {
   _b2bArgs = { raw: rawO, dm: _b2bDateModel, vDate: state_b2b.viewDate, pai: gl_pai, pro: gl_pro, ch: gl_ch, mkt: _b2bMarket, comp: compSrc };
   state_b2b.data       = computeB2B_(rawO, 'nr', _b2bDateModel, state_b2b.viewDate, gl_pai, gl_pro, gl_ch, _b2bMarket, 'daily', compSrc);
   state_b2b.allMetrics = computeAllB2B_(rawO, _b2bDateModel, state_b2b.viewDate, gl_pai, gl_pro, gl_ch, _b2bMarket, gran, compSrc);
-  var rrB2b = rawO['b2b_runrate_' + _b2bDateModel], plan = mtdRRPlan_(rrB2b, rrB2b, state_b2b.viewDate);
+  var rrB2b = rawO['b2b_' + mtdSrc_() + '_' + _b2bDateModel], plan = mtdRRPlan_(rrB2b, rrB2b, state_b2b.viewDate);
   var rawRR = plan.on ? b2bRawRR_(rawO, _b2bDateModel, plan, state_b2b.viewDate) : null;
   state_b2b.rrPlan = plan; _b2bArgs.rawRR = rawRR; _b2bArgs.end = plan.end;
   if (rawRR) state_b2b.allMetrics = mtdRRMerge_(state_b2b.allMetrics, computeAllB2B_(rawRR, _b2bDateModel, plan.end, gl_pai, gl_pro, gl_ch, _b2bMarket, gran, compSrc));
@@ -4848,7 +4860,7 @@ function renderB2BMetrics(all) {
     var tblGroupsB2b = (gl_tbl_period === 'ytd' && d.groups_ytd) ? d.groups_ytd : d.groups;
     renderGroupedTableB2B_(def.tblId, tblGroupsB2b);
     mtdLabels_(def, d, state_b2b.rrPlan, {gb:'Gross Bookings',nr:'Net Revenue',fvm:fvmLabel_()}[def.key]);
-    var periodLblB2b = gl_tbl_period === 'ytd' ? ('YTD' + (state_b2b.rrPlan && state_b2b.rrPlan.on ? ' + RR' : '') + (d.ytd_from ? ' ('+d.ytd_from+')' : '')) : mtdLbl_(state_b2b.rrPlan);
+    var periodLblB2b = gl_tbl_period === 'ytd' ? ('YTD' + (state_b2b.rrPlan && state_b2b.rrPlan.on ? ' + ' + mtdShort_() : '') + (d.ytd_from ? ' ('+d.ytd_from+')' : '')) : mtdLbl_(state_b2b.rrPlan);
     var tcardB2b = document.getElementById(def.tblId).closest('.tcard');
     if (tcardB2b) tcardB2b.querySelector('.card-ttl').textContent = ({gb:'Gross Bookings',nr:'Net Revenue',fvm:fvmLabel_()}[def.key]) + ' — ' + periodLblB2b;
   });
@@ -6011,7 +6023,7 @@ function flowRegionRaw_(regionKey){
   }
   function f(arr){ return (arr||[]).filter(function(r){ return getRegion_(r.pais)===regionKey && keep(r); }); }
   return { actuals:_orgRows_(f(_rawB2BC.actuals), orgT), actuals_ly:f(_rawB2BC.actuals_ly),
-           budget:f(_rawB2BC.budget), runrate:f(_rawB2BC.runrate), forecast:f(_rawB2BC.forecast), meta:_rawB2BC.meta };
+           budget:f(_rawB2BC.budget), runrate:f(_rawB2BC.runrate), lastrunrate:f(_rawB2BC.lastrunrate), forecast:f(_rawB2BC.forecast), meta:_rawB2BC.meta };
 }
 // ── Tier de partner: viaja inline en cada fila (campo "tier", desde
 // raw.comdev_cartera_b2b2c_historic.estatus_tier, ver daily_sync.py) — ya no
@@ -6028,6 +6040,25 @@ var FLOW_COMP = {
 };
 var _flowMonth = null;          // 'YYYY-MM'
 var _flowComp  = 'budget';      // 'budget' | 'runrate' | 'ly'
+// Baseline del Flow (Antonella, 2026-12-22): con qué se completan los días y meses sin reales, 'runrate' (vigente) o
+// 'lastrunrate' (la ronda anterior). Lo usan los gráficos del FY y sus tablas (flProjRows_) y también las slides de Ownia
+// (public/daily-flow-*.js). No cambia el Goal "Run Rate". Default: Run Rate.
+var _flowBase  = 'runrate';
+function flProjRows_(sub){ return (sub[_flowBase]||[]).concat(sub[_flowBase+'_fy_rest']||[]); }
+function flProjLbl_(){ return _flowBase==='lastrunrate' ? 'Last Run Rate' : 'Run Rate'; }
+// El LRR tiene que llegar a marzo (los JSON viejos no traían ene–mar): si no, la opción queda apagada en vez de mostrar meses en cero
+function flLrrOk_(){ if(!_rawB2BC) return false; var L=_rawB2BC.meta.last_actuals_date, mar=(+flFyStart_(L).substring(0,4)+1)+'-03';
+  var o=_rawB2BC._dirOrig||{};   // sin el filtro de director
+  return [o.lastrunrate||_rawB2BC.lastrunrate, o.lastrunrate_fy_rest||_rawB2BC.lastrunrate_fy_rest].some(function(a){ return (a||[]).some(function(r){ return r.fecha.substring(0,7)===mar; }); }); }
+function flSyncBase_(){ var s=document.getElementById('flow-base'); if(!s) return; var ok=flLrrOk_();
+  if(!ok) _flowBase='runrate';
+  s.options[1].disabled=!ok; s.options[1].title=ok?'':'Disponible después del próximo "Actualizar reales"'; s.value=_flowBase; }
+// OC contable (flow_oc) con el Baseline elegido: con LRR, los meses sin cerrar del baseline salen del escenario 'lrr'
+function flOcLrrOk_(){ var oc=_rawB2BC.flow_oc||{}, cl=oc.actual_months||[]; return _flowBase==='lastrunrate' && (oc.rows||[]).some(function(r){ return r[1]==='lrr' && cl.indexOf(r[0].substring(0,7))<0; }); }
+function flOcRows_(oc){ if(!flOcLrrOk_()) return oc.rows||[];
+  var cl={}, out=[]; (oc.actual_months||[]).forEach(function(m){ cl[m]=1; });
+  oc.rows.forEach(function(r){ var c=cl[r[0].substring(0,7)]; if(r[1]==='lrr'){ if(!c) out.push([r[0],'bl',r[2],r[3]]); } else if(r[1]!=='bl' || c) out.push(r); });
+  return out; }
 var _flowPrinting = false;      // true mientras se genera el PDF (window.print) — sin caps de filas
 
 // comparison array + field name for the current goal source
@@ -6114,7 +6145,7 @@ function flowH1_(monthly){ var b=0,g=0; monthly.forEach(function(m){b+=m.v;g+=m.
 
 // Portada "B2B2C Monthly Performance" (pedido 2026-10-23): las 12 barras del FY (abr→mar),
 // independiente del mes elegido arriba. v = actuals hasta el último día con datos
-// (meta.last_actuals_date); p = proyección Run Rate de los días/meses que faltan (runrate diario
+// (meta.last_actuals_date); p = proyección Run Rate (o Last Run Rate: selector Baseline, flProjRows_) de los días/meses que faltan (runrate diario
 // hasta dic + runrate_fy_rest mensual ene–mar, ver agg_budget(fy_rest=True) en daily_sync.py).
 // El mes en curso va completo: actual MTD + Run Rate del resto del mes. En ene–mar los actuals
 // abr–dic vienen de actuals_fy_rest (mensual; el bloque actuals arranca el 1-ene). bud = Goal del mes
@@ -6145,7 +6176,7 @@ function flowFY12_(subRaw, metricKey, compKey){
   function add(o,m,v){ if(inFY[m]) o[m]=(o[m]||0)+(v||0); }
   var A={}, Y={}, P={}, G={}, LYv={}, SA={f:{},h:{},t:{}}, SP={f:{},h:{},t:{}};
   (subRaw.actuals||[]).concat(subRaw.actuals_fy_rest||[]).forEach(function(r){ if(r.fecha>L) return; var m=r.fecha.substring(0,7); add(A,m,r[MF]); add(Y,m,_yv_(r,MF)); add(SA[flSeg_(r)],m,r[MF]); });
-  (subRaw.runrate||[]).concat(subRaw.runrate_fy_rest||[]).forEach(function(r){ if(r.fecha>L){ var m=r.fecha.substring(0,7); add(P,m,r[BF]); add(SP[flSeg_(r)],m,r[BF]); } });
+  flProjRows_(subRaw).forEach(function(r){ if(r.fecha>L){ var m=r.fecha.substring(0,7); add(P,m,r[BF]); add(SP[flSeg_(r)],m,r[BF]); } });
   // LY nominal (sin organic, como en flowMonthly_): actuals_ly + actuals del año calendario en
   // curso (ene–mar del FY anterior), corridos +1 año. lyMax = último día con LY real.
   var base=b2bcRaw_()||_rawB2BC, lyMax='';
@@ -6185,7 +6216,7 @@ function flowFY12OC_(compKey){
   var months=[]; for(var i=0;i<12;i++){ var mm=(3+i)%12+1, yy=fy0+(i>=9?1:0); months.push(yy+'-'+(mm<10?'0':'')+mm); }
   var closed={}; (oc.actual_months||[]).forEach(function(m){ closed[m]=1; });
   var T={bl:{},bg:{},rr:{},ly:{}};
-  (oc.rows||[]).forEach(function(r){ var f=r[0], e=r[1], v=r[3], m=(e==='ly') ? (+f.substring(0,4)+1)+f.substring(4,7) : f.substring(0,7);
+  flOcRows_(oc).forEach(function(r){ var f=r[0], e=r[1], v=r[3], m=(e==='ly') ? (+f.substring(0,4)+1)+f.substring(4,7) : f.substring(0,7);
     if(T[e]) T[e][m]=(T[e][m]||0)+v; });
   var G = compKey==='ly' ? T.ly : compKey==='runrate' ? T.rr : T.bg;
   var r2=function(x){ return Math.round(x*100)/100; };
@@ -6550,7 +6581,7 @@ function flowOCH2Data_(cmp){
   for(var i=6;i<12;i++){ var mm=(3+i)%12+1; h2m[(fy0+(i>=9?1:0))+'-'+(mm<10?'0':'')+mm]=1; }
   function mOf(r){ return r[1]==='ly' ? (+r[0].substring(0,4)+1)+r[0].substring(4,7) : r[0].substring(0,7); }
   (oc.rows||[]).forEach(function(r){ if(r[1]===ge && h2m[mOf(r)]) hasG[mOf(r)]=1; });
-  (oc.rows||[]).forEach(function(r){ var m=mOf(r); if(!hasG[m]) return; var k=flowOCRegion_(r[2]), x=R[k]=R[k]||{base:0,goal:0};
+  flOcRows_(oc).forEach(function(r){ var m=mOf(r); if(!hasG[m]) return; var k=flowOCRegion_(r[2]), x=R[k]=R[k]||{base:0,goal:0};
     if(r[1]==='bl') x.base+=r[3]; else if(r[1]===ge) x.goal+=r[3]; });
   return R;
 }
@@ -6639,11 +6670,11 @@ function flowKpiCards_(subRaw, activeMetric, compKey){
 function flLogo_(){ return '<div class="fl-logo"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>'; }
 function flHead_(title, brand){ return '<div class="fl-head"><div class="fl-title">'+title+'</div><div class="fl-brand">'+(brand||flLogo_())+'</div></div><div class="fl-rule"></div>'; }
 function flLegend_(goalLbl, withProj, actLbl, projLbl){ return '<div class="fl-legend"><span><i style="background:#5626e9"></i>'+(withProj?(actLbl||'Actual'):'Baseline')+'</span>'
-  +(withProj?'<span><i style="background:rgba(86,38,233,.35)"></i>'+(projLbl||'Proyección (Run Rate)')+'</span>':'')
+  +(withProj?'<span><i style="background:rgba(86,38,233,.35)"></i>'+(projLbl||'Proyección ('+flProjLbl_()+')')+'</span>':'')
   +'<span><i style="background:#c9c9d6"></i>'+(goalLbl||'Goal')+'</span></div>'; }
 // Leyenda de la portada OC con NR abierto en Farming / Hunting / TBD (ver FL_SEG_).
 function flLegendSeg_(goalLbl){ return '<div class="fl-legend">'+FL_SEG_.map(function(g){ return '<span><i style="background:'+g.c+'"></i>'+g.lbl+'</span>'; }).join('')
-  +'<span><i style="background:#c9c9d6"></i>'+(goalLbl||'Goal')+'</span><span style="font-style:italic">tono claro = proyección (Run Rate)</span></div>'; }
+  +'<span><i style="background:#c9c9d6"></i>'+(goalLbl||'Goal')+'</span><span style="font-style:italic">tono claro = proyección ('+flProjLbl_()+')</span></div>'; }
 // lblPre: texto antes del comparador (default 'FYTD vs '); sm: versión compacta (3 apilados en la portada)
 function flH1box_(h1, compShort, lblPre, sm){ var p=h1.goal!==0?h1.base/h1.goal*100:null, ok=h1.base>=h1.goal;   // Actual / Target, como las cards
   return '<div class="fl-h1box'+(sm?' sm':'')+'"><div class="h-lbl">'+(lblPre||'FYTD vs ')+(compShort||'Target')+'</div><div class="h-val'+(ok?'':' warn')+'">'+flFmt_(h1.base)+(ok?' ✓':' !')+'</div><div class="h-tgt">Tgt: '+flFmt_(h1.goal)+' ('+(p==null?'—':p.toFixed(1)+'%')+')</div></div>'; }
@@ -6717,7 +6748,7 @@ function flowBuildSlide_(def, idx){
         // portada OC sin las cajitas H1/H2/FY: el H2 va en la tabla YTD | H2 (flowOCCoverTables_, pedido 2026-10-26)
         boxes=isOC ? '' : '<div style="display:flex;flex-direction:column;gap:4px">'+flH1box_(hv.h1,cmpShort,'H1 vs ',true)
           +flH1box_(hv.h2,cmpShort,'H2 (Act+Proy) vs ',true)+flH1box_(hv.fy,cmpShort,fyL+' (Act+Proy) vs ',true)+'</div>';
-        legend=(mk==='oc') ? flLegend_(cmpLbl,true,'Actual cerrado (contable)','Run Rate contable') : isOC ? flLegendSeg_(cmpLbl) : flLegend_(cmpLbl,true);
+        legend=(mk==='oc') ? flLegend_(cmpLbl,true,'Actual cerrado (contable)',(flOcLrrOk_()?'Last Run Rate':'Run Rate')+' contable') : isOC ? flLegendSeg_(cmpLbl) : flLegend_(cmpLbl,true);
       } else {
         mon=flowWeekly8_(sub,mk,cmp,vDate); boxes=flWkBox_(mon); legend=flLegend_(cmpLbl);
       }
@@ -7017,6 +7048,7 @@ function flowBuild_(){
   if(_flowBuilt) return true;
   if(!_rawB2BC || !_rawB2BC.meta){ return false; }
   if(!_flowMonth) _flowMonth=_rawB2BC.meta.last_actuals_date.substring(0,7);
+  flSyncBase_();
   var track=document.getElementById('flow-track');
   var jump=document.getElementById('flow-jump');
   var html='', opts='';
@@ -7904,6 +7936,7 @@ function flowRebuild_(){
   if(flowBuild_()){ flowScale_(); flowFitB2BTables_(); flowDrawAllCharts_(); }
 }
 function flowSetMonth_(v){ _flowMonth=v; flowRebuild_(); }
+function flowSetBase_(v){ _flowBase=(v==='lastrunrate')?'lastrunrate':'runrate'; flowRebuild_(); }
 function flowSetComp_(v){ _flowComp=v; flowRebuild_(); _syncOrganicUI_(); }
 function flowDrawCharts_(idx){
   if(_flowDrawn[idx]) return;

@@ -416,6 +416,26 @@ test('Hub (módulo real): goal Run Rate (rrSource rrv) = reales + RR vigente y L
   assert.equal(gb('lrr', 'lastRunRate'), 100 + 160 * 6 / 5);   // LRR a TC LRR → TC Budget
 });
 
+test('Hub (módulo real): Baseline Actuals + Last Run Rate (baselineSource lrr) = reales hasta el último cerrado inclusive + LRR después, también con Organic', async () => {
+  const { buildHubCanonicals } = require('../server/pnl-consolidador');
+  const p0 = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: null, pnlCanon: () => null });
+  const corte = evalEn(p0, 'LAST_ACTUALS_YM'), sig = evalEn(p0, 'nextMonth_(LAST_ACTUALS_YM)');
+  const m = +corte.slice(5), m2 = +sig.slice(5);
+  const r = (sc, mes, v, lob = 'B2B') => [sc, 'FY27', mes, 'Brazil', lob, lob === 'B2B' ? 'MAY' : 'B2C', 'Air', 'GB NAC', 'Gross Bookings', 'Gross Bookings', v];
+  // el ACT de conso trae el Run Rate en los meses sin cerrar (200); el LRR también tiene el mes cerrado (999), que no debe entrar
+  const { canon: hub } = buildHubCanonicals({ version: 1, cols: COLS_HUB, rows: [r('ACT', m, 100), r('ACT', m2, 200), r('LRR', m, 999), r('LRR', m2, 160), r('ACT', m2, 70, 'B2C')] },
+    { ultimoCerrado: `${corte}-01`, ajustes: SIN_AJ });
+  const tc = (v) => Object.fromEntries([corte, sig].map((k) => ['brasil\u00a7' + k, v]));
+  const fx = { actuals: tc(5), budget: tc(4), forecast: tc(5), lrr: tc(6), rr: tc(5) };
+  const p = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: null, pnlCanon: () => ({ canon: {}, hub, modificado: 1, fx, fxVersion: 1 }) });
+  const gb = (bl, organic = '', lob = 'b2b') => JSON.parse(evalEn(p, `(function () { var e = getAllData({ lob: '${lob}', goal: 'budget', baselineSource: '${bl}', organic: '${organic}', desde: '2026-04', hasta: '2027-03' }).evo;
+    var g = e.metrics.filter(function (x) { return x.id === 'gb'; })[0]; return JSON.stringify(['${corte}', '${sig}'].map(function (ym) { return g.actuals[e.periods.indexOf(ym)]; })); })()`));
+  assert.deepEqual(gb('baseline'), [100, 200]);
+  assert.deepEqual(gb('lrr'), [100, 160]);
+  assert.deepEqual(gb('lrr', 'budget'), [100 * 5 / 4, 160 * 6 / 4]);   // real a TC Actuals, LRR al TC de su ronda
+  assert.equal(gb('lrr', '', 'b2c')[1], 70, 'un LoB que el LRR no trae conserva el baseline');
+});
+
 test('Hub (módulo real): getSlidesEvo con rrSource lrr trae el Last Run Rate en runRate (Flow Run Rate 99%), también con Organic', async () => {
   const { buildHubCanonicals } = require('../server/pnl-consolidador');
   const p0 = new GasProject(hubConso, { gasRoot: config.GAS_ROOT, secrets: {}, log: () => {}, fileStore: null, pnlCanon: () => null });

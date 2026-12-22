@@ -1592,7 +1592,7 @@ def agg_budget(df: pd.DataFrame, fy_rest: bool = False) -> pd.DataFrame:
     tope de fecha en varios lugares). fy_rest=True: los meses del AÑO FISCAL que quedan fuera de ese
     recorte (ene-mar del año que viene; si estamos en ene-mar, abr-dic del anterior — los actuals de
     esos meses van en actuals_fy_rest), a grano
-    MENSUAL (fecha = 1ro de mes) -> claves budget_fy_rest / runrate_fy_rest, que solo usa el gráfico
+    MENSUAL (fecha = 1ro de mes) -> claves budget_fy_rest / runrate_fy_rest / lastrunrate_fy_rest, que solo usa el gráfico
     de 12 meses (actuals + proyección Run Rate) de la portada "B2B2C Monthly Performance" del Flow."""
     df = df.copy()
     f = _parse_fecha_budget(df["fecha"])
@@ -2484,6 +2484,7 @@ df_okr_rr       = agg_okr_stage_nr(df_b2bc_rr)
 df_b2b_rr_gd_agg = agg_b2b_budget(df_b2b_rr_gd)   if not df_b2b_rr_gd.empty        else pd.DataFrame()
 df_b2b_rr_ri_agg = agg_b2b_budget(df_b2b_rr_ri)   if not df_b2b_rr_ri.empty        else pd.DataFrame()
 df_b2bc_lrr_agg   = agg_budget(df_b2bc_lrr)        if not df_b2bc_lrr.empty         else pd.DataFrame()
+df_lrr_fy_rest    = agg_budget(df_b2bc_lrr, fy_rest=True) if not df_b2bc_lrr.empty else pd.DataFrame()   # Baseline "Actuals + Last Run Rate" del Flow
 df_b2b_lrr_gd_agg = agg_b2b_budget(df_b2b_lrr_gd)  if not df_b2b_lrr_gd.empty       else pd.DataFrame()
 df_b2b_lrr_ri_agg = agg_b2b_budget(df_b2b_lrr_ri)  if not df_b2b_lrr_ri.empty       else pd.DataFrame()
 df_forecast_b2bc    = agg_forecast_b2bc(df_forecast_ri)  # B2B2C: RI == GD, misma base
@@ -2693,6 +2694,7 @@ b2bc_payload = {
     "flow_oc":    _flow_oc,   # OC B2B2C mensual (contable), slide "Monthly Performance — OC" del Flow
     "budget_fy_rest":  to_compact(df_bud_fy_rest) if not df_bud_fy_rest.empty else {"cols": [], "rows": []},
     "runrate_fy_rest": to_compact(df_rr_fy_rest)  if not df_rr_fy_rest.empty  else {"cols": [], "rows": []},
+    "lastrunrate_fy_rest": to_compact(df_lrr_fy_rest) if not df_lrr_fy_rest.empty else {"cols": [], "rows": []},
     "okr_budget":  to_compact(df_okr_bud),   # NR por mes x stage, FY completo -> okr_builder.py
     "okr_runrate": to_compact(df_okr_rr),
     "unique_buyers":       to_compact(df_unique_buyers) if not df_unique_buyers.empty else {"cols": [], "rows": []},
