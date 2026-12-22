@@ -59,6 +59,7 @@ const { consultarComisionesPq } = require('./html-world-comisiones-pq');
 const { armarVentaPq } = require('./html-world-venta-pq');
 const parquetStore = require('./parquet-store');
 const { onePagerSemanal, cargar: cargarOnePagerDaily } = require('./html-world-onepager');
+const { semanal: semanalHtmlWorld, cargarJson: cargarJsonSemanal } = require('./html-world-semanal');
 const { embudoPage } = require('./embudo-b2b-page');
 const { embudoApi, loadData: loadEmbudo, pagosSemanal } = require('./embudo-b2b');
 const { fixedCostPage, sinAccesoPage } = require('./fixed-cost-page');
@@ -841,6 +842,19 @@ function createApp(opts = {}) {
         } catch (e) {
           log({ level: 'error', msg: 'html-world venta (Parquet)', error: e.message });
           return sendJson(res, 503, { error: 'No se pudo armar Venta por viaje: ' + e.message });
+        }
+      }
+      if (sub === 'semanal') {
+        // Pestaña Semanal: tabla de KPIs semanal / mensual del canal HTML + highlights (misma data diaria del One Pager)
+        try {
+          const p = url.searchParams;
+          const prep = cargarOnePagerDaily(fileStore);
+          const out = prep ? semanalHtmlWorld(prep, { base: p.get('base'), pais: p.get('pais'), modo: p.get('modo'), periodos: p.get('periodos') }, { semanal: cargarJsonSemanal(fileStore, 'semanal_html.json'), recurrencia: cargarJsonSemanal(fileStore, 'recurrencia_b2b.json') })
+            : { disponible: false, motivo: 'falta daily_b2b_data.json en el almacén (lo sube "Actualizar reales")' };
+          return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
+        } catch (e) {
+          log({ level: 'error', msg: 'html-world semanal', error: e.message });
+          return sendJson(res, 500, { error: 'No se pudo armar la pestaña Semanal: ' + e.message });
         }
       }
       if (sub === 'onepager-semanal') {

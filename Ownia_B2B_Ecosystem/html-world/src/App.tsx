@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { VentaTab, PnlContableTab, VentaFilterPanel, VentaQuickBar, EvolFilterPanel, EvolCards, EvolMarketTable, useVenta, setVentaRaw, loadVentaDev, parseTab1Query, ventaChips } from './Venta.tsx';
 import { QSelect } from './QuickBar.tsx';
+import { SemanalTab } from './Semanal.tsx';
+import { QueryMode, queryModeToggle } from './QueryMode.tsx';
 import { OnePagerSemanal, OnePagerBar, parseOnePagerQuery, onePagerPatch } from './OnePagerSemanal.tsx';
 import { ComisionesDetalle, parseComisionesQuery, comisionesPatch, comisionesReset } from './Comisiones.tsx';
 import { ProductoTab, ProductoFilterPanel, ProductoQuickBar, useProducto, setProductoRaw, productoActiveCount, parseProductoQuery } from './Producto.tsx';
@@ -9745,6 +9747,7 @@ export default function App() {
     { id: 5, label: '5. Ejecutivos (KAM)', icon: UserCheck },
     { id: 6, label: '6. Comisiones', icon: Percent },
     { id: 7, label: '7. One Pager país', icon: FileText },
+    { id: 10, label: 'Semanal', icon: FileText },
     { id: 0, label: 'Copiloto B2B', icon: Sparkles, isHome: true },
   ];
 
@@ -9986,7 +9989,13 @@ export default function App() {
               despegar
             </span>
             <span className={`w-px h-[18px] ${darkMode ? 'bg-slate-700' : 'bg-slate-300'}`} />
-            <span className={`text-[11px] font-medium tracking-wide whitespace-nowrap ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+            <span
+              onClick={queryModeToggle}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); queryModeToggle(); } }}
+              className={`qm-toggle text-[11px] font-medium tracking-wide whitespace-nowrap ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}
+            >
               B2B · Canal HTML
             </span>
 
@@ -10011,6 +10020,7 @@ export default function App() {
                     <button onClick={() => go(9)} className={pill(activeTab === 9)}>Recurrencia</button>
                     <button onClick={() => go(6)} className={pill(activeTab === 6)}>Comisiones</button>
                     <button onClick={() => go(0)} className={pill(activeTab === 0)}>Copiloto B2B</button>
+                    <button onClick={() => go(10)} className={pill(activeTab === 10)}>Semanal</button>
                     <div className="relative">
                       <button onClick={() => setOtrosOpen((v) => !v)} className={pill(otrosActive)}>
                         Otros ▾
@@ -10080,7 +10090,7 @@ export default function App() {
               producto.reset();
               recurrencia.reset();
             }}
-            quickKeys={activeTab === 8 || activeTab === 9 ? [] : activeTab === 1 || activeTab === 6 || activeTab === 7 ? ['country'] : ['country', 'metric']}
+            quickKeys={activeTab === 8 || activeTab === 9 ? [] : activeTab === 1 || activeTab === 6 || activeTab === 7 || activeTab === 10 ? ['country'] : ['country', 'metric']}
             quick={activeTab === 9
               ? <RecurrenciaQuickBar recurrencia={recurrencia} darkMode={darkMode} />
               : activeTab === 8
@@ -10217,6 +10227,9 @@ export default function App() {
         )}
         {/* TAB 7: ONE PAGER POR PAÍS */}
         {activeTab === 7 && <OnePagerSemanal base={HW_BASE} country={selectedCountry} darkMode={darkMode} />}
+        <QueryMode tab={({ 7: 'onepager', 8: 'producto', 9: 'recurrencia', 6: 'comisiones', 0: 'copiloto', 10: 'semanal', 1: 'venta', 2: 'agencias', 3: 'pagos', 4: 'quesevende', 5: 'kam' } as Record<number, string>)[activeTab] || 'onepager'} darkMode={darkMode} />
+        {/* TAB 10: SEMANAL COMERCIAL */}
+        {activeTab === 10 && <SemanalTab base={HW_BASE} country={selectedCountry} darkMode={darkMode} />}
       </main>
     </div>
     </>

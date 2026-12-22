@@ -28,3 +28,7 @@ if (!process.env.HTML_WORLD_JSON && require('fs').existsSync(hwDev)) process.env
 //   py html_world_sync.py --venta --parquet-dir ../Ownia_B2B_Ecosystem/_store/_pq_dev
 const pqDev = path.resolve(__dirname, '..', '_store', '_pq_dev');
 if (!process.env.HTML_WORLD_PARQUET_DIR && require('fs').existsSync(pqDev)) process.env.HTML_WORLD_PARQUET_DIR = pqDev;
+// Pestaña Semanal: semanal_html.json (+ recurrencia_b2b.json para Alta Frecuencia) en carpeta local hasta que estén en el _store. Se genera con (desde Daily_Dashboard/):
+//   py semanal_sync.py --out ../Ownia_B2B_Ecosystem/_store/_semanal_dev   (y copiar ahí recurrencia_b2b.json)
+const semanalDev = path.resolve(__dirname, '..', '_store', '_semanal_dev');
+if (!process.env.SEMANAL_DIR && require('fs').existsSync(path.join(semanalDev, 'semanal_html.json'))) process.env.SEMANAL_DIR = semanalDev;
