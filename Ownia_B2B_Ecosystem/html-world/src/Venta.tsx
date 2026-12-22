@@ -62,6 +62,7 @@ export function useVenta(base = '') {
   return { engine, S, patch, reset, viaje, setViaje, viajeCargando, viajeError, viajeDisponible };
 }
 
+import { QSelect, QSeg } from './QuickBar.tsx';
 import { norm, effectivePaises, paisesDeEncabezado, paisLabel, parseVentaQuery, parseTab1Query } from './filterParse.js';
 export { effectivePaises, paisesDeEncabezado, paisLabel, parseVentaQuery, parseTab1Query };
 
@@ -938,6 +939,32 @@ export const VentaFilterPanel = ({ venta, headerCountry, darkMode }) => {
         </FG>
       </div>
     </div>
+  );
+};
+
+// Filtros principales de Venta en la barra fija (el resto queda en "Más filtros")
+export const VentaQuickBar = ({ venta, darkMode }) => {
+  const { engine, S, patch } = venta;
+  if (!engine) return null;
+  const P = engine.periodOf(S);
+  const R = engine.ranges();
+  const atajos = [['mtd', 'Mes en curso'], ['fy', 'YTD fiscal'], ['ytd', 'Año ' + engine.curMonth().slice(0, 4)], ['y1', 'Año ' + (+engine.curMonth().slice(0, 4) - 1)], ['l12', 'Últimos 12 m']];
+  const actual = atajos.find(([k]) => R[k][0] === P.from && R[k][1] === P.to);
+  const kamOpts = engine.V.kams.filter((o) => S.dir === 'all' || engine.kamOfDir(o.k, S.dir));
+  return (
+    <>
+      <QSeg label="Vista" value={S.vista} onChange={(v) => patch({ vista: v })} darkMode={darkMode}
+        options={[{ value: 'gd', label: 'GD', title: 'Gestión: fecha de reserva' }, { value: 'ri', label: 'RI', title: 'Reconocimiento: fecha de consumo' }]} />
+      <QSeg label="Vs" value={S.comp} onChange={(v) => patch({ comp: v })} darkMode={darkMode}
+        options={[{ value: 'budget', label: 'BGT' }, { value: 'runrate', label: 'RR' }, { value: 'forecast', label: 'FC1' }]} />
+      <QSelect label="Período" darkMode={darkMode} disabled={!engine.hasMonthly} value={actual ? actual[0] : 'custom'}
+        onChange={(k) => { if (k !== 'custom') patch({ mDesde: R[k][0], mHasta: R[k][1] }); }}
+        options={[...(actual ? [] : [{ value: 'custom', label: 'Personalizado' }]), ...atajos.map(([k, l]) => ({ value: k, label: l }))]} />
+      <QSelect label="Producto" darkMode={darkMode} value={S.prod} defaultValue="all" onChange={(v) => patch({ prod: v })}
+        options={[{ value: 'all', label: 'Todos' }, ...engine.D.prods.map((p) => ({ value: p, label: p }))]} />
+      <QSelect label="KAM" darkMode={darkMode} value={S.kam} defaultValue="all" onChange={(v) => patch({ kam: v })}
+        options={[{ value: 'all', label: 'Todos' }, ...kamOpts.map((o) => ({ value: o.k, label: o.k === '__sin' ? 'Sin KAM' : o.k }))]} />
+    </>
   );
 };
 

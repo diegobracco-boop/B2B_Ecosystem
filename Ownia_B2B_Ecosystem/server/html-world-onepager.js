@@ -143,8 +143,16 @@ function onePagerSemanal(dailyJson, f = {}) {
     const ly = lyCubre ? kpis(suma(l - 364, fin - 364)) : null;
     const bCubre = bdias && l >= B.desde && fin <= B.hasta;
     const bgt = bCubre ? kpis(suma(l, fin, bdias)) : null;
+    // L4W: promedio de las 4 semanas previas en los mismos días de la semana (misma cantidad de días que la en curso)
+    const l4wCubre = R.desde != null && l - 28 >= R.desde;
+    let l4w = null;
+    if (l4wCubre) {
+      const t = vacio();
+      for (let k = 1; k <= 4; k++) { const a = suma(l - 7 * k, fin - 7 * k); if (a) for (let i = 0; i < 4; i++) t[i] += a[i]; }
+      l4w = kpis(t.map((x) => x / 4));
+    }
     semanas.push({ semana: semanaIso(l), desde: diso(l), hasta: diso(fin), parcial: enCurso, dias: fin - l + 1,
-      lyDesde: diso(l - 364), lyHasta: diso(fin - 364), act, ly, yoy: yoy(act, ly), bgt, vsBgt: vsBgt(act, bgt) });
+      lyDesde: diso(l - 364), lyHasta: diso(fin - 364), act, ly, yoy: yoy(act, ly), bgt, vsBgt: vsBgt(act, bgt), l4w, vsL4w: yoy(act, l4w) });
   }
 
   const corte = (m, keys) => keys.map((k) => {

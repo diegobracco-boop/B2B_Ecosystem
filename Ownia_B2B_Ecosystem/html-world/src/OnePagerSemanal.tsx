@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { ResponsiveContainer, ComposedChart, AreaChart, Area, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
+import { ResponsiveContainer, ComposedChart, AreaChart, Area, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend, LabelList } from 'recharts';
 
 // Estado compartido con la barra de búsqueda (App.tsx → parseOnePagerQuery)
 const opStore = { f: { baseDatos: 'gd', viaje: '', producto: '', metrica: 'gb' }, subs: new Set(), prods: [] as string[] };
@@ -130,6 +130,15 @@ export const OnePagerSemanal = ({ base, country, darkMode }) => {
                         </span>
                       ) : <span className={muted}>Budget s/d</span>}
                     </div>
+                    {(() => {
+                      const v = w && w.vsL4w ? w.vsL4w[k] : null;
+                      return (
+                        <div className="mt-1 text-xs flex items-center justify-between gap-2" title="Promedio de las 4 semanas previas, mismos días de la semana">
+                          <span className={muted}>vs L4W {w && w.l4w ? usd(w.l4w[k]) : ''}</span>
+                          {ok(v) ? <span className={`tabular-nums font-semibold ${v >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>{v >= 0 ? '+' : ''}{pct1(v * 100)}</span> : <span className={muted}>L4W s/d</span>}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -145,14 +154,14 @@ export const OnePagerSemanal = ({ base, country, darkMode }) => {
                   <div className="text-sm font-semibold mb-1">{l}</div>
                   <div className="h-56">
                     <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={serie(k)} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                      <ComposedChart data={serie(k)} margin={{ top: 18, right: 8, bottom: 0, left: 0 }}>
                         <CartesianGrid stroke={grid} vertical={false} />
                         <XAxis dataKey="sem" tick={{ fill: axis, fontSize: 11 }} axisLine={false} tickLine={false} />
                         <YAxis tick={{ fill: axis, fontSize: 11 }} axisLine={false} tickLine={false} width={48} tickFormatter={usd} />
                         <Tooltip contentStyle={tip} formatter={(v) => usd(v)} />
                         <Legend wrapperStyle={{ fontSize: 11 }} />
-                        <Bar dataKey="Actual" fill={C_ACT} radius={[3, 3, 0, 0]} />
-                        {conBgt && <Bar dataKey="Budget" fill={C_BGT} radius={[3, 3, 0, 0]} />}
+                        <Bar dataKey="Actual" fill={C_ACT} radius={[3, 3, 0, 0]}><LabelList dataKey="Actual" position="top" formatter={usd} style={{ fontSize: 9, fill: axis }} /></Bar>
+                        {conBgt && <Bar dataKey="Budget" fill={C_BGT} radius={[3, 3, 0, 0]}><LabelList dataKey="Budget" position="top" formatter={usd} style={{ fontSize: 9, fill: axis }} /></Bar>}
                         <Line type="monotone" dataKey="Año anterior" stroke={C_LY} strokeWidth={2.5} dot={{ r: 3, fill: C_LY }} connectNulls />
                       </ComposedChart>
                     </ResponsiveContainer>

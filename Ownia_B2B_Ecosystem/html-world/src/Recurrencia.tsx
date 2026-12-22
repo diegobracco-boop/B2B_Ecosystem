@@ -5,6 +5,7 @@ import React, { useState, useMemo, useCallback } from 'react';
 import { ResponsiveContainer, ComposedChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell, LabelList } from 'recharts';
 import './recurrencia.css';
 import { F, Seg, FG, MultiPick } from './Venta.tsx';
+import { QSelect, QSeg } from './QuickBar.tsx';
 import {
   createRecurrenciaEngine, DEFAULT_RSTATE, CORTES, CORTE_NAME, ESTADO_NAME, ORDEN_NAME, PAGE, NO_KAM, NO_DIR,
   recurrenciaChips, parseRecurrenciaQuery, semLbl, mesLbl,
@@ -276,5 +277,24 @@ export const RecurrenciaFilterPanel = ({ recurrencia, darkMode }) => {
         <MultiPick options={V.agOpts} value={S.ags} onChange={(v) => patch({ ags: v })} placeholder="Buscar agencia o código…" noun="agencias" />
       </FG>
     </div>
+  );
+};
+
+// Filtros principales de Recurrencia en la barra fija (el resto queda en "Más filtros")
+export const RecurrenciaQuickBar = ({ recurrencia, darkMode }) => {
+  const { engine, S, patch } = recurrencia;
+  if (!engine) return null;
+  const V = engine.V;
+  return (
+    <>
+      <QSeg label="Corte" value={S.corte} onChange={(v) => patch({ corte: v })} darkMode={darkMode}
+        options={CORTES.map((v) => ({ value: v, label: CORTE_NAME[v] }))} />
+      <QSelect label="Estado" darkMode={darkMode} value={S.estado} defaultValue={Object.keys(ESTADO_NAME)[0]} onChange={(v) => patch({ estado: v })}
+        options={Object.keys(ESTADO_NAME).map((v) => ({ value: v, label: ESTADO_NAME[v] }))} />
+      <QSelect label="País" darkMode={darkMode} value={S.pais} defaultValue="all" onChange={(v) => patch({ pais: v })}
+        options={[{ value: 'all', label: 'Todos' }, ...V.paises.map((p) => ({ value: p, label: p }))]} />
+      <QSelect label="KAM" darkMode={darkMode} value={S.kam} defaultValue="all" onChange={(v) => patch({ kam: v })}
+        options={[{ value: 'all', label: 'Todos' }, ...V.kams.map((o) => ({ value: o.k, label: o.k === NO_KAM ? 'Sin KAM' : o.k }))]} />
+    </>
   );
 };

@@ -41,3 +41,22 @@
 .vt .bl-more { margin: 6px 0 0 8px; }
 .vt .bl-empty { color: var(--text-3); padding: 16px 8px; font-size: 12px; }
 @media (max-width: 700px) { .vt .rk-row { grid-template-columns: minmax(0, 1fr) auto 54px; } .vt .rk-s { display: none; } }
+
+/* tortas de tipo de tarifa y proveedor (gateway) */
+.vt .cols1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 720px; }
+.vt .dnut { padding-bottom: 12px; }
+.vt .dnut h3 { margin-bottom: 8px; }
+.vt .dnut-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: center; }
+.vt .dnut-chart { height: 190px; }
+.vt .dnut-leg { display: flex; flex-direction: column; min-width: 0; }
+.vt .dnut-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 44px 54px; gap: 0 8px; align-items: baseline; padding: 5px 6px; border: 0; border-radius: 6px; background: none; text-align: left; width: 100%; }
+.vt button.dnut-row:not(:disabled):hover { background: var(--elevated); }
+.vt .dnut-row:disabled { cursor: default; }
+.vt .dnut-row.active { background: var(--primary-d); }
+.vt .dnut-row i { width: 9px; height: 9px; border-radius: 2px; align-self: center; }
+.vt .dnut-n { font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt .dnut-row.rest .dnut-n, .vt .dnut-row.rest .dnut-v { color: var(--text-3); font-weight: 500; }
+.vt .dnut-v { text-align: right; font-family: var(--mono); font-weight: 600; font-size: 12px; color: var(--text); }
+.vt .dnut-s { text-align: right; font-size: 11px; color: var(--text-3); }
+.vt .dnut-y { text-align: right; font-size: 11px; font-weight: 600; }
+@media (max-width: 700px) { .vt .dnut-body { grid-template-columns: minmax(0, 1fr); } .vt .dnut-s { display: none; } }

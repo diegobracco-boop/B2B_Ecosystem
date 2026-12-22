@@ -2,8 +2,10 @@
 // Un selector compacto con GB, peso y variación de cada uno; al elegir uno se ven sus rankings Top 10 con filtros cruzados. Todos los filtros viven en
 // el desplegable "Filtros" y en la barra de texto; acá no hay barra de filtros. El cálculo está en productoCore.js (sin React).
 import React, { useState, useMemo, useCallback } from 'react';
+import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts';
 import './producto.css';
 import { F, Yoy, Pp, Seg, FG, MultiPick } from './Venta.tsx';
+import { QSelect, QSeg } from './QuickBar.tsx';
 import {
   createProductoEngine, DEFAULT_PSTATE, METRIC_NAME, VISTA_NAME, PROD_NAME, TOP, TOP_MORE, NO_KAM, NO_CON, NO_DIR,
   productoChips, parseProductoQuery, paisLabel, mesLbl,
@@ -106,6 +108,48 @@ const Rank = ({ spec, share, more, setMore, onPick }: any) => {
   );
 };
 
+// Torta (donut) de una dimensión categórica chica: tipo de tarifa y proveedor (gateway). Click en una porción o en un renglón = filtro cruzado.
+const DONUT_COLORS = ['#6366f1', '#22d3ee', '#f59e0b', '#10b981', '#ec4899', '#a78bfa', '#f97316', '#84cc16', '#38bdf8', '#e879f9'];
+const Donut = ({ spec, share, onPick }: any) => {
+  const rows = [...spec.items, ...(spec.rest ? [spec.rest] : [])];
+  const data = rows.filter((r) => r.cy > 0).map((r) => ({ ...r, value: r.cy }));
+  const colorOf = (r) => (r.rest ? '#64748b' : DONUT_COLORS[Math.max(0, spec.items.findIndex((x) => x.key === r.key)) % DONUT_COLORS.length]);
+  const anyActive = spec.items.some((x) => x.active);
+  return (
+    <div className="card dnut">
+      <h3>{spec.title}</h3>
+      {!data.length ? <div className="bl-empty">Sin ventas para esta selección.</div> : (
+        <div className="dnut-body">
+          <div className="dnut-chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie data={data} dataKey="value" nameKey="label" innerRadius="58%" outerRadius="92%" paddingAngle={1} stroke="none" isAnimationActive={false}
+                  onClick={(d) => { if (d && !d.rest) onPick(spec.field, d.key); }}>
+                  {data.map((r) => <Cell key={r.key} fill={colorOf(r)} fillOpacity={anyActive && !r.active ? 0.3 : 1} cursor={r.rest ? 'default' : 'pointer'} />)}
+                </Pie>
+                <Tooltip formatter={(v, n, it) => [F.moneyFull(v) + ' · ' + F.pctShare(it.payload.sc) + (it.payload.noYoy ? '' : ' · ' + (it.payload.ly > 0 ? (((it.payload.cy / it.payload.ly) - 1) * 100 >= 0 ? '+' : '') + (((it.payload.cy / it.payload.ly) - 1) * 100).toFixed(1) + '% vs LY' : 'sin LY')), n]} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="dnut-leg">
+            {rows.map((it) => (
+              <button key={it.key} type="button" className={'dnut-row' + (it.active ? ' active' : '') + (it.rest ? ' rest' : '')} disabled={!!it.rest} aria-pressed={!!it.active}
+                title={it.label + ': ' + F.moneyFull(it.cy) + ' · ' + F.pctShare(it.sc) + ' del total' + (it.noYoy ? '' : ' (año anterior ' + F.moneyFull(it.ly) + ')')}
+                onClick={() => onPick(spec.field, it.key)}>
+                <i style={{ background: colorOf(it) }} />
+                <span className="dnut-n">{it.label}</span>
+                <span className="num dnut-v">{share ? F.pctShare(it.sc) : F.money(it.cy)}</span>
+                <span className="num dnut-s">{share ? '' : F.pctShare(it.sc)}</span>
+                <span className="dnut-y">{it.noYoy ? null : share ? <Pp sc={it.sc} sl={it.sl} hasBase={it.sl > 0} /> : <Yoy cy={it.cy} ly={it.ly} />}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 // ---------------------------------------------------------------------------
 // Vista Producto
 // ---------------------------------------------------------------------------
@@ -167,6 +211,11 @@ export const ProductoTab = ({ producto, darkMode }) => {
             {view.lists.map((spec) => <Rank key={spec.id} spec={spec} share={share} more={!!more[spec.id]} setMore={setMore} onPick={pick} />)}
           </div>
         )}
+      {!view.empty && view.donuts && view.donuts.length > 0 && (
+        <div className={view.donuts.length === 1 ? 'cols1' : 'cols2'} style={{ marginTop: 16 }}>
+          {view.donuts.map((spec) => <Donut key={spec.id} spec={spec} share={share} onPick={pick} />)}
+        </div>
+      )}
     </>
   );
 };
@@ -264,5 +313,27 @@ export const ProductoFilterPanel = ({ producto, darkMode }) => {
       </FG>
       </> : null}
     </div>
+  );
+};
+
+// Filtros principales de Producto en la barra fija (el resto queda en "Más filtros")
+export const ProductoQuickBar = ({ producto, darkMode }) => {
+  const { engine, S, patch } = producto;
+  const opt = useMemo(() => (engine ? engine.options(S) : null), [engine, S.mes]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!engine || !opt) return null;
+  const kamOpts = engine.kamOpts(S);
+  return (
+    <>
+      <QSelect label="Producto" darkMode={darkMode} value={S.pprod} onChange={(v) => patch({ pprod: v })} options={opt.productos.map((o) => ({ value: o.value, label: o.label }))} />
+      <QSeg label="Vista" value={S.vista} onChange={(v) => patch({ vista: v })} darkMode={darkMode}
+        options={[{ value: 'gd', label: 'GD', title: 'Gestión: fecha de reserva' }, { value: 'ri', label: 'RI', title: 'Reconocimiento' }]} />
+      <QSeg label="Métrica" value={S.metric} onChange={(v) => patch({ metric: v })} darkMode={darkMode}
+        options={[{ value: 'gb', label: 'GB' }, { value: 'nr', label: 'NR' }, { value: 'fvm', label: 'FVM' }]} />
+      <QSelect label="Mes" darkMode={darkMode} value={S.mes} onChange={(v) => patch({ mes: v })} options={opt.meses.map((o) => ({ value: o.value, label: o.label }))} />
+      <QSelect label="Mercado" darkMode={darkMode} value={S.ppais} defaultValue="all" onChange={(v) => patch({ ppais: v })}
+        options={[{ value: 'all', label: 'Todos' }, ...opt.paises.map((p) => ({ value: p, label: paisLabel(p) }))]} />
+      <QSelect label="KAM" darkMode={darkMode} value={S.kam} defaultValue="all" onChange={(v) => patch({ kam: v })}
+        options={[{ value: 'all', label: 'Todos' }, ...kamOpts.map((o) => ({ value: o.k, label: o.k === NO_KAM ? 'Sin KAM' : o.k }))]} />
+    </>
   );
 };

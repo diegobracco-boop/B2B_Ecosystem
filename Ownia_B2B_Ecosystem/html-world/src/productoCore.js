@@ -26,7 +26,7 @@ export const PKG_GRP = {
   hotels: ['hoteles'], flights: ['vuelos'], cars: ['autos'], insurance: ['asistencia al viajero'], rentals: ['alquileres'],
   ds: ['universal', 'disney', 'excursiones', 'traslados', 'seaworld', 'espectaculos', 'busch gardens', 'tickets'],
 };
-const PKG_CROSS = { hotels: ['cad', 'dc', 'ho'], flights: ['air', 'route', 'vdc'], ds: ['ti', 'ddc', 'ac'], cars: ['ent', 'grp', 'odc'], insurance: ['ent', 'grp', 'odc'], rentals: ['ent', 'grp', 'odc'] };
+const PKG_CROSS = { hotels: ['cad', 'dc', 'ho', 'ta', 'pv'], flights: ['air', 'route', 'vdc', 'ta'], ds: ['ti', 'ddc', 'ac', 'pv'], cars: ['ent', 'grp', 'odc'], insurance: ['ent', 'grp', 'odc'], rentals: ['ent', 'grp', 'odc'] };
 
 export const DEFAULT_PSTATE = {
   vista: 'gd', metric: 'gb', pprod: 'hotels', mes: '', ppais: 'all', pdest: 'all',
@@ -35,8 +35,9 @@ export const DEFAULT_PSTATE = {
   pkg: false,    // sumar a cada producto su parte dentro de Packages General (Hoteles + Hoteles en paquetes, etc.)
   // filtros cruzados (nombre del valor elegido o null): Hoteles → cad, dc, ho · Flights → air, route, vdc · Dest. Serv. → ti, ddc, ac · resto → ent, grp, odc
   cad: null, dc: null, ho: null, air: null, route: null, vdc: null, ti: null, ddc: null, ac: null, ent: null, grp: null, odc: null,
+  ta: null, pv: null,   // tipo de tarifa (Hoteles y Flights) y proveedor / gateway (Hoteles y Dest. Serv.)
 };
-export const CROSS_KEYS = ['cad', 'dc', 'ho', 'air', 'route', 'vdc', 'ti', 'ddc', 'ac', 'ent', 'grp', 'odc'];
+export const CROSS_KEYS = ['cad', 'dc', 'ho', 'air', 'route', 'vdc', 'ti', 'ddc', 'ac', 'ent', 'grp', 'odc', 'ta', 'pv'];
 
 // ---------- utilidades ----------
 export const clean = (s) => {
@@ -75,13 +76,16 @@ export function prep(raw) {
   const a = {
     vi: new Uint8Array(n), pe: new Uint8Array(n), pa: new Int16Array(n), ca: new Int32Array(n), dp: new Int32Array(n),
     dc: new Int32Array(n), ho: new Int32Array(n), km: new Int32Array(n), cn: new Int32Array(n), ag: new Int32Array(n),
+    ta: new Int16Array(n).fill(-1), pv: new Int16Array(n).fill(-1),
   };
+  const hasTa = 'tarifa' in ix && !!dic.tarifa, hasPv = 'proveedor' in ix && !!dic.proveedor;
   const hasAg = 'agencia' in ix && !!dic.agencia, hasKam = 'kam' in ix && !!dic.kam, hasCon = 'conector' in ix && !!dic.conector;
   const m = { gb: new Float64Array(n), nr: new Float64Array(n), fvm: new Float64Array(n) };
   for (let i = 0; i < n; i++) {
     const r = T.rows[i];
     a.vi[i] = r[ix.vista] === 'gd' ? 0 : 1; a.pe[i] = r[ix.periodo] === 'cy' ? 0 : 1;
     a.pa[i] = r[ix.pais]; a.ca[i] = r[ix.cadena]; a.dp[i] = r[ix.destino_pais]; a.dc[i] = r[ix.destino_ciudad]; a.ho[i] = r[ix.hotel];
+    if (hasTa) a.ta[i] = r[ix.tarifa]; if (hasPv) a.pv[i] = r[ix.proveedor];
     a.km[i] = hasKam ? r[ix.kam] : -1; a.cn[i] = hasCon ? r[ix.conector] : -1; a.ag[i] = hasAg ? r[ix.agencia] : -1;
     m.gb[i] = r[ix.gb] || 0; m.nr[i] = r[ix.nr] || 0; m.fvm[i] = r[ix.fvm] || 0;
   }
@@ -89,7 +93,7 @@ export function prep(raw) {
   const vu = vt.rows.map((r) => ({
     v: r[vx.vista], p: r[vx.periodo], pais: r[vx.pais], air: r[vx.aerolinea], airN: r[vx.aerolinea_nombre], ruta: r[vx.ruta],
     o: r[vx.origen_ciudad], d: r[vx.destino_ciudad], kam: 'kam' in vx ? r[vx.kam] : null, con: 'conector' in vx ? r[vx.conector] : null,
-    ag: 'agencia' in vx ? r[vx.agencia] : null, gb: r[vx.gb] || 0, nr: r[vx.nr] || 0, fvm: r[vx.fvm] || 0,
+    ag: 'agencia' in vx ? r[vx.agencia] : null, ta: 'tarifa' in vx ? clean(r[vx.tarifa]) || 'Sin dato' : null, gb: r[vx.gb] || 0, nr: r[vx.nr] || 0, fvm: r[vx.fvm] || 0,
   }));
   const paises = {};
   dic.pais.forEach((p) => { paises[p] = 1; });
@@ -101,12 +105,14 @@ export function prep(raw) {
     ds = {
       dic: raw.ds.dic, n: dn, hasAg: 'agencia' in dx,
       vi: new Uint8Array(dn), pe: new Uint8Array(dn), pa: new Int16Array(dn), ti: new Int16Array(dn), dp: new Int16Array(dn), dc: new Int32Array(dn),
-      ac: new Int32Array(dn), km: new Int32Array(dn), cn: new Int32Array(dn), ag: new Int32Array(dn),
+      ac: new Int32Array(dn), km: new Int32Array(dn), cn: new Int32Array(dn), ag: new Int32Array(dn), pv: new Int16Array(dn).fill(-1),
+      hasPv: 'proveedor' in dx && !!raw.ds.dic.proveedor,
       m: { gb: new Float64Array(dn), nr: new Float64Array(dn), fvm: new Float64Array(dn) },
     };
     raw.ds.rows.forEach((r, i) => {
       ds.vi[i] = r[dx.vista] === 'gd' ? 0 : 1; ds.pe[i] = r[dx.periodo] === 'cy' ? 0 : 1;
       ds.pa[i] = r[dx.pais]; ds.ti[i] = r[dx.tipo]; ds.dp[i] = r[dx.destino_pais]; ds.dc[i] = r[dx.destino_ciudad]; ds.ac[i] = r[dx.actividad];
+      if (ds.hasPv) ds.pv[i] = r[dx.proveedor];
       ds.km[i] = r[dx.kam]; ds.cn[i] = 'conector' in dx ? r[dx.conector] : -1; ds.ag[i] = 'agencia' in dx ? r[dx.agencia] : -1;
       ds.m.gb[i] = r[dx.gb] || 0; ds.m.nr[i] = r[dx.nr] || 0; ds.m.fvm[i] = r[dx.fvm] || 0;
     });
@@ -280,6 +286,7 @@ export function createProductoEngine(store, ventaEngine) {
       km: P.hasKam ? kamMask(S, dic.kam) : null, cn: P.hasCon ? conMask(S, dic.conector) : null, ag: P.hasAg ? agMask(S, dic.agencia) : null,
       hs: nameMask(S.hots, dic.hotel), cs: nameMask(S.pcads, dic.cadena),
       cad: idxOf(P, 'cadena', dic.cadena, S.cad), dc: idxOf(P, 'destino_ciudad', dic.destino_ciudad, S.dc), ho: idxOf(P, 'hotel', dic.hotel, S.ho),
+      ta: idxOf(P, 'tarifa', dic.tarifa || [], S.ta), pv: idxOf(P, 'proveedor', dic.proveedor || [], S.pv),
     };
     if (S.pdest !== 'all' && c.di < 0) c.di = -2;   // destino sin hoteles (solo Dest. Serv.): Hoteles queda vacío, no todos
     return c;
@@ -298,11 +305,13 @@ export function createProductoEngine(store, ventaEngine) {
     if (skip !== 'cad' && c.cad >= 0 && a.ca[i] !== c.cad) return false;
     if (skip !== 'dc' && c.dc >= 0 && a.dc[i] !== c.dc) return false;
     if (skip !== 'ho' && c.ho >= 0 && a.ho[i] !== c.ho) return false;
+    if (skip !== 'ta' && c.ta >= 0 && a.ta[i] !== c.ta) return false;
+    if (skip !== 'pv' && c.pv >= 0 && a.pv[i] !== c.pv) return false;
     return true;
   }
-  function hRank(P, S, c, dim) {                 // dim: 'ca' | 'dc' | 'ho'
+  function hRank(P, S, c, dim) {                 // dim: 'ca' | 'dc' | 'ho' | 'ta' | 'pv'
     const a = P.a, Mx = P.m[S.metric], key = a[dim];
-    const size = dim === 'ca' ? P.dic.cadena.length : dim === 'dc' ? P.dic.destino_ciudad.length : P.dic.hotel.length;
+    const size = dim === 'ca' ? P.dic.cadena.length : dim === 'dc' ? P.dic.destino_ciudad.length : dim === 'ta' ? (P.dic.tarifa || []).length : dim === 'pv' ? (P.dic.proveedor || []).length : P.dic.hotel.length;
     const skip = dim === 'ca' ? 'cad' : dim;
     const cy = new Float64Array(size), ly = new Float64Array(size), seen = new Uint8Array(size), tot = { cy: 0, ly: 0 };
     const m1 = new Int32Array(size).fill(-1), m2 = new Int32Array(size).fill(-1);
@@ -337,6 +346,7 @@ export function createProductoEngine(store, ventaEngine) {
     c.pi = S.ppais === 'all' ? -1 : dic.pais.indexOf(S.ppais);
     c.di = S.pdest === 'all' ? -1 : dic.destino_pais.indexOf(S.pdest);
     c.none = (S.ppais !== 'all' && c.pi < 0) || (S.pdest !== 'all' && c.di < 0);   // sin ventas de Dest. Serv. para ese país
+    c.pv = idxOf(P, 'ds_prov', dic.proveedor || [], S.pv);
     c.ti = idxOf(P, 'ds_tipo', dic.tipo, S.ti); c.dc = idxOf(P, 'ds_destino', dic.destino_ciudad, S.ddc); c.ac = idxOf(P, 'ds_actividad', dic.actividad, S.ac);
     return c;
   }
@@ -351,11 +361,12 @@ export function createProductoEngine(store, ventaEngine) {
     if (skip !== 'ti' && c.ti >= 0 && d.ti[i] !== c.ti) return false;
     if (skip !== 'dc' && c.dc >= 0 && d.dc[i] !== c.dc) return false;
     if (skip !== 'ac' && c.ac >= 0 && d.ac[i] !== c.ac) return false;
+    if (skip !== 'pv' && c.pv >= 0 && d.pv[i] !== c.pv) return false;
     return true;
   }
-  function dRank(P, S, c, dim) {                 // dim: 'ti' | 'dc' | 'ac'
+  function dRank(P, S, c, dim) {                 // dim: 'ti' | 'dc' | 'ac' | 'pv'
     const d = P.ds, Mx = d.m[S.metric], key = d[dim];
-    const size = d.dic[dim === 'ti' ? 'tipo' : dim === 'dc' ? 'destino_ciudad' : 'actividad'].length;
+    const size = (d.dic[dim === 'ti' ? 'tipo' : dim === 'dc' ? 'destino_ciudad' : dim === 'pv' ? 'proveedor' : 'actividad'] || []).length;
     const cy = new Float64Array(size), ly = new Float64Array(size), seen = new Uint8Array(size), m1 = new Int32Array(size).fill(-1), tot = { cy: 0, ly: 0 };
     for (let i = 0; i < d.n; i++) {
       if (!dPass(P, c, i, dim)) continue;
@@ -392,11 +403,11 @@ export function createProductoEngine(store, ventaEngine) {
       return !dn || norm(String(r.d || '').split(',').pop()) === dn;     // destino_ciudad viene como "Ciudad, País"
     });
   }
-  const VKEY = { air: (r) => r.air, route: (r) => r.ruta, vdc: (r) => r.d };
+  const VKEY = { air: (r) => r.air, route: (r) => r.ruta, vdc: (r) => r.d, ta: (r) => r.ta };
   function vRank(rows, S, keyFn, skipKey) {
     const map = {}, m = S.metric, tot = { cy: 0, ly: 0 };
     rows.forEach((r) => {
-      for (const k of ['air', 'route', 'vdc']) if (k !== skipKey && S[k] !== null && VKEY[k](r) !== S[k]) return;
+      for (const k of ['air', 'route', 'vdc', 'ta']) if (k !== skipKey && S[k] !== null && VKEY[k](r) !== S[k]) return;
       const key = keyFn(r), o = map[key] || (map[key] = { k: key, cy: 0, ly: 0, r });
       o[r.p] += r[m]; tot[r.p] += r[m];
     });
@@ -515,12 +526,12 @@ export function createProductoEngine(store, ventaEngine) {
 
     // selector: los 7 productos con los filtros globales (sin los cruzados del producto elegido)
     const hc = hotelsCtx(S, P);
-    const hc0 = Object.assign({}, hc, { cad: -1, dc: -1, ho: -1 });
+    const hc0 = Object.assign({}, hc, { cad: -1, dc: -1, ho: -1, ta: -1, pv: -1 });
     const vr = vRows(P, S), ft = { cy: 0, ly: 0 };
     vr.forEach((r) => { ft[r.p] += r[S.metric]; });
     const tots = { hotels: hTotals(P, S, hc0), flights: ft };
     let dc = null;
-    if (P.ds) { dc = dsCtx(S, P); tots.ds = dTotals(P, S, Object.assign({}, dc, { ti: -1, dc: -1, ac: -1 })); }
+    if (P.ds) { dc = dsCtx(S, P); tots.ds = dTotals(P, S, Object.assign({}, dc, { ti: -1, dc: -1, ac: -1, pv: -1 })); }
     Object.keys(OTROS).forEach((id) => { if (P.ot && idxOf(P, 'ot_producto', P.ot.dic.producto, OTROS[id].key) >= 0) tots[id] = oTotals(P, S, id); });
     // "Incluir Packages": a cada producto se le suma su componente dentro de Packages General (mismos filtros de mercado, destino, agencia, KAM…)
     const pkgOf = {};
@@ -611,6 +622,27 @@ export function createProductoEngine(store, ventaEngine) {
         ];
       }
     }
+    // tortas: tipo de tarifa y proveedor (gateway). Hoteles: las dos · Flights: tarifa · Dest. Serv.: proveedor
+    view.donuts = [];
+    const DN = 9;
+    const donut = (id, field, title, list, tot, activeK, labelOf, noLy) => {
+      const vivos = list.filter((x) => x.cy > 0 || x.ly > 0);
+      const items = vivos.slice(0, DN).map((x) => share({ key: labelOf(x), label: labelOf(x), cy: x.cy, ly: x.ly, active: activeK === x.k, noYoy: noLy }, tot));
+      const resto = vivos.slice(DN);
+      const rest = resto.length ? share({ key: '__rest', label: 'Resto (' + resto.length + ')', cy: resto.reduce((a, x) => a + x.cy, 0), ly: resto.reduce((a, x) => a + x.ly, 0), rest: true, noYoy: noLy }, tot) : null;
+      return { id: prod + '-' + id, field, title, tot, items, rest, total: vivos.length };
+    };
+    if (!view.empty) {
+      if (prod === 'hotels') {
+        if (P.a.ta.some((v) => v >= 0)) { const r = hRank(P, S, hc, 'ta'); view.donuts.push(donut('ta', 'ta', 'Tipo de tarifa', r.list, r.tot, hc.ta, (x) => dic.tarifa[x.k], false)); }
+        if (P.a.pv.some((v) => v >= 0)) { const r = hRank(P, S, hc, 'pv'); view.donuts.push(donut('pv', 'pv', 'Proveedor (gateway)', r.list, r.tot, hc.pv, (x) => dic.proveedor[x.k], false)); }
+      } else if (prod === 'flights') {
+        if (P.vu.some((r) => r.ta)) { const r = vRank(vr, S, VKEY.ta, 'ta'); view.donuts.push(donut('ta', 'ta', 'Tipo de tarifa', r.list, r.tot, S.ta === null ? null : S.ta, (x) => x.k, view.noLy)); }
+      } else if (prod === 'ds' && P.ds.hasPv) {
+        const r = dRank(P, S, dc, 'pv'), d = P.ds.dic;
+        view.donuts.push(donut('pv', 'pv', 'Proveedor', r.list, r.tot, dc.pv, (x) => d.proveedor[x.k], view.noLy));
+      }
+    }
     // Packages abierto: una fila "En Packages" (sin filtro) en cada ranking, y los pesos pasan a calcularse sobre el total con Packages
     const pk = S.pkg ? pkgOf[prod] : null;
     if (pk && (pk.cy || pk.ly) && !view.empty) {
@@ -625,7 +657,7 @@ export function createProductoEngine(store, ventaEngine) {
     // filtros cruzados activos del producto elegido (para los chips): [{ label, value, field }]
     const cap1 = (s) => s.charAt(0).toUpperCase() + s.slice(1);
     const CROSS = {
-      hotels: [['Cadena', 'cad'], ['Destino', 'dc'], ['Hotel', 'ho']], flights: [['Aerolínea', 'air'], ['Ruta', 'route'], ['Destino', 'vdc']], ds: [['Tipo', 'ti'], ['Destino', 'ddc'], ['Actividad', 'ac']],
+      hotels: [['Cadena', 'cad'], ['Destino', 'dc'], ['Hotel', 'ho'], ['Tarifa', 'ta'], ['Proveedor', 'pv']], flights: [['Aerolínea', 'air'], ['Ruta', 'route'], ['Destino', 'vdc'], ['Tarifa', 'ta']], ds: [['Tipo', 'ti'], ['Destino', 'ddc'], ['Actividad', 'ac'], ['Proveedor', 'pv']],
     };
     Object.keys(OTROS).forEach((id) => { CROSS[id] = [[cap1(OTROS[id].ent[1]), 'ent'], [cap1(OTROS[id].grp[1]), 'grp'], ['Destino', 'odc']]; });
     view.cross = CROSS[prod].filter(([, f]) => S[f] !== null && S[f] !== undefined).map(([label, field]) => ({ label, field, value: S[field] }));

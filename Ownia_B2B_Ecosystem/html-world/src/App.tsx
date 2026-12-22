@@ -1,9 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { VentaTab, PnlContableTab, VentaFilterPanel, EvolFilterPanel, EvolCards, EvolMarketTable, useVenta, setVentaRaw, loadVentaDev, parseTab1Query, ventaChips } from './Venta.tsx';
+import { VentaTab, PnlContableTab, VentaFilterPanel, VentaQuickBar, EvolFilterPanel, EvolCards, EvolMarketTable, useVenta, setVentaRaw, loadVentaDev, parseTab1Query, ventaChips } from './Venta.tsx';
+import { QSelect } from './QuickBar.tsx';
 import { OnePagerSemanal, OnePagerBar, parseOnePagerQuery, onePagerPatch } from './OnePagerSemanal.tsx';
 import { ComisionesDetalle, parseComisionesQuery, comisionesPatch, comisionesReset } from './Comisiones.tsx';
-import { ProductoTab, ProductoFilterPanel, useProducto, setProductoRaw, productoActiveCount, parseProductoQuery } from './Producto.tsx';
-import { RecurrenciaTab, RecurrenciaFilterPanel, useRecurrencia, setRecurrenciaRaw, recurrenciaActiveCount, parseRecurrenciaQuery } from './Recurrencia.tsx';
+import { ProductoTab, ProductoFilterPanel, ProductoQuickBar, useProducto, setProductoRaw, productoActiveCount, parseProductoQuery } from './Producto.tsx';
+import { RecurrenciaTab, RecurrenciaFilterPanel, RecurrenciaQuickBar, useRecurrencia, setRecurrenciaRaw, recurrenciaActiveCount, parseRecurrenciaQuery } from './Recurrencia.tsx';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -6793,21 +6794,15 @@ const TAB_TFIDF_HINTS = {
 };
 
 const TfIdfTabFilterBar = ({
-  activeTab,
-  selectedCountry,
-  onApplyFilter,
-  tableSearch,
-  onClearSearch,
   onResetFilters,
   manualFilters = [],
+  quickKeys = [],
   extraPanel = null,
+  quick = null,
   inlineBar = null,
   extraActiveCount = 0,
-  ventaHook = null,
-  placeholder = null,
   darkMode,
 }) => {
-  const [query, setQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersRef = useRef(null);
   useEffect(() => {
@@ -6818,338 +6813,117 @@ const TfIdfTabFilterBar = ({
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [filtersOpen]);
-  const activeManualCount = (extraPanel ? 0 : manualFilters.filter((mf) => mf.value !== mf.defaultValue).length) + extraActiveCount;
-  const [lastAppliedMsg, setLastAppliedMsg] = useState(null);
-
-  // Pestaña Venta: el mismo texto también se interpreta como filtros de Venta (vista, período, producto, agencia, KAM…)
-  const navRef = useRef(false);   // la última consulta cambió de pestaña: no se usa el texto restante como búsqueda de tabla
-  const prodRef = useRef(false);  // la consulta es de Producto (pestaña 8): no se aplican país/métrica/vertical/búsqueda globales
-  const applyVenta = (q) => {
-    navRef.current = false;
-    prodRef.current = false;
-    if (!ventaHook) return [];
-    const r = ventaHook.parse(q);
-    prodRef.current = !!r.isProducto;
-    if (r.actions.length) { ventaHook.apply(r); navRef.current = r.tab !== null && r.tab !== undefined; }
-    return r.actions;
-  };
+  // La barra queda pegada justo debajo del header global, que cambia de alto según el ancho (puede partirse en dos líneas)
+  const [hdrH, setHdrH] = useState(57);
   useEffect(() => {
-    if (!ventaHook || !query || query.trim().length < 2) return undefined;
-    const t = setTimeout(() => {
-      const acts = applyVenta(query);
-      if (acts.length) setLastAppliedMsg(acts.join(' · ') + ' (en vivo)');
-    }, 450);
-    return () => clearTimeout(t);
-  }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const liveAnalysis = useMemo(() => {
-    if (!query || query.trim().length < 2) return null;
-    return classifyQueryHybrid(query);
-  }, [query]);
-
-  // Filtrado en vivo: al dejar de tipear (450 ms) aplica país / métrica / vertical a las 6 pestañas sin esperar Enter.
-  // El debounce evita saltos con prefijos parciales (ej. "co" mientras se escribe "comisiones").
-  useEffect(() => {
-    if (!liveAnalysis || activeTab === 8 || activeTab === 9) return undefined;
-    const t = setTimeout(() => {
-      const { slots, telemetry } = liveAnalysis;
-      const country =
-        slots.explicitCountries.length >= 1 && COUNTRIES.includes(slots.explicitCountries[0])
-          ? slots.explicitCountries[0]
-          : null;
-      const metric =
-        slots.explicitMetrics.length >= 1 && ['gb', 'nr', 'oc', 'ord'].includes(slots.explicitMetrics[0])
-          ? slots.explicitMetrics[0]
-          : null;
-      const words = [...telemetry.stems, ...telemetry.tokens].join(' ');
-      const vertical = /\b(vuel|flt|aere|iata|rut)\b/.test(words)
-        ? 'Vuelos'
-        : /\b(activ|actv|parqu|excurs|disney|xcaret)\b/.test(words)
-        ? 'Actividades'
-        : /\b(hotel|htl|resort|all)\b/.test(words)
-        ? 'Hoteles'
-        : null;
-      if (!country && !metric && !vertical) return;
-      if (country === selectedCountry && !metric && !vertical) return;
-      onApplyFilter({ country, metric, productVertical: vertical });
-      const parts = [];
-      if (country) parts.push(`País → ${country}`);
-      if (metric) parts.push(`Métrica → ${METRIC_META[metric].short}`);
-      if (vertical) parts.push(`Detalle → ${vertical}`);
-      setLastAppliedMsg(`${parts.join(' · ')} (en vivo · 6 pestañas)`);
-    }, 450);
-    return () => clearTimeout(t);
-  }, [liveAnalysis]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const executeLocalTfIdfFilter = (rawText) => {
-    const q = (rawText ?? query).trim();
-    if (!q) return;
-
-    const analysis = classifyQueryHybrid(q);
-    const { slots, telemetry } = analysis;
-    const normStr = telemetry.tokens.join(' ').toLowerCase();
-    const ventaActs = applyVenta(q);   // filtros de Venta detectados (si hay, no se salta de pestaña)
-    if (prodRef.current) {   // Producto: lo resolvió el parser de Producto; no se mezclan filtros globales
-      setLastAppliedMsg(ventaActs.length ? ventaActs.join(' · ') : 'Sin filtros reconocidos');
-      setQuery(q);
-      return;
-    }
-    const appliedActions = [...ventaActs];
-
-    // 1. País detectado
-    let nextCountry = null;
-    if (slots.explicitCountries.length >= 1 && COUNTRIES.includes(slots.explicitCountries[0])) {
-      nextCountry = slots.explicitCountries[0];
-      appliedActions.push(`País → ${nextCountry}`);
-    }
-
-    // 2. Métrica en Tab 1
-    let nextMetric = null;
-    if (slots.explicitMetrics.length >= 1 && ['gb', 'nr', 'oc', 'ord'].includes(slots.explicitMetrics[0])) {
-      nextMetric = slots.explicitMetrics[0];
-      appliedActions.push(`Métrica → ${METRIC_META[nextMetric].short}`);
-    }
-
-    // 3. Vertical de producto en Tab 4
-    let nextVertical = null;
-    if (/\b(vuel|flt|aere|iata|rut)\b/.test([...telemetry.stems, ...telemetry.tokens].join(' '))) {
-      nextVertical = 'Vuelos';
-      appliedActions.push('Detalle → Vuelos');
-    } else if (/\b(activ|actv|parqu|excurs|disney|xcaret)\b/.test([...telemetry.stems, ...telemetry.tokens].join(' '))) {
-      nextVertical = 'Actividades';
-      appliedActions.push('Detalle → Actividades');
-    } else if (/\b(hotel|htl|resort|all)\b/.test([...telemetry.stems, ...telemetry.tokens].join(' '))) {
-      nextVertical = 'Hoteles';
-      appliedActions.push('Detalle → Hoteles');
-    }
-
-    // 4. Término residual para filtrar tablas en vivo (nombre de agencia, KAM, hotel, aerolínea, SIN KAM, método pago)
-    let residualSearch = '';
-    if (/\bsin_kam\b|\bs\/kam\b|\bsin\s+kam\b/i.test(q) || telemetry.stems.includes('sin_kam')) {
-      residualSearch = 'SIN KAM';
-      appliedActions.push('Filtro Tabla → "SIN KAM"');
-    } else {
-      const ignoredWords = new Set([
-        'br', 'bra', 'brasil', 'mx', 'mex', 'mexico', 'ar', 'arg', 'argentina',
-        'co', 'col', 'colombia', 'cl', 'chi', 'chile', 'pe', 'per', 'peru', 'otros', 'total',
-        'gb', 'nr', 'oc', 'ord', 'ordenes', 'tr', 'mg', 'filtrar', 'ver', 'solo', 'mostrar',
-        'agencias', 'ags', 'vuelos', 'flt', 'hoteles', 'htl', 'actividades', 'actv',
-        'comisiones', 'comis', 'pagos', 'mp', 'kams', 'kam', 'de', 'd', 'en', 'por', 'x',
-        // Comisiones (pestaña 6): palabras que ya resuelve parseComisionesQuery (no deben quedar como búsqueda de tabla)
-        ...(activeTab === 6 || activeTab === 7 ? ['ri', 'gd', 'gestion', 'gestional', 'reserva', 'reconocimiento', 'fvm', 'ticket', 'cruceros', 'crucero', 'carrito', 'carritos', 'paquetes', 'paquete', 'packages', 'disney', 'universal', 'seaworld', 'busch', 'traslados', 'excursiones', 'seguros', 'seguro', 'autos', 'auto', 'alquileres', 'nacional', 'nacionales', 'internacional', 'internacionales', 'nac', 'int', 'domestico', 'domestica', 'espectaculos'] : []),
-      ]);
-      const leftover = (activeTab === 6 ? q.replace(/\bkam\s+\S+/gi, ' ') : q)
-        .replace(/[^\w\sáéíóúñÁÉÍÓÚÑ/-]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length >= 2 && !ignoredWords.has(stripAccents(w)));
-      if (leftover.length > 0 && activeTab >= 2 && !navRef.current) {
-        residualSearch = leftover.join(' ');
-        appliedActions.push(`Búsqueda Tabla → "${residualSearch}"`);
-      }
-    }
-
-    // 5. Navegación cruzada opcional si pide explícitamente otra sección
-    let jumpTab = null;
-    if (ventaActs.length) jumpTab = null;
-    else if (slots.crossTabTopic === 'agencies' && activeTab !== 2 && !residualSearch) jumpTab = 2;
-    else if (slots.crossTabTopic === 'payments' && activeTab !== 3 && !residualSearch) jumpTab = 3;
-    else if (slots.crossTabTopic === 'products' && activeTab !== 4 && !residualSearch) jumpTab = 4;
-    else if (slots.crossTabTopic === 'kams' && activeTab !== 5 && !residualSearch) jumpTab = 5;
-    else if (slots.crossTabTopic === 'commissions' && activeTab !== 6 && !residualSearch) jumpTab = 6;
-    if (jumpTab) appliedActions.push(`Sección → Pestaña ${jumpTab}`);
-
-    if (appliedActions.length === 0 && normStr) {
-      residualSearch = q;
-      appliedActions.push(`Filtro texto → "${q}"`);
-    }
-
-    onApplyFilter({
-      country: nextCountry,
-      metric: nextMetric,
-      productVertical: nextVertical,
-      search: residualSearch,
-      tab: jumpTab,
-    });
-
-    setLastAppliedMsg(appliedActions.join(' · '));
-    // El texto queda visible: al borrarlo se vuelve al estado inicial
-    setQuery(q);
-  };
+    const h = document.querySelector('header');
+    if (!h) return undefined;
+    const med = () => setHdrH(Math.round(h.getBoundingClientRect().height));
+    med();
+    const ro = new ResizeObserver(med);
+    ro.observe(h);
+    return () => ro.disconnect();
+  }, []);
+  const quickMf = quickKeys.map((k) => manualFilters.find((mf) => mf.key === k)).filter(Boolean);
+  const moreMf = manualFilters.filter((mf) => !quickKeys.includes(mf.key));
+  const activeCount = (extraPanel ? 0 : moreMf.filter((mf) => mf.value !== mf.defaultValue).length) + extraActiveCount;
+  const hayMas = Boolean(extraPanel) || moreMf.length > 0;
 
   return (
     <div
-      className={`mb-5 rounded-2xl border p-3 transition-colors ${
-        darkMode
-          ? 'bg-slate-900/90 border-slate-800 shadow-sm'
-          : 'bg-white border-slate-200/90 shadow-xs'
+      style={{ top: hdrH }}
+      className={`sticky z-20 mb-4 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2 border-b backdrop-blur-md transition-colors ${
+        darkMode ? 'bg-slate-950/90 border-slate-800' : 'bg-white/90 border-slate-200/90'
       }`}
     >
-      <div className="flex items-center gap-2.5">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            executeLocalTfIdfFilter();
-          }}
-          className={inlineBar ? 'flex-1 min-w-[220px] flex items-center gap-2' : 'flex-1 flex items-center gap-2'}
-        >
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => {
-                const v = e.target.value;
-                setQuery(v);
-                // Al vaciar la barra se restablece el estado inicial (Total · GB · Hoteles · sin búsqueda)
-                if (!v.trim() && query.trim()) {
-                  onResetFilters?.();
-                  setLastAppliedMsg(null);
-                }
-              }}
-              placeholder={placeholder || 'Filtrá escribiendo: "br ordenes", "vuelos mx", "s/kam"…'}
-              className={`w-full pl-10 pr-3 py-3 rounded-xl border text-sm outline-none transition-colors ${
-                darkMode
-                  ? 'bg-slate-950 border-slate-800 text-white placeholder:text-slate-500 focus:border-indigo-500'
-                  : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500'
-              }`}
-            />
-          </div>
-        </form>
-
-        {inlineBar}
-
-        {/* Filtros manuales */}
-        <div ref={filtersRef} className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setFiltersOpen((o) => !o)}
-            aria-expanded={filtersOpen}
-            className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
-              filtersOpen || activeManualCount
-                ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
-                : darkMode
-                  ? 'bg-slate-950 border-slate-800 text-slate-200 hover:border-indigo-500/50'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-indigo-300'
-            }`}
-          >
-            <Filter className="w-4 h-4" />
-            Filtros
-            {activeManualCount > 0 && (
-              <span className="min-w-5 h-5 px-1 rounded-full bg-indigo-600 text-white text-[10px] flex items-center justify-center">
-                {activeManualCount}
-              </span>
-            )}
-          </button>
-          {filtersOpen && (
-            <div
-              className={`absolute right-0 top-full mt-2 z-40 ${extraPanel ? 'w-[min(94vw,600px)]' : 'w-80'} rounded-2xl border p-4 shadow-2xl space-y-3 ${
-                darkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
-              }`}
-            >
-              {extraPanel}
-              {!extraPanel && manualFilters.map((mf) => (
-                <div key={mf.key}>
-                  <div className={`text-[10px] font-bold uppercase tracking-wider mb-1.5 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                    {mf.label}
-                  </div>
-                  {mf.type === 'text' ? (
-                    <input
-                      type="text"
-                      value={mf.value}
-                      onChange={(e) => mf.onChange(e.target.value)}
-                      placeholder={mf.placeholder}
-                      className={`w-full px-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 ${
-                        darkMode ? 'bg-slate-950 border-slate-800 text-white placeholder:text-slate-500' : 'bg-slate-50 border-slate-200 text-slate-900'
-                      }`}
-                    />
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {mf.options.map((op) => (
-                        <button
-                          key={op.value}
-                          type="button"
-                          onClick={() => mf.onChange(op.value)}
-                          className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                            mf.value === op.value
-                              ? 'bg-indigo-600 border-indigo-600 text-white'
-                              : darkMode
-                                ? 'bg-slate-950 border-slate-800 text-slate-300 hover:border-indigo-500/50'
-                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-indigo-300'
-                          }`}
-                        >
-                          {op.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  onResetFilters?.();
-                  setQuery('');
-                  setLastAppliedMsg(null);
-                }}
-                className={`w-full mt-1 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                  darkMode ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-200 text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                Restablecer filtros
-              </button>
-            </div>
-          )}
+      <div className="flex items-center gap-3">
+        <div className="flex-1 min-w-0 flex items-center gap-3 overflow-x-auto py-0.5">
+          {quickMf.map((mf) => (
+            <QSelect key={mf.key} label={mf.label} value={mf.value} defaultValue={mf.defaultValue} onChange={mf.onChange} options={mf.options} darkMode={darkMode} />
+          ))}
+          {quick}
+          {inlineBar}
         </div>
-      </div>
-
-      {/* Expansión TF-IDF en vivo o filtro activo */}
-      {(liveAnalysis || tableSearch || lastAppliedMsg) && (
-        <div className="mt-2 pt-2 border-t border-slate-800/40 flex flex-wrap items-center justify-between gap-2 text-[10px]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {liveAnalysis && (
-              <>
-                <span className="text-indigo-400 font-semibold">
-                  TF-IDF detecta: {liveAnalysis.intentLabel} ({Math.round(liveAnalysis.confidence * 100)}%)
-                </span>
-                {liveAnalysis.telemetry.expansions.map((ex, i) => (
-                  <span
-                    key={i}
-                    className={`px-1.5 py-0.5 rounded font-mono ${
-                      darkMode ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-50 text-emerald-700'
-                    }`}
-                  >
-                    {ex.from} → {ex.to}
-                  </span>
-                ))}
-                {liveAnalysis.telemetry.corrections.map((c, i) => (
-                  <span key={i} className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">
-                    {c.from} → {c.to}
-                  </span>
-                ))}
-              </>
-            )}
-
-            {!liveAnalysis && lastAppliedMsg && (
-              <span className={darkMode ? 'text-emerald-400' : 'text-emerald-700'}>
-                ✓ Aplicado: <strong>{lastAppliedMsg}</strong> (País activo: {selectedCountry})
-              </span>
-            )}
-          </div>
-
-          {tableSearch && (
+        {hayMas && (
+          <div ref={filtersRef} className="relative shrink-0">
             <button
               type="button"
-              onClick={() => {
-                onClearSearch();
-                setLastAppliedMsg(null);
-              }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 font-semibold cursor-pointer"
+              onClick={() => setFiltersOpen((o) => !o)}
+              aria-expanded={filtersOpen}
+              className={`flex items-center gap-2 h-8 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                filtersOpen || activeCount
+                  ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
+                  : darkMode
+                    ? 'bg-slate-950 border-slate-800 text-slate-200 hover:border-indigo-500/50'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-indigo-300'
+              }`}
             >
-              Filtro tabla: &ldquo;{tableSearch}&rdquo; <X className="w-3 h-3" />
+              <Filter className="w-3.5 h-3.5" />
+              Más filtros
+              {activeCount > 0 && (
+                <span className="min-w-5 h-5 px-1 rounded-full bg-indigo-600 text-white text-[10px] flex items-center justify-center">
+                  {activeCount}
+                </span>
+              )}
             </button>
-          )}
-        </div>
-      )}
+            {filtersOpen && (
+              <div
+                className={`absolute right-0 top-full mt-2 z-40 ${extraPanel ? 'w-[min(94vw,600px)]' : 'w-80'} max-h-[75vh] overflow-y-auto rounded-2xl border p-4 shadow-2xl space-y-3 ${
+                  darkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                }`}
+              >
+                {extraPanel}
+                {!extraPanel && moreMf.map((mf) => (
+                  <div key={mf.key}>
+                    <div className={`text-[10px] font-bold uppercase tracking-wider mb-1.5 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {mf.label}
+                    </div>
+                    {mf.type === 'text' ? (
+                      <input
+                        type="text"
+                        value={mf.value}
+                        onChange={(e) => mf.onChange(e.target.value)}
+                        placeholder={mf.placeholder}
+                        className={`w-full px-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 ${
+                          darkMode ? 'bg-slate-950 border-slate-800 text-white placeholder:text-slate-500' : 'bg-slate-50 border-slate-200 text-slate-900'
+                        }`}
+                      />
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {mf.options.map((op) => (
+                          <button
+                            key={op.value}
+                            type="button"
+                            onClick={() => mf.onChange(op.value)}
+                            className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                              mf.value === op.value
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : darkMode
+                                  ? 'bg-slate-950 border-slate-800 text-slate-300 hover:border-indigo-500/50'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-indigo-300'
+                            }`}
+                          >
+                            {op.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => { onResetFilters?.(); }}
+                  className={`w-full mt-1 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                    darkMode ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Restablecer filtros
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 };
@@ -10295,11 +10069,6 @@ export default function App() {
         {/* En las Pestañas 1 a 6 mostramos la Barra Local TF-IDF (sin Toqan) */}
         {activeTab >= 1 && (
           <TfIdfTabFilterBar
-            activeTab={activeTab}
-            selectedCountry={selectedCountry}
-            onApplyFilter={handleApplyLocalTfIdfFilter}
-            tableSearch={tableSearch}
-            onClearSearch={() => setTableSearch('')}
             onResetFilters={() => {
               setSelectedCountry('Total');
               setChartMetric('gb');
@@ -10311,6 +10080,14 @@ export default function App() {
               producto.reset();
               recurrencia.reset();
             }}
+            quickKeys={activeTab === 8 || activeTab === 9 ? [] : activeTab === 1 || activeTab === 6 || activeTab === 7 ? ['country'] : ['country', 'metric']}
+            quick={activeTab === 9
+              ? <RecurrenciaQuickBar recurrencia={recurrencia} darkMode={darkMode} />
+              : activeTab === 8
+              ? <ProductoQuickBar producto={producto} darkMode={darkMode} />
+              : activeTab === 1
+              ? <VentaQuickBar venta={venta} darkMode={darkMode} />
+              : null}
             inlineBar={activeTab === 7 ? <OnePagerBar darkMode={darkMode} /> : null}
             extraPanel={activeTab === 9
               ? <RecurrenciaFilterPanel recurrencia={recurrencia} darkMode={darkMode} />
@@ -10331,72 +10108,6 @@ export default function App() {
               : activeTab === 10
               ? (selectedCountry !== 'Total' ? 1 : 0) + (venta.S.mDesde || venta.S.mHasta ? 1 : 0) + (evolCmp !== 'bgt' ? 1 : 0)
               : 0}
-            ventaHook={{
-              parse: (q) => {
-                const r = parseTab1Query(q, {
-                  activeTab, engine: venta.engine, S: venta.S, headerCountry: selectedCountry,
-                  evol: { closedN: CLOSED_N, fyYM, fyIdx },
-                });
-                // Producto: filtros de la pestaña 8 (o navegación a ella + sus filtros)
-                const toP = r.tab === 8 || (activeTab === 8 && (r.tab === null || r.tab === undefined));
-                if (toP) {
-                  const p = parseProductoQuery(q, producto.engine, producto.S);
-                  r.prodPatch = p.patch;
-                  r.actions = [...r.actions, ...p.actions];
-                }
-                // Recurrencia (pestaña 9): igual que Producto, la resuelve su propio parser y no se mezclan filtros globales
-                const toR = r.tab === 9 || (activeTab === 9 && (r.tab === null || r.tab === undefined));
-                if (toR) {
-                  const p = parseRecurrenciaQuery(q, recurrencia.engine, recurrencia.S);
-                  r.recPatch = p.patch;
-                  r.actions = [...r.actions, ...p.actions];
-                }
-                // Comisiones (pestaña 6): producto, componente de carrito, Nac/Int y KAM del panel de Comisiones; el país lo toma la barra como siempre
-                const toC = r.tab === 6 || (activeTab === 6 && (r.tab === null || r.tab === undefined));
-                if (toC) {
-                  const c = parseComisionesQuery(q);
-                  r.comPatch = c.patch;
-                  r.actions = [...r.actions, ...c.actions];
-                }
-                // Venta (pestaña 1): Nac / Int (el server arma las tablas filtradas; solo si el Parquet está publicado)
-                if (venta.viajeDisponible && (r.tab === 1 || (activeTab === 1 && (r.tab === null || r.tab === undefined)))) {
-                  const qn = q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-                  const v = /\b(nac|nacional(?:es)?|domestic[oa]s?)\b/.test(qn) ? 'Nac' : /\b(int|internacional(?:es)?)\b/.test(qn) ? 'Int' : null;
-                  if (v) { r.viajePatch = v; r.actions = [...r.actions, 'Venta → ' + (v === 'Nac' ? 'Nacional' : 'Internacional')]; }
-                }
-                const toO = r.tab === 7 || (activeTab === 7 && (r.tab === null || r.tab === undefined));
-                if (toO) {
-                  const o = parseOnePagerQuery(q);
-                  r.opPatch = o.patch;
-                  r.actions = [...r.actions, ...o.actions];
-                }
-                r.isProducto = toP || toR;
-                return r;
-              },
-              apply: (r) => {
-                if (r.prodPatch && Object.keys(r.prodPatch).length) producto.patch(r.prodPatch);
-                if (r.recPatch && Object.keys(r.recPatch).length) recurrencia.patch(r.recPatch);
-                if (r.comPatch && Object.keys(r.comPatch).length) comisionesPatch(r.comPatch);
-                if (r.opPatch && Object.keys(r.opPatch).length) onePagerPatch(r.opPatch);
-                if (r.viajePatch) venta.setViaje(r.viajePatch);
-                if (r.patch && Object.keys(r.patch).length) venta.patch(r.patch);
-                if (r.metric) setChartMetric(r.metric);
-                if (r.tab !== null && r.tab !== undefined) { setActiveTab(r.tab); setTableSearch(''); }
-              },
-            }}
-            placeholder={activeTab === 9
-              ? 'Filtrá escribiendo: "en riesgo brasil", "cayeron", "kam daniel", "semana en curso", "ag cvc", "por gb"…'
-              : activeTab === 8
-              ? 'Filtrá escribiendo: "autos avis brasil", "seguros nr", "paquetes ri", "vuelos latam", "cadena hilton", "peso relativo", "noviembre", "kam daniel"…'
-              : activeTab === 1
-              ? 'Filtrá escribiendo: "br ordenes", "ytd fiscal ri", "hoteles latam pam", "kam daniel", "ag cvc"…'
-              : activeTab === 6
-              ? 'Filtrá escribiendo: "carrito disney internacional", "vuelos nacional mx", "hoteles kam daniel", "seguros brasil"…'
-              : activeTab === 7
-              ? 'Filtrá escribiendo: "ri hoteles nacional", "gd carrito brasil", "fvm", "ordenes int"…'
-              : activeTab === 10
-              ? 'Filtrá escribiendo: "nov a feb", "ytd bgt", "oc fc1", "último mes", "br nr lrr", "q2 gb"…'
-              : null}
             manualFilters={[
               { key: 'country', label: 'País', value: selectedCountry, defaultValue: 'Total', onChange: setSelectedCountry,
                 options: COUNTRIES.map((c) => ({ value: c, label: c })) },
