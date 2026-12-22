@@ -2606,7 +2606,8 @@ _forecast_b2b_ri_records = df_forecast_b2b_ri.to_dict(orient="records") if not d
 # Se lee con credenciales/drive_token.<usuario>.json (drive.readonly, el mismo de okr_sync.py): el
 # fallback de _get_drive_service (token de clasp, scope drive.file) NO puede leer los canónicos de
 # Inputs_Planning_PnL. No crítico: si falla, se reusa el flow_oc de la corrida anterior.
-def _drive_canon_reader():
+def _drive_reader_service():
+    """Servicio de Drive para LEER archivos que no creó esta app (canónicos, planilla de Go-Lives)."""
     from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
     from googleapiclient.discovery import build
@@ -2616,9 +2617,12 @@ def _drive_canon_reader():
         creds = Credentials.from_authorized_user_file(str(tok))
         if not creds.valid and creds.refresh_token:
             creds.refresh(Request())
-        svc = build("drive", "v3", credentials=creds)
-    else:
-        svc = _get_drive_service()
+        return build("drive", "v3", credentials=creds)
+    return _get_drive_service()
+
+
+def _drive_canon_reader():
+    svc = _drive_reader_service()
     return lambda k: json.loads(svc.files().get_media(fileId=CANONICAL_OC_IDS[k]).execute())
 
 def _canon_reader():
@@ -2908,19 +2912,23 @@ try:
     if _pas_payload is not None:
         # Go-lives del KR Grow +44% API Global Clients Portfolio (golive_sync.py, Sheet del CRM B2B API): agencias en go-live que todavia
         # no compraron, se muestran en la card sumadas al real. Si la planilla no se puede leer, queda el "golive" de la corrida anterior.
+        # Se lee con _drive_reader_service (drive.readonly): en Ownia el token de clasp (drive.file) da 404 con archivos que no creó la app.
+        # La planilla tiene que estar compartida con la cuenta de DRIVE_READ_REFRESH_TOKEN (hoy Tiago).
         try:
             import golive_sync as _gl
             _gl_xlsx = _drive_execute(
-                _get_drive_service().files().export(fileId=_gl.GOLIVE_SHEET_ID, mimeType=_gl.XLSX_MIME), "exportar planilla Go-Lives")
+                _drive_reader_service().files().export(fileId=_gl.GOLIVE_SHEET_ID, mimeType=_gl.XLSX_MIME), "exportar planilla Go-Lives")
             _pas_payload["golive"] = _gl.parse_workbook(_gl_xlsx)
             _gl_cur = [d for d in _pas_payload["golive"]["meses"].values() if d.get("mes_en_curso")]
             print(f"  OK Go-lives: {_gl_cur[0]['go_lives'] if _gl_cur else '—'} en el mes en curso (planilla {_pas_payload['golive'].get('actualizado')})")
         except (Exception, SystemExit) as e:
             if _pas_prev.get("golive"):
                 _pas_payload["golive"] = _pas_prev["golive"]
+                _gl_queda = "queda el de la corrida anterior"
             else:
                 _pas_payload.pop("golive", None)
-            print(f"  WARN Go-lives fallo ({e}) — queda el de la corrida anterior")
+                _gl_queda = "no hay uno anterior: la card muestra solo el real"
+            print(f"  WARN Go-lives fallo ({e}) — {_gl_queda}")
         upload_to_drive(json.dumps(_pas_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), _pas.SNAPSHOT_FILE_NAME)
         # Excel "clientes del KR" (el que baja "Ver clientes del KR" del Tracker): un único archivo en Drive, se pisa en cada corrida.
         try:
