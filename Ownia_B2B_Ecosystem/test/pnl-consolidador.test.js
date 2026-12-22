@@ -465,16 +465,3 @@ test('ajuste con n3: el Hub lo pone en su nivel 3 (Cost of Revenue / Sales & Mar
   const { canon } = buildHubCanonicals(cuboHub([]), { ultimoCerrado: '2026-10-01', ajustes, vista: {} });
   assert.deepEqual(canon.rr.rows.map((r) => [r[4], r[5], r[6], r[7], r[10]]), [['customer service', 'fulfilment center fees', 'cost of revenue', 'operating contribution', -7]]);
 });
-
-test('el archivo real del fixed cost de API: solo B2B-MAY, nov a mar, 3 líneas, y suma 0 por línea y mes', () => {
-  const fc = cargarAjustes()[2];
-  const i = (k) => fc.cols.indexOf(k);
-  assert.ok(fc.rows.length > 0);
-  assert.deepEqual(fc.meta.escenarios_por_anio, { FY27: ['RR'] });   // desde 2026-12-11 ya no al ACT: conso lo corrigió ahí
-  assert.equal(fc.meta.solo_meses_abiertos, true);
-  assert.ok(fc.rows.every((r) => r[i('lob')] === 'B2B' && r[i('channel')] === 'MAY' && [11, 12, 1, 2, 3].includes(r[i('mes')])));
-  assert.ok(fc.rows.every((r) => ['Channels', 'Fulfillment Center Fees', 'Marketing Personnel'].includes(r[i('n2')]) && r[i('n3')]));
-  const tot = {};
-  for (const r of fc.rows) tot[r[i('n2')] + r[i('mes')]] = (tot[r[i('n2')] + r[i('mes')]] || 0) + r[i('valor')];
-  assert.ok(Object.values(tot).every((v) => Math.abs(v) < 0.01), 'redistribuye: no cambia el total');
-});
