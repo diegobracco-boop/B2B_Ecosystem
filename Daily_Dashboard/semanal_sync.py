@@ -10,7 +10,8 @@ GB, NR, FVM, bookings, ASP y mix salen del Daily (daily_b2b_data.json); las fila
   afiliaciones     agencias HTML de la cartera de hoy con created_date dentro del período (ACTIVE o DISABLED)
   b2c_gb           GB USD de B2C (+ puntosbonus-pe) por fecha de reserva, mismas tablas y filtros que fx_implicito_sync.py;
                    con el GB HTML del Daily arma Share D! = HTML / (HTML + B2C)
-Search y CVR: sin fuente de agencias HTML todavía (b2b_partners_agg_weekly_traffic solo trae B2B2C), no están acá.
+  search / conv_booking  búsquedas (flow_search_count) y bookings de data.analytics.b2b_fact_html_conversion, solo canales hoteldo-html-* (tráfico del portal HTML de
+                   agencias); CVR = conv_booking / search. b2b_partners_agg_weekly_traffic solo trae B2B2C: no sirve para esto.
 Alta Frecuencia sale de recurrencia_b2b.json (el servidor lo lee aparte).
 
 Salida: semanal_html.json = {meta, cols, semana: [[desde, pais, agencias_compra, cartera, afiliaciones, b2c_gb], ...], mes: [[ym, pais, ...]]}.
@@ -97,6 +98,18 @@ SELECT CAST(d AS VARCHAR) AS d, pais, COUNT(*) AS n FROM (
 GROUP BY 1, 2"""
 
 
+def q_conversion():
+    """Búsquedas y bookings del portal HTML (b2b_fact_html_conversion), solo canales hoteldo-html-*, por semana (lunes) y por mes."""
+    cond = f"event_date >= DATE '{DESDE}' AND channel LIKE 'hoteldo-html%'"
+    return f"""
+SELECT 'W' AS tipo, CAST(date_trunc('week', event_date) AS VARCHAR) AS per, country AS pais,
+       SUM(flow_search_count) AS search, SUM(booking) AS bk
+FROM data.analytics.b2b_fact_html_conversion WHERE {cond} GROUP BY 1, 2, 3
+UNION ALL
+SELECT 'M', date_format(event_date, '%Y-%m'), country, SUM(flow_search_count), SUM(booking)
+FROM data.analytics.b2b_fact_html_conversion WHERE {cond} GROUP BY 1, 2, 3"""
+
+
 def q_b2c():
     return f"""
 SELECT 'W' AS tipo, CAST(date_trunc('week', CAST(t.reservation_date AS DATE)) AS VARCHAR) AS per, t.country_code AS pais,
@@ -135,12 +148,15 @@ def build_semanal(fetch):
 
     def put(tipo, per, pais, k, v):
         d = acc[tipo].setdefault((per, _pais(pais)), {})
-        d[k] = d.get(k, 0) + float(v or 0)
+        d[k] = d.get(k, 0) + (0.0 if v is None or pd.isna(v) else float(v))
 
     for r in fetch(q_compra(), "Semanal: agencias con compra").itertuples():
         put(r.tipo, r.per, r.pais, "agencias_compra", r.n)
     for r in fetch(q_b2c(), "Semanal: GB B2C").itertuples():
         put(r.tipo, r.per, r.pais, "b2c_gb", r.gb)
+    for r in fetch(q_conversion(), "Semanal: búsquedas y bookings del portal HTML").itertuples():
+        put(r.tipo, r.per, r.pais, "search", r.search)
+        put(r.tipo, r.per, r.pais, "conv_booking", r.bk)
 
     cart = fetch(Q_CARTERA, "Semanal: cartera (fotos de domingo / fin de mes)")
     cart["pd"] = pd.to_datetime(cart["pd"])
@@ -165,7 +181,7 @@ def build_semanal(fetch):
         put("W", str(_lunes(d).date()), r.pais, "afiliaciones", r.n)
         put("M", d.strftime("%Y-%m"), r.pais, "afiliaciones", r.n)
 
-    cols = ["periodo", "pais", "agencias_compra", "cartera", "afiliaciones", "b2c_gb"]
+    cols = ["periodo", "pais", "agencias_compra", "cartera", "afiliaciones", "b2c_gb", "search", "conv_booking"]
     out = {}
     for tipo, key in (("W", "semana"), ("M", "mes")):
         rows = []

@@ -7,7 +7,7 @@ alimenta cada pestaña del tablero. Mismo criterio que el exportador del tablero
 escriben a mano, se piden a las funciones reales de los syncs con fechas de ejemplo (si una cambia, se cambia sola al re-exportar).
 
   html_world_sync.py   build_queries / build_venta_query / queries_venta / _jobs_producto / build_goal_query / kam_por_mes (+ constantes _Q_*)
-  semanal_sync.py      q_compra / Q_CARTERA / Q_AFIL / q_b2c
+  semanal_sync.py      q_compra / Q_CARTERA / Q_AFIL / q_b2c / q_conversion
   recurrencia_sync.py  SQL_PATH (card 171400) y _sql_agencias()
   embudo_b2b_sync.py   build_queries / query_pagos_semana (medios de pago del One Pager y de la pestaña 3)
   daily_sync.py        build_b2b_gd_query / build_b2b_ri_query / *_QUERY de budget, run rate y last run rate / _load_forecast_diario
@@ -268,6 +268,8 @@ add("semanal.afiliaciones", "Afiliaciones: primera foto en que la agencia aparec
     "semanal_html.json → afiliaciones", "Desde 2025-01-01. Antes de la primera foto (2025-08-19) se usa created_date.", None, ("semanal",))
 add("semanal.b2c", "GB de B2C por semana y mes (para el Share D!)", sem.q_b2c(), "semanal_sync.py", "q_b2c", "semanal_html.json → b2c_gb",
     S_P + " Mismas tablas y filtros que fx_implicito_sync.py; con el GB HTML del Daily arma Share D! = HTML / (HTML + B2C).", None, ("semanal",))
+add("semanal.conversion", "Búsquedas y bookings del portal HTML por semana y mes (Search y CVR)", sem.q_conversion(), "semanal_sync.py", "q_conversion", "semanal_html.json → search / conv_booking",
+    "Desde " + str(sem.DESDE) + ". Solo canales hoteldo-html-* (b2b_fact_html_conversion); CVR = bookings / búsquedas.", None, ("semanal",))
 
 # ═══ recurrencia_sync.py (pestaña Recurrencia y fila Alta Frecuencia del Semanal) ════════════════════════════════════════════════════════
 add("rec.alta_frecuencia", "Agencias frecuentes vivas por semana comercial × país (card 171400)", rec.SQL_PATH.read_text(encoding="utf-8"), "recurrencia_sync.py",

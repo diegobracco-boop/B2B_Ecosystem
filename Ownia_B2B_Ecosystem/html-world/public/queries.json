@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-22T16:26:25",
+ "generated_at": "2026-12-22T16:58:28",
  "cortes": {
   "hasta": "2026-12-21"
  },
@@ -873,6 +873,17 @@
    "parametros": "Desde 2025-03-03 (lunes; piso de la serie, ya viene fijo en el script). Resultado por semana (lunes) y por mes × país. Mismas tablas y filtros que fx_implicito_sync.py; con el GB HTML del Daily arma Share D! = HTML / (HTML + B2C).",
    "sql": "SELECT 'W' AS tipo, CAST(date_trunc('week', CAST(t.reservation_date AS DATE)) AS VARCHAR) AS per, t.country_code AS pais,\n       SUM(c.gross_booking) AS gb\nFROM analytics.bi_transactional_fact_products p\n  INNER JOIN analytics.bi_transactional_fact_transactions t ON t.transaction_code = p.transaction_code\n  INNER JOIN analytics.bi_transactional_fact_charges c ON CAST(p.product_id AS VARCHAR) = CAST(c.product_id AS VARCHAR)\nWHERE p.reservation_year_month_period >= '2025' AND t.reservation_year_month_period >= '2025'\n  AND p.reservation_year_month >= DATE '2025-01-01' AND t.reservation_year_month >= DATE '2025-01-01'\n  AND c.reservation_year_month >= DATE '2025-01-01'\n  AND t.reservation_date >= DATE '2025-03-03'\n  AND p.is_confirmed_flg = 1 AND (t.line_of_business = 'B2C' OR t.channel = 'puntosbonus-pe')\n  AND t.channel <> 'internal-travel' AND c.gross_booking > 0\nGROUP BY 1, 2, 3\nUNION ALL\nSELECT 'M', date_format(CAST(t.reservation_date AS DATE), '%Y-%m'), t.country_code, SUM(c.gross_booking)\nFROM analytics.bi_transactional_fact_products p\n  INNER JOIN analytics.bi_transactional_fact_transactions t ON t.transaction_code = p.transaction_code\n  INNER JOIN analytics.bi_transactional_fact_charges c ON CAST(p.product_id AS VARCHAR) = CAST(c.product_id AS VARCHAR)\nWHERE p.reservation_year_month_period >= '2025' AND t.reservation_year_month_period >= '2025'\n  AND p.reservation_year_month >= DATE '2025-01-01' AND t.reservation_year_month >= DATE '2025-01-01'\n  AND c.reservation_year_month >= DATE '2025-01-01'\n  AND t.reservation_date >= DATE '2025-03-03'\n  AND p.is_confirmed_flg = 1 AND (t.line_of_business = 'B2C' OR t.channel = 'puntosbonus-pe')\n  AND t.channel <> 'internal-travel' AND c.gross_booking > 0\nGROUP BY 1, 2, 3"
   },
+  "semanal.conversion": {
+   "titulo": "Búsquedas y bookings del portal HTML por semana y mes (Search y CVR)",
+   "tablas": [
+    "data.analytics.b2b_fact_html_conversion"
+   ],
+   "script": "semanal_sync.py",
+   "funcion": "q_conversion",
+   "json": "semanal_html.json → search / conv_booking",
+   "parametros": "Desde 2025-03-03. Solo canales hoteldo-html-* (b2b_fact_html_conversion); CVR = bookings / búsquedas.",
+   "sql": "SELECT 'W' AS tipo, CAST(date_trunc('week', event_date) AS VARCHAR) AS per, country AS pais,\n       SUM(flow_search_count) AS search, SUM(booking) AS bk\nFROM data.analytics.b2b_fact_html_conversion WHERE event_date >= DATE '2025-03-03' AND channel LIKE 'hoteldo-html%' GROUP BY 1, 2, 3\nUNION ALL\nSELECT 'M', date_format(event_date, '%Y-%m'), country, SUM(flow_search_count), SUM(booking)\nFROM data.analytics.b2b_fact_html_conversion WHERE event_date >= DATE '2025-03-03' AND channel LIKE 'hoteldo-html%' GROUP BY 1, 2, 3"
+  },
   "rec.alta_frecuencia": {
    "titulo": "Agencias frecuentes vivas por semana comercial × país (card 171400)",
    "tablas": [
@@ -919,6 +930,7 @@
    "semanal.cartera",
    "semanal.afiliaciones",
    "semanal.b2c",
+   "semanal.conversion",
    "rec.alta_frecuencia"
   ],
   "producto": [

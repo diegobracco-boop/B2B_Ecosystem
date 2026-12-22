@@ -25,7 +25,7 @@ test('semanal: columnas, mix suma 100 y variaciones', () => {
   assert.ok(gb.vs.lw != null && gb.vs.l4w != null);
   const mixSum = ['hot', 'vue', 'car', 'ona'].reduce((s, k) => s + o.mix.find((m) => m.k === k).vals.at(-1), 0);
   assert.ok(Math.abs(mixSum - 100) < 1e-6);
-  assert.equal(o.filas.find((f) => f.k === 'search').disponible, false);
+  assert.equal(o.filas.find((f) => f.k === 'search').disponible, true);
   assert.ok(o.highlights.length > 0);
 });
 

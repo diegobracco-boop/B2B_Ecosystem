@@ -29,8 +29,8 @@ function armarExtras(ex, pais) {
     for (const [tipo, key] of [['W', 'semana'], ['M', 'mes']]) {
       for (const r of sj[key] || []) {
         if (pais && r[ci.pais] !== pais) continue;
-        let a = out[tipo].get(r[0]); if (!a) out[tipo].set(r[0], (a = { ag: null, cart: null, afil: null, b2c: null, af: null }));
-        for (const [k, c] of [['ag', 'agencias_compra'], ['cart', 'cartera'], ['afil', 'afiliaciones'], ['b2c', 'b2c_gb']]) if (r[ci[c]] != null) a[k] = (a[k] || 0) + r[ci[c]];
+        let a = out[tipo].get(r[0]); if (!a) out[tipo].set(r[0], (a = { ag: null, cart: null, afil: null, b2c: null, af: null, se: null, cb: null }));
+        for (const [k, c] of [['ag', 'agencias_compra'], ['cart', 'cartera'], ['afil', 'afiliaciones'], ['b2c', 'b2c_gb'], ['se', 'search'], ['cb', 'conv_booking']]) if (r[ci[c]] != null) a[k] = (a[k] || 0) + r[ci[c]];
       }
     }
   }
@@ -39,7 +39,7 @@ function armarExtras(ex, pais) {
     const ci = Object.fromEntries(rj.cols.map((c, i) => [c, i]));
     for (const r of rj.rows) {
       const p = PAIS_REC[nrm(r[ci.pais])]; if (!p || (pais && p !== pais)) continue;
-      const put = (tipo, key, v) => { let a = out[tipo].get(key); if (!a) out[tipo].set(key, (a = { ag: null, cart: null, afil: null, b2c: null, af: null })); a.af = (a.af || 0) + v; };
+      const put = (tipo, key, v) => { let a = out[tipo].get(key); if (!a) out[tipo].set(key, (a = { ag: null, cart: null, afil: null, b2c: null, af: null, se: null, cb: null })); a.af = (a.af || 0) + v; };
       put('W', String(r[ci.semana_desde]).slice(0, 10), r[ci.roll_frecuentes_vivas] || 0);
       if (r[ci.es_cierre_mes] === 1 && r[ci.estado] === 'CIERRE') put('M', String(r[ci.mes_comercial]).slice(0, 7), r[ci.mtd_frecuentes_vivas] || 0);
     }
@@ -68,8 +68,8 @@ const FILAS = [
   { k: 'cartera', l: 'Cartera', fmt: 'n', dir: 'rel' },
   { k: 'afil', l: 'Afiliaciones', fmt: 'n', dir: 'rel' },
   { k: 'agCompra', l: 'Agencias con compra', fmt: 'n', dir: 'rel' },
-  { k: 'search', l: 'Search', fmt: 'n', dir: 'rel', pendiente: 'búsquedas de agencias' },
-  { k: 'cvr', l: 'CVR', fmt: 'pct', dir: 'pp', pendiente: 'bookings / search' },
+  { k: 'search', l: 'Search', fmt: 'n', dir: 'rel' },
+  { k: 'cvr', l: 'CVR', fmt: 'pct', dir: 'pp' },
   { k: 'altaFrec', l: 'Alta Frecuencia', fmt: 'n', dir: 'rel' },
 ];
 const MIX = [
@@ -82,14 +82,15 @@ const compEx = (EX, tipo, keys) => {
   const as = keys.map((k) => EX[tipo].get(k)).filter(Boolean);
   if (as.length !== keys.length || !as.length) return null;
   const m = (k) => (as.every((a) => a[k] != null) ? as.reduce((t, a) => t + a[k], 0) / as.length : null);
-  return { ag: m('ag'), cart: m('cart'), afil: m('afil'), b2c: m('b2c'), af: m('af') };
+  return { ag: m('ag'), cart: m('cart'), afil: m('afil'), b2c: m('b2c'), af: m('af'), se: m('se'), cb: m('cb') };
 };
 const conEx = (o, ex, parcial) => {
   if (!o) return null;
   const e = ex || {};
   const ag = parcial ? null : e.ag;
   Object.assign(o, {
-    agCompra: ag != null ? ag : null, cartera: e.cart != null ? e.cart : null, afil: parcial ? null : (e.afil != null ? e.afil : null), altaFrec: e.af != null ? e.af : null,
+    agCompra: ag != null ? ag : null, cartera: e.cart != null ? e.cart : null, afil: parcial ? null : (e.afil != null ? e.afil : null), altaFrec: e.af != null ? e.af : null, search: e.se != null ? e.se : null,
+    cvr: e.cb != null && e.se > 0 ? (e.cb / e.se) * 100 : null,
     factor: ag != null && e.cart > 0 ? (ag / e.cart) * 100 : null, comprasAg: ag > 0 ? o.ord / ag : null,
     shareD: e.b2c != null && o.gb + e.b2c > 0 ? (o.gb / (o.gb + e.b2c)) * 100 : null,
   });
@@ -212,7 +213,7 @@ function semanal(dailyJson, f = {}, extra = null) {
     disponible: true, modo: mensual ? 'mensual' : 'semanal', base, pais: pais || 'Total', hasta: diso(hastaN), generado: P.meta.generado,
     cols: cols.map((c) => ({ label: c.label, sub: c.sub, desde: diso(c.d0), hasta: diso(c.d1), parcial: c.parcial })),
     cmpKeys, cmpLabels, filas, mix, highlights: highlights(filas, mix, ult, mensual),
-    nota: 'Canal HTML (Agencias afiliadas), USD nominales, data de gestión del Daily. Net Revenue y FVM = % sobre GB; ASP = GB / bookings. Variaciones de % en puntos porcentuales; el resto relativas. Solo períodos cerrados (semana lun-dom / mes calendario). Agencias con compra = distintas con orden no cancelada; Factor de compra = agencias con compra / cartera activa; Share D! = GB HTML / (GB HTML + GB B2C); Alta Frecuencia = agencias que compraron en ≥ 3 de las últimas 4 semanas (desde oct-26).',
+    nota: 'Canal HTML (Agencias afiliadas), USD nominales, data de gestión del Daily. Net Revenue y FVM = % sobre GB; ASP = GB / bookings. Variaciones de % en puntos porcentuales; el resto relativas. Solo períodos cerrados (semana lun-dom / mes calendario). Agencias con compra = distintas con orden no cancelada; Factor de compra = agencias con compra / cartera activa; Share D! = GB HTML / (GB HTML + GB B2C); Search = búsquedas del portal HTML (b2b_fact_html_conversion, canales hoteldo-html-*); CVR = bookings / búsquedas de esa misma tabla; Alta Frecuencia = agencias que compraron en ≥ 3 de las últimas 4 semanas (desde oct-26).',
   };
 }
 
