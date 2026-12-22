@@ -144,7 +144,7 @@
           "b2b2c_tracker.json",
           "embudo_b2b.json",
           "html_world.json",
-          "recurrencia_agencias.json",
+          "recurrencia_agencias.json", "semanal_html.json",
           "html_venta.json",
           "html_producto.json",
           "hw_meta.parquet", "hw_agencias.parquet", "hw_agencias_prod.parquet", "hw_cartera.parquet",
