@@ -15,7 +15,9 @@ queda la del Datalake). Si un grupo del Datalake viene con FVM 0 y el archivo ti
 por GB. Lo usa:
   - Daily_Dashboard/daily_sync.py -> budget B2B2C (df_budget, después de clean_budget): Daily, Resumen
     semanal, Tracker, OKR y todo lo que lee daily_b2b2c_data.json.
-P&L_Managerial NO lo usa (su budget trae la cascada completa y el FVM tiene que cerrar con ella).
+P&L_Managerial (actuals_gestional_upload.py) lo usa con cascada=True (2026-12-22): su budget trae la cascada
+completa y el FVM tiene que cerrar con ella, así que la baja de FVM se carga en white_labels_api (Third Party
+Commissions = profit sharing de Naranja) y NR, GP y OC quedan iguales.
 
 Cuando finanzas cargue el budget nuevo en raw.b2b_budget_gd, el factor da 1 y no cambia nada; igual
 conviene borrar el ajuste.
@@ -344,15 +346,20 @@ def _es_naranja(partner: pd.Series) -> pd.Series:
     return partner.astype(str).str.strip().str.lower().str.contains("viajes naranja", na=False)
 
 
-def aplicar_ajuste_fvm_naranja(df: pd.DataFrame, parse_fecha) -> pd.DataFrame:
+def aplicar_ajuste_fvm_naranja(df: pd.DataFrame, parse_fecha, cascada: bool = False) -> pd.DataFrame:
     """Pisa el FVM del Budget de Viajes Naranja con NARANJA_FVM_FY27 (in place y lo devuelve).
-    parse_fecha: el parser de fechas del budget (_parse_fecha_budget de daily_sync)."""
+    parse_fecha: el parser de fechas del budget (_parse_fecha_budget de daily_sync).
+    cascada: además mueve la diferencia de FVM a white_labels_api (el FVM de la cascada completa del P&L cierra)."""
     if df.empty or "partner" not in df.columns or "fvm" not in df.columns:
         return df
     m = _es_naranja(df["partner"])
     if not m.any():
         print("  WARN ajuste FVM Naranja: no hay filas de Viajes Naranja en el Budget")
         return df
+    # el Managerial trae las columnas como texto (dtype str): se pasan a número antes de pisar
+    for c in ("fvm", "white_labels_api"):
+        if c in df.columns:
+            df[c] = pd.to_numeric(df[c], errors="coerce").astype("float64")
     sub = df.loc[m]
     mes = parse_fecha(sub["fecha"]).dt.strftime("%Y-%m")
     key = pd.Series(list(zip(mes, sub["lob_canal"].astype(str), sub["producto"].astype(str),
@@ -376,6 +383,9 @@ def aplicar_ajuste_fvm_naranja(df: pd.DataFrame, parse_fecha) -> pd.DataFrame:
             nuevo[idx] = obj / len(idx)
     faltan = set(NARANJA_FVM_FY27) - set(key)
     df.loc[m, "fvm"] = nuevo
+    if cascada and "white_labels_api" in df.columns:
+        wl = df.loc[m, "white_labels_api"].fillna(0)
+        df.loc[m, "white_labels_api"] = wl + (nuevo - fvm)
     print(f"  Ajuste FVM Budget Viajes Naranja (FY27): {antes:,.0f} -> {nuevo.sum():,.0f} USD")
     if sin_grupo:
         print(f"  WARN ajuste FVM Naranja: {sin_grupo:,.0f} USD de FVM en grupos fuera del ajuste (quedan igual)")

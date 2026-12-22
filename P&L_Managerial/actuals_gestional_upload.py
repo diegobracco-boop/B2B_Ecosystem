@@ -73,6 +73,7 @@ import config as _planning_cfg
 # Definición única de hunting (New/Existing por partner B2B2C), compartida con Daily_Dashboard/daily_sync.py
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Daily_Dashboard"))
 import hunting_rules
+from budget_ajustes import aplicar_ajuste_fvm_naranja
 # Costos de B2B API con el criterio de Revenue (conectores + comisiones de terceros), igual que el Daily
 from b2b_api_costs import CONECTORES_CTE_BODY, third_party_api_sql, efecto_financiero_sql, cancelaciones_sql
 # País correcto de partners B2B2C mal cargados en las proyecciones (CUTC), compartido con el Daily
@@ -1695,6 +1696,10 @@ df_b2b_ri_pre = df_b2b_ri_ly   # Ene–Mar previos al FY (filtrado por PRE_SET d
 # ── Budgets ───────────────────────────────────────────────────────────────────
 print("\n--- Budgets ---")
 df_b2b2c_budget  = fetch(B2B2C_BUDGET_QUERY,  "B2B2C budget")
+# FVM de Viajes Naranja FY27 redistribuido (todavía no está en raw.b2b_budget_gd): mismo ajuste que el Daily,
+# con la diferencia en white_labels_api para que la cascada cierre (Daily_Dashboard/budget_ajustes.py)
+df_b2b2c_budget.columns = [c.lower().strip() for c in df_b2b2c_budget.columns]
+aplicar_ajuste_fvm_naranja(df_b2b2c_budget, _parse_fecha_budget, cascada=True)
 df_b2b_budget_gd = fetch(B2B_BUDGET_GD_QUERY, "B2B Budget GD")
 df_b2b_budget_ri = fetch(B2B_BUDGET_RI_QUERY, "B2B Budget RI")
 
