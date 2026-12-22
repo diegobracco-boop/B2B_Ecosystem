@@ -2259,6 +2259,14 @@ try:
 except Exception as e:
     print(f"  WARN Recurrencia por agencia failed: {e} — queda el {AGENCIAS_FILE_NAME} anterior en Drive")
     recurrencia_ag_payload = None
+# Pestania Semanal de HTML WORLD: agencias con compra (misma base que la card de recurrencia), cartera, afiliaciones y GB B2C (Share D!).
+# Mismo criterio: no corta la sync; si falla queda el semanal_html.json anterior.
+from semanal_sync import build_semanal, FILE_NAME as SEMANAL_FILE_NAME
+try:
+    semanal_payload = build_semanal(fetch)
+except Exception as e:
+    print(f"  WARN Semanal HTML WORLD failed: {e} — queda el {SEMANAL_FILE_NAME} anterior en Drive")
+    semanal_payload = None
 
 print("\n--- Overs Media Sales (P&L Dashboard B2B > Marketing & Media Investment) ---")
 # Overs (sobrecomision) por mes negociado, real y forecast, en USD. La query es copia del modelo Metabase 94359 con el filtro de la
@@ -2878,6 +2886,14 @@ elif recurrencia_ag_payload is not None:
                              f"subir {AGENCIAS_FILE_NAME}")
     except Exception as e:
         print(f"  WARN no se pudo subir {AGENCIAS_FILE_NAME}: {e}")
+if semanal_payload is not None and DRY_RUN_DIR:
+    upload_to_drive(json.dumps(semanal_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), SEMANAL_FILE_NAME)
+elif semanal_payload is not None:
+    try:
+        _con_reintento_drive(lambda: upload_recurrencia(semanal_payload, _get_drive_service(), file_name=SEMANAL_FILE_NAME),
+                             f"subir {SEMANAL_FILE_NAME}")
+    except Exception as e:
+        print(f"  WARN no se pudo subir {SEMANAL_FILE_NAME}: {e}")
 if overs_payload is not None and DRY_RUN_DIR:
     upload_to_drive(json.dumps(overs_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), OVERS_FILE_NAME)
 elif overs_payload is not None:
