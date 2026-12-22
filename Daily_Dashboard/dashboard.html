@@ -3552,7 +3552,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
     data: { labels: labels, datasets: _datasets },
     options: {
       responsive: true,
-      layout: { padding: { bottom: isAggYoy ? 14 : (hasLyw ? 24 : 0) } },
+      layout: { padding: { bottom: isAggYoy ? 19 : (hasLyw ? 29 : 0) } },
       // Click en una barra del GB diario (MTD) -> solapa Real Time de ese día (rtGoDay_ la define public/daily-layout.js)
       onHover: function (evt, els, ch) {
         var d = rtDayAt_(ch, evt);
@@ -3577,6 +3577,7 @@ function renderChart(key, canvasId, daily, viewDate, accentColor, gran, chartsMa
   chart._isAggYoy     = isAggYoy;
   chart._hasLyw       = hasLyw;
   chart._flYoy        = yoyVals;
+  chart._flYoyFs      = isAggYoy ? 14 : (hasLyw ? 11 : 9);   // mensual, semanal y Last 7 Days : diario : por hora (Real Time). Si cambia, ajustar layout.padding.bottom
   chart._flYoyStagger = hasLyw;   // diario: días impares una línea más abajo
   chart._flYoyPp      = isPct;
   chart._flYoyLbl     = tv.tickColor;
