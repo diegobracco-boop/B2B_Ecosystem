@@ -68,7 +68,7 @@ function table(t) {
 
 function parse(json) {
   const coh = table(json.cohortes), ri = table(json.ri);
-  const cos = json.cosecha ? table(json.cosecha) : [], pag = json.pagos ? table(json.pagos) : [];
+  const cos = json.cosecha ? table(json.cosecha) : [], pag = json.pagos ? table(json.pagos) : [], pagSem = json.pagos_semana ? table(json.pagos_semana) : [];
   const meses = [...new Set(coh.map((r) => r.mes_venta))].sort();
   const paises = [...new Set(coh.map((r) => r.pais).concat(ri.map((r) => r.pais)))].filter(Boolean).sort();
   // Productos con venta, por canal ('' = los dos): API vende casi solo Hoteles y no tiene sentido ofrecerle el resto.
@@ -86,7 +86,7 @@ function parse(json) {
   const gbPais = new Map();
   coh.forEach((r) => gbPais.set(r.pais, (gbPais.get(r.pais) || 0) + (+r.gb_bruto || 0)));
   paises.sort((a, b) => (a === 'Other Countries') - (b === 'Other Countries') || (gbPais.get(b) || 0) - (gbPais.get(a) || 0));
-  return { coh, ri, cos, pag, act, ag, dim, meses, paises, productos, hasta: json.hasta || '', desde: json.desde || '', actualizado: json.actualizado || '', memo: new Map() };
+  return { coh, ri, cos, pag, pagSem, act, ag, dim, meses, paises, productos, hasta: json.hasta || '', desde: json.desde || '', actualizado: json.actualizado || '', memo: new Map() };
 }
 
 function filtro(q) {
@@ -271,6 +271,36 @@ function pagos(data, q) {
   return { aplica: true, rows };
 }
 
+// Medios de pago por SEMANA de venta (lunes) para el One Pager semanal: serie apilada de las semanas pedidas y tabla Pareto (los medios que
+// suman el 80% del vendido de la ventana) con su % cancelado. `paises` = lista de nombres de país del archivo (vacío = todos).
+function pagosSemanal(data, { semanas, paises } = {}) {
+  if (!data.pagSem || !data.pagSem.length || !semanas || !semanas.length) return { disponible: false, motivo: 'embudo_b2b.json sin pagos_semana (correr Daily_Dashboard/embudo_b2b_sync.py)' };
+  const idx = new Map(semanas.map((s, i) => [s, i]));
+  const ps = paises && paises.length ? new Set(paises) : null;
+  const g = new Map();
+  for (const r of data.pagSem) {
+    const i = idx.get(r.semana_venta);
+    if (i == null || (ps && !ps.has(r.pais))) continue;
+    const k = medio(r.medio);
+    let a = g.get(k);
+    if (!a) g.set(k, (a = { medio: k, porSemana: semanas.map(() => 0), vendido: 0, canc: 0, codigos: new Set() }));
+    a.porSemana[i] += r.gb_bruto; a.vendido += r.gb_bruto; if (r.medio) a.codigos.add(r.medio);
+    if (r.estado === 'Cancelado') a.canc += r.gb_bruto;
+  }
+  const medios = [...g.values()].filter((a) => a.vendido > 0).sort((a, b) => b.vendido - a.vendido);
+  const total = medios.reduce((s, a) => s + a.vendido, 0), totC = medios.reduce((s, a) => s + a.canc, 0);
+  const totSem = semanas.map((_, i) => medios.reduce((s, a) => s + a.porSemana[i], 0));
+  let acum = 0;
+  const pareto = [];
+  for (const a of medios) {
+    if (total > 0 && acum / total >= 0.8) break;
+    acum += a.vendido;
+    pareto.push({ medio: a.medio, codigos: [...a.codigos].sort(), vendido: a.vendido, share: pct(a.vendido, total), acum: pct(acum, total), canc: a.canc, pctCanc: pct(a.canc, a.vendido) });
+  }
+  return { disponible: true, semanas, medios: medios.map((a) => ({ medio: a.medio, porSemana: a.porSemana, share: a.porSemana.map((v, i) => pct(v, totSem[i])), vendido: a.vendido })),
+    pareto, total, pctCancTotal: pct(totC, total), actualizado: data.actualizado, hasta: data.hasta };
+}
+
 // Conciliación GD -> RI de un mes (2026-11-17, Diego: "por qué si por GD tengo > 1,5 M al mes, por RI tengo ~0,8 M").
 // Identidad exacta, con las mismas tablas:
 //   GD del mes (vendido × gradiente)
@@ -436,4 +466,4 @@ function embudoApi(fileStore, params) {
   return out;
 }
 
-module.exports = { embudoApi, loadData, parse, embudo, gradiente, activos, agencias, regional, conciliacion, cosecha, pagos, medio, puente, paises, defaults, DAILY_FOLDER_ID, FILE_NAME, _reset: () => { CACHE = { key: null, data: null }; } };
+module.exports = { embudoApi, loadData, parse, embudo, gradiente, activos, agencias, regional, conciliacion, cosecha, pagos, pagosSemanal, medio, puente, paises, defaults, DAILY_FOLDER_ID, FILE_NAME, _reset: () => { CACHE = { key: null, data: null }; } };

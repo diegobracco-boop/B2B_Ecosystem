@@ -77,7 +77,7 @@ const yoy = (act, ly) => {
   const v = (x, y) => (y > 0 && x != null ? x / y - 1 : null);
   return { ord: v(act.ord, ly.ord), gb: v(act.gb, ly.gb), nr: v(act.nr, ly.nr), fvm: v(act.fvm, ly.fvm), ticket: v(act.ticket, ly.ticket) };
 };
-const vsBgt = (act, b) => (act && b && b.gb > 0 ? { gb: act.gb / b.gb, nr: b.nr > 0 ? act.nr / b.nr : null, ord: b.ord > 0 ? act.ord / b.ord : null } : null);
+const vsBgt = (act, b) => (act && b && b.gb > 0 ? { gb: act.gb / b.gb, nr: b.nr > 0 ? act.nr / b.nr : null, fvm: b.fvm > 0 ? act.fvm / b.fvm : null, ord: b.ord > 0 ? act.ord / b.ord : null } : null);
 
 /**
  * @param dailyJson daily_b2b_data.json (objeto) o el resultado de preparar()

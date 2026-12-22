@@ -181,6 +181,19 @@ def _table(df, dims, metrics):
     return {"cols": dims + metrics, "rows": rows}
 
 
+SEMANAS_PAGOS_DIAS = 70   # ventana de la vista semanal de medios de pago (One Pager semanal de HTML WORLD: 6 semanas + margen)
+
+
+def query_pagos_semana(q_pagos: str, hasta: str) -> str:
+    """Misma query de medios de pago, pero por semana de venta (lunes, AAAA-MM-DD) y solo las últimas SEMANAS_PAGOS_DIAS."""
+    q = q_pagos.replace("date_format(fh.gestion_date, '%Y-%m') AS mes_venta",
+                        "date_format(date_trunc('week', fh.gestion_date), '%Y-%m-%d') AS semana_venta", 1)
+    q2 = q.replace(f"fh.gestion_date BETWEEN DATE '{DESDE}' AND DATE '{hasta}'",
+                   f"fh.gestion_date BETWEEN DATE '{hasta}' - INTERVAL '{SEMANAS_PAGOS_DIAS}' DAY AND DATE '{hasta}'", 1)
+    assert q != q_pagos and q2 != q, "query_pagos_semana: q_pagos cambió, los replace ya no aplican"
+    return q2
+
+
 def build_payload(fetch, pais_case: str, hasta=None):
     """fetch(query, label) -> DataFrame (el de daily_sync.py). None si alguna query no trae lo esperado (no se pisa nada)."""
     hasta = str(hasta or (date.today() - timedelta(days=1)))
@@ -189,6 +202,11 @@ def build_payload(fetch, pais_case: str, hasta=None):
     ri = fetch(q_ri, "Embudo B2B (RI por mes de venta)")
     cos = fetch(q_cos, "Embudo B2B (cosecha venta -> reconocimiento)")
     pag = fetch(q_pag, "Embudo B2B (HTML por medio de pago)")
+    try:   # vista semanal de medios de pago: si falla, el embudo sale igual sin `pagos_semana`
+        pag_sem = fetch(query_pagos_semana(q_pag, hasta), "Embudo B2B (HTML por medio de pago, por semana)")
+    except Exception as e:
+        print(f"  WARN Embudo B2B: medios de pago por semana falló ({e}) — sin `pagos_semana`")
+        pag_sem = None
     act = fetch(q_act, "Embudo B2B (activos por fecha de check-in)")
     ag = fetch(q_ag, "Embudo B2B (cancelación por agencia)")
     try:   # la cartera solo aporta nombres / KAM: si falla, el embudo sale igual (las agencias con su código)
@@ -209,6 +227,8 @@ def build_payload(fetch, pais_case: str, hasta=None):
         "ri": _table(ri, ["mes_ri", "canal", "pais", "producto", "mes_venta"], ["gb_ri"]),
         "cosecha": _table(cos, ["mes_venta", "mes_ri", "canal", "pais", "producto"], ["gb_bruto"]),
         "pagos": _table(pag, ["mes_venta", "pais", "producto", "medio", "estado"], ["gb_bruto", "gb_gd"]),
+        "pagos_semana": (_table(pag_sem, ["semana_venta", "pais", "producto", "medio", "estado"], ["gb_bruto", "gb_gd"])
+                         if pag_sem is not None and len(pag_sem) else None),
         "activos": _table(act, ["canal", "pais", "producto", "agencia", "ventana", "mes_checkin"], ["gb", "reservas"]),
         "agencias": _table(ag, ["canal", "pais", "producto", "agencia"], ["gb_base", "gb_canc", "gb_gd", "reservas", "reservas_canc"]),
         "agencias_dim": _dim(car, set(act["agencia"]) | set(ag["agencia"])),

@@ -60,7 +60,7 @@ const { armarVentaPq } = require('./html-world-venta-pq');
 const parquetStore = require('./parquet-store');
 const { onePagerSemanal, cargar: cargarOnePagerDaily } = require('./html-world-onepager');
 const { embudoPage } = require('./embudo-b2b-page');
-const { embudoApi } = require('./embudo-b2b');
+const { embudoApi, loadData: loadEmbudo, pagosSemanal } = require('./embudo-b2b');
 const { fixedCostPage, sinAccesoPage } = require('./fixed-cost-page');
 const { fixedCostApi, fuenteLocal: fixedCostFuenteLocal } = require('./fixed-cost');
 const { resolveIdentity, describeAuthHeaders } = require('./identity');
@@ -850,6 +850,14 @@ function createApp(opts = {}) {
           const prep = cargarOnePagerDaily(fileStore);
           const out = prep ? onePagerSemanal(prep, { base: p.get('base'), pais: p.get('pais'), producto: p.get('producto'), viaje: p.get('viaje'), semanas: p.get('semanas') })
             : { disponible: false, motivo: 'falta daily_b2b_data.json en el almacén (lo sube "Actualizar reales")' };
+          // Medios de pago de las últimas 5 semanas (embudo_b2b.json, semana de venta); sin viaje ni producto: el archivo no los abre por semana
+          if (out.disponible) {
+            const ult6 = out.semanas.slice(-5).map((w) => w.desde);
+            const PAISES_EMB = { 'México': ['Mexico', 'México'], 'Perú': ['Peru', 'Perú'], Otros: ['Other Countries', 'Ecuador', 'Uruguay', 'Paraguay'], 'OPS+RG': ['RG'] };
+            const pf = p.get('pais'); const lista = !pf || pf === 'Total' ? null : (PAISES_EMB[pf] || [pf]);
+            try { out.pagos = pagosSemanal(loadEmbudo(fileStore), { semanas: ult6, paises: lista }); }
+            catch (e) { out.pagos = { disponible: false, motivo: e.message }; }
+          }
           return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
         } catch (e) {
           log({ level: 'error', msg: 'html-world onepager-semanal', error: e.message });

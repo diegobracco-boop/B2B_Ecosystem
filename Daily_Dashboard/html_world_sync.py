@@ -190,6 +190,13 @@ WHERE {_FECHA_RI} BETWEEN DATE '{desde}' AND DATE '{hasta}'
   AND fh.parent_channel = '{HTML}'"""
 
 
+# Comisión pagada a la agencia: data.lake.channels_bo_product (back office), net_commission_partner × conversion_rate
+# (USD), negativa como en el P&L. `pr` sale de _B2B_JOINS_RI (fila EMITTED, sin cuenta de agencia / corriente).
+# Validado oct-26 vs affiliates del P&L: dentro de ~2-8 % por país (gross_commission_partner = net; wholesale y admin = 0).
+_COMISION_BO = """,
+        -SUM(COALESCE(pr.net_commission_partner * pr.conversion_rate, 0)) AS comision_bo"""
+
+
 def _pais_expr(ds):
     return ds["_B2B_PAIS_CASE"].strip().rsplit("AS pais", 1)[0]
 
@@ -203,7 +210,7 @@ base_metrics AS (
         date_format(""" + _FECHA_RI + """, '%Y-%m') AS mes,"""
         + ds["_B2B_PAIS_CASE"] + """
         COALESCE(NULLIF(TRIM(fh.partner_id), ''), 'SIN_CODIGO') AS agency_code,"""
-        + ds["_B2B_COMPONENTS_RI"]
+        + ds["_B2B_COMPONENTS_RI"] + _COMISION_BO
         + ds["_B2B_JOINS_RI"]
         + ds["_b2b_where_ri"](desde, hasta) + f"""
         AND fh.parent_channel = '{HTML}'
@@ -213,7 +220,7 @@ agg AS (
     SELECT mes, pais, agency_code,
         SUM(gross_bookings) AS gb,
         SUM(orders) AS ordenes,""" + ds["_B2B_OUTER_SELECT_NR"].replace("AS net_revenue", "AS nr") + """,
-        SUM(COALESCE(affiliates, 0)) AS comision,""" + ds["_B2B_OUTER_SELECT_FVM"] + """
+        SUM(COALESCE(comision_bo, 0)) AS comision,""" + ds["_B2B_OUTER_SELECT_FVM"] + """
     FROM base_metrics
     GROUP BY 1, 2, 3
 )
@@ -237,7 +244,7 @@ base_metrics AS (
         CASE WHEN fh.buy_type_code = 'Carrito' THEN COALESCE(NULLIF(TRIM(p.product_type), ''), 's/d') ELSE '-' END AS componente,
         CASE WHEN fh.trip_type_code = 'Nac' THEN 'Nac' WHEN fh.trip_type_code = 'Int' THEN 'Int' ELSE 's/d' END AS viaje,
         COALESCE(NULLIF(TRIM(fh.partner_id), ''), 'SIN_CODIGO') AS agency_code,"""
-        + ds["_B2B_COMPONENTS_RI"]
+        + ds["_B2B_COMPONENTS_RI"] + _COMISION_BO
         + ds["_B2B_JOINS_RI"]
         + ds["_b2b_where_ri"](desde, hasta) + f"""
         AND fh.parent_channel = '{HTML}'
@@ -246,7 +253,7 @@ base_metrics AS (
 SELECT mes, pais, agency_code, producto_original AS producto, componente, viaje,
     SUM(gross_bookings) AS gb,
     SUM(orders) AS ordenes,""" + ds["_B2B_OUTER_SELECT_NR"].replace("AS net_revenue", "AS nr") + """,
-    SUM(COALESCE(affiliates, 0)) AS comision
+    SUM(COALESCE(comision_bo, 0)) AS comision
 FROM base_metrics
 GROUP BY 1, 2, 3, 4, 5, 6
 """)
