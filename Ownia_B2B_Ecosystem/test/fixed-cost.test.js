@@ -102,3 +102,13 @@ test('ruta: sin acceso → "No tenés acceso a esta sección" y sin datos; con a
     assert.equal(anon.status, 401);
   } finally { s.close(); }
 });
+
+test('desdeConso: Sourcing se abre en Air (flights) y Non Air (el resto) por el producto', () => {
+  const r = (prod, v) => ['b2b', 'may', 'brasil', prod, 'sourcing', 'sourcing', 'tecnhology and content', 'fixed cost', 'fixed cost', '2026-10-01', v];
+  const c = desdeConso((k) => (k === 'bl' ? { cols: COLS, rows: [r('flights', -10), r('hotels', -30), r('packages general', -5)] } : null), '2026-11-01');
+  const val = (l) => c.fijos.rows.filter((x) => x[4] === l).reduce((a, x) => a + x[6], 0);
+  assert.equal(val('sourcing air'), 10);
+  assert.equal(val('sourcing non air'), 35);
+  assert.equal(val('sourcing'), 0);
+  assert.deepEqual(c.lineas.map((x) => x[0]), ['sourcing air', 'sourcing non air']);
+});
