@@ -2925,6 +2925,14 @@ function getActualsLYWeekly(dateType) {
   return _wkLYMemo[dateType];
 }
 
+// Run Rate para las semanas proyectadas: getGoal('rr') solo trae el año en curso; los días de enero vienen en
+// b2b_runrate_*_ext (daily_sync.py) y se suman SOLO acá, sin tocar el Run Rate de las demás vistas.
+function getRunRateWeekly(dateType) {
+  if (!rawData) return [];
+  const ext = rawData[dateType === 'ri' ? 'b2b_runrate_ri_ext' : 'b2b_runrate_gd_ext'];
+  return getGoal(dateType, 'rr').concat(unpack(ext));
+}
+
 // ORGANIC en la vista semanal: actuals Y Run Rate con el mismo criterio que los reales del
 // resto del Tracker: valor × TC Actuals(mes) / TC Budget(mes), y el YoY a TC Actuals LY
 // (opción B): <campo>_y = valor × TC Actuals(mes) / TC Actuals(mismo mes LY). Los días de RR
@@ -3163,9 +3171,9 @@ function renderWeeklyView(dateType, countryGroup) {
   const wxx = weeks.filter(function(w) { return w.kind === 'real'; }).pop();
 
   // Días posteriores al último actual SIN Run Rate cargado (RR del mes siguiente todavía no
-  // distribuido, o enero: daily_sync solo publica el RR del año en curso). Esas semanas no
-  // tienen YoY: compararían una semana incompleta contra una LY completa.
-  const rrDays = new Set(getGoal(dateType, 'rr').map(function(r) { return r.fecha; }));
+  // distribuido). Esas semanas no tienen YoY: compararían una semana incompleta contra una LY completa.
+  const rrRows = getRunRateWeekly(dateType);
+  const rrDays = new Set(rrRows.map(function(r) { return r.fecha; }));
   weeks.forEach(function(w) {
     w.rrMissing = 0;
     for (let d = w.mon; d <= w.sun; d = _addDays(d, 1)) if (d > last && !rrDays.has(d)) w.rrMissing++;
@@ -3176,7 +3184,7 @@ function renderWeeklyView(dateType, countryGroup) {
   const src = {
     last:      last,
     act:       _wkOrgRows(getActuals(dateType)),        // organic: reales y RR con el mismo criterio
-    rr:        _wkOrgRows(getGoal(dateType, 'rr')),
+    rr:        _wkOrgRows(rrRows),
     ly:        getActualsLYWeekly(dateType),
     lyMain:    getActualsLY(dateType),
     lyCovers:  function(d) { return !lyTo || d <= lyTo; },   // semana LY sin datos completos → sin YoY

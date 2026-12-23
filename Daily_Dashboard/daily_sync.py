@@ -164,6 +164,10 @@ else:
 # el LY que usan las demás vistas (totales de mes / año).
 LY_EXT_FROM = LY_TO + timedelta(days=1)
 LY_EXT_TO   = LY_TO + timedelta(days=35)
+# Lo mismo para el Run Rate B2B: agg_b2b_budget recorta al año calendario, y en diciembre las semanas
+# proyectadas caen en enero. Los primeros días del año que viene (hasta YESTERDAY + 35) van en claves aparte
+# (b2b_runrate_*_ext), que solo lee "Semanas GD/RI": b2b_runrate_* no cambia para el resto de las vistas.
+RR_EXT_TO   = YESTERDAY + timedelta(days=35)
 # Tramos del AÑO FISCAL que no cubren Actuals (desde ACTUALS_FROM) ni LY (LY_FROM..LY_TO), SOLO
 # para el gráfico de 12 meses de la portada del Flow: actuals abr-dic cuando estamos en ene-mar, y
 # el LY que falte (p.ej. nov-dic del año pasado). Van en claves aparte (actuals_fy_rest /
@@ -1714,16 +1718,19 @@ def to_compact(df: pd.DataFrame) -> dict:
     return {"cols": list(df.columns), "rows": df.values.tolist()}
 
 
-def agg_b2b_budget(df: pd.DataFrame, full_fy: bool = False) -> pd.DataFrame:
+def agg_b2b_budget(df: pd.DataFrame, full_fy: bool = False, next_year_to: date | None = None) -> pd.DataFrame:
     """Por defecto recorta al año calendario en curso (lo consume el Daily, que suma budget sin tope
     de fecha en varios lugares). full_fy=True deja el AÑO FISCAL completo (abr -> mar siguiente): lo usa
-    solo el JSON de OKR H2 (OKR Detail muestra las metas oct-mar), igual que agg_okr_stage_nr."""
+    solo el JSON de OKR H2 (OKR Detail muestra las metas oct-mar), igual que agg_okr_stage_nr.
+    next_year_to=fecha deja SOLO los días del año que viene hasta esa fecha (b2b_runrate_*_ext; vacío salvo a fin de año)."""
     df = df.copy()
     f = _parse_fecha_budget(df["fecha"])
     df["fecha"] = f.dt.strftime("%Y-%m-%d")
     if full_fy:
         fy0 = TODAY.year if TODAY.month >= 4 else TODAY.year - 1
         df = df[(f >= pd.Timestamp(fy0, 4, 1)) & (f <= pd.Timestamp(fy0 + 1, 3, 31))]
+    elif next_year_to is not None:
+        df = df[(f >= pd.Timestamp(TODAY.year + 1, 1, 1)) & (f <= pd.Timestamp(next_year_to))]
     else:
         df = df[df["fecha"].str[:4] == str(TODAY.year)]  # keep current FY only
     # Map lob_canal → parent_channel so the dashboard channel filter works on budget
@@ -2483,6 +2490,9 @@ df_okr_bud      = agg_okr_stage_nr(df_budget)
 df_okr_rr       = agg_okr_stage_nr(df_b2bc_rr)
 df_b2b_rr_gd_agg = agg_b2b_budget(df_b2b_rr_gd)   if not df_b2b_rr_gd.empty        else pd.DataFrame()
 df_b2b_rr_ri_agg = agg_b2b_budget(df_b2b_rr_ri)   if not df_b2b_rr_ri.empty        else pd.DataFrame()
+df_b2b_rr_gd_ext = agg_b2b_budget(df_b2b_rr_gd, next_year_to=RR_EXT_TO) if not df_b2b_rr_gd.empty else pd.DataFrame()
+df_b2b_rr_ri_ext = agg_b2b_budget(df_b2b_rr_ri, next_year_to=RR_EXT_TO) if not df_b2b_rr_ri.empty else pd.DataFrame()
+print(f"  B2B Run Rate ene (Semanas GD/RI, hasta {RR_EXT_TO}): GD {len(df_b2b_rr_gd_ext):,} filas | RI {len(df_b2b_rr_ri_ext):,} filas")
 df_b2bc_lrr_agg   = agg_budget(df_b2bc_lrr)        if not df_b2bc_lrr.empty         else pd.DataFrame()
 df_lrr_fy_rest    = agg_budget(df_b2bc_lrr, fy_rest=True) if not df_b2bc_lrr.empty else pd.DataFrame()   # Baseline "Actuals + Last Run Rate" del Flow
 df_b2b_lrr_gd_agg = agg_b2b_budget(df_b2b_lrr_gd)  if not df_b2b_lrr_gd.empty       else pd.DataFrame()
@@ -2729,6 +2739,8 @@ b2b_payload = {
     "b2b_budget_ri":  df_b2b_bud_ri.to_dict(orient="records")    if not df_b2b_bud_ri.empty    else [],
     "b2b_runrate_gd": df_b2b_rr_gd_agg.to_dict(orient="records") if not df_b2b_rr_gd_agg.empty else [],
     "b2b_runrate_ri": df_b2b_rr_ri_agg.to_dict(orient="records") if not df_b2b_rr_ri_agg.empty else [],
+    "b2b_runrate_gd_ext": to_compact(df_b2b_rr_gd_ext) if not df_b2b_rr_gd_ext.empty else {"cols": [], "rows": []},   # RR de enero: solo Semanas GD/RI
+    "b2b_runrate_ri_ext": to_compact(df_b2b_rr_ri_ext) if not df_b2b_rr_ri_ext.empty else {"cols": [], "rows": []},
     "b2b_forecast_gd": _forecast_b2b_gd_records,
     "b2b_forecast_ri": _forecast_b2b_ri_records,
     "b2b_lastrunrate_gd": df_b2b_lrr_gd_agg.to_dict(orient="records") if not df_b2b_lrr_gd_agg.empty else [],
