@@ -25,6 +25,7 @@ const HEAD = '#4472c4', LABEL_BG = '#dce1f2';
 
 export const SemanalTab = ({ base, country, darkMode }) => {
   const [modo, setModo] = useState('semanal');
+  const [organic, setOrganic] = useState(true);   // default Organic (TC Budget FY27); apagado = USD nominal
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
@@ -32,14 +33,14 @@ export const SemanalTab = ({ base, country, darkMode }) => {
 
   useEffect(() => {
     const n = ++seq.current;
-    const p = new URLSearchParams({ modo, pais: country || 'Total', base: 'gd' });
+    const p = new URLSearchParams({ modo, pais: country || 'Total', base: 'gd', organic: organic ? '1' : '0' });
     setCargando(true);
     fetch(`${base}/semanal?${p}`, { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((j) => { if (n === seq.current) { setData(j); setError(''); } })
       .catch((e) => { if (n === seq.current) setError(String(e.message || e)); })
       .finally(() => { if (n === seq.current) setCargando(false); });
-  }, [base, country, modo]);
+  }, [base, country, modo, organic]);
 
   const card = `rounded-2xl border p-5 ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200/90 shadow-sm'}`;
   const muted = darkMode ? 'text-slate-400' : 'text-slate-500';
@@ -95,13 +96,20 @@ export const SemanalTab = ({ base, country, darkMode }) => {
         <div>
           <h3 className="text-base font-semibold">Semanal comercial · canal HTML</h3>
           <p className={`text-xs ${muted}`}>
-            {country && country !== 'Total' ? country : 'Todos los países'} · GD (reserva){data ? ` · real al ${data.hasta.slice(8)}/${data.hasta.slice(5, 7)}` : ''}
+            {country && country !== 'Total' ? country : 'Todos los países'} · GD (reserva){data ? ` · real al ${data.hasta.slice(8)}/${data.hasta.slice(5, 7)}` : ''} · {organic ? 'Organic (TC Budget FY27)' : 'USD nominal'}
           </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <div className={`flex overflow-hidden rounded-xl border text-sm font-semibold ${darkMode ? 'border-slate-700' : 'border-slate-200'}`} role="group" aria-label="Organic o nominal">
+          {[[true, 'Organic'], [false, 'Nominal']].map(([v, l]) => (
+            <button key={String(l)} type="button" onClick={() => setOrganic(v as boolean)} className={`px-4 py-2 cursor-pointer ${organic === v ? 'bg-indigo-600 text-white' : darkMode ? 'text-slate-300' : 'text-slate-700'}`}>{l}</button>
+          ))}
         </div>
         <div className={`flex overflow-hidden rounded-xl border text-sm font-semibold ${darkMode ? 'border-slate-700' : 'border-slate-200'}`} role="group" aria-label="Semanal o mensual">
           {[['semanal', 'Semanal'], ['mensual', 'Mensual']].map(([v, l]) => (
             <button key={v} type="button" onClick={() => setModo(v)} className={`px-4 py-2 cursor-pointer ${modo === v ? 'bg-indigo-600 text-white' : darkMode ? 'text-slate-300' : 'text-slate-700'}`}>{l}</button>
           ))}
+        </div>
         </div>
       </div>
 

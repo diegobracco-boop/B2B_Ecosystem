@@ -60,6 +60,7 @@ const { armarVentaPq } = require('./html-world-venta-pq');
 const parquetStore = require('./parquet-store');
 const { onePagerSemanal, cargar: cargarOnePagerDaily } = require('./html-world-onepager');
 const { semanal: semanalHtmlWorld, cargarJson: cargarJsonSemanal } = require('./html-world-semanal');
+const { crearOrganic } = require('./html-world-bases');
 const { embudoPage } = require('./embudo-b2b-page');
 const { embudoApi, loadData: loadEmbudo, pagosSemanal } = require('./embudo-b2b');
 const { fixedCostPage, sinAccesoPage } = require('./fixed-cost-page');
@@ -849,7 +850,17 @@ function createApp(opts = {}) {
         try {
           const p = url.searchParams;
           const prep = cargarOnePagerDaily(fileStore);
-          const out = prep ? semanalHtmlWorld(prep, { base: p.get('base'), pais: p.get('pais'), modo: p.get('modo'), periodos: p.get('periodos') }, { semanal: cargarJsonSemanal(fileStore, 'semanal_html.json'), recurrencia: cargarJsonSemanal(fileStore, 'recurrencia_b2b.json') })
+          // Organic por default (organic=0 → nominal): TC del consolidador; sin él, el tc_plana_flat.xlsx del almacén
+          let org = null;
+          if (p.get('organic') !== '0') {
+            try {
+              let fxc = null;
+              if (pnlFuente) { await pnlFuente.listo(); fxc = typeof pnlFuente.canon === 'function' ? pnlFuente.canon() : null; }
+              if (!(fxc && fxc.fx)) { const ff = fileStore.get(FX_FILE_ID); fxc = ff ? { fx: fxDesdeXlsx(ff.buf) } : null; }
+              org = crearOrganic(fxc && fxc.fx);
+            } catch (e) { log({ level: 'warn', msg: 'html-world semanal: sin TC para organic', error: e.message }); }
+          }
+          const out = prep ? semanalHtmlWorld(prep, { base: p.get('base'), pais: p.get('pais'), modo: p.get('modo'), periodos: p.get('periodos'), organic: p.get('organic') !== '0', org }, { semanal: cargarJsonSemanal(fileStore, 'semanal_html.json'), recurrencia: cargarJsonSemanal(fileStore, 'recurrencia_b2b.json') })
             : { disponible: false, motivo: 'falta daily_b2b_data.json en el almacén (lo sube "Actualizar reales")' };
           return sendCompressible(req, res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(out));
         } catch (e) {

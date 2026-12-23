@@ -43,7 +43,7 @@ function preparar(j) {
         if (norm(r[c.parent_channel]) !== CANAL_HTML) continue;
         const p = pais(r[c.pais]); if (!p) continue;
         const d = dnum(r[c.fecha]); if (d < desde) desde = d; if (d > hasta) hasta = d;
-        rows.push([d, p, r[c.producto_original], r[c.viaje], +r[c.orders] || 0, +r[c.gross_bookings] || 0, +r[c.net_revenue] || 0, +r[c.fvm] || 0]);
+        rows.push([d, p, r[c.producto_original], r[c.viaje], +r[c.orders] || 0, +r[c.gross_bookings] || 0, +r[c.net_revenue] || 0, +r[c.fvm] || 0, norm(r[c.pais])]);
       }
     }
     return { rows, desde: rows.length ? desde : null, hasta: rows.length ? hasta : null };
@@ -55,7 +55,7 @@ function preparar(j) {
       if (norm(r.parent_channel) !== CANAL_HTML) continue;
       const p = pais(r.pais); if (!p) continue;
       const d = dnum(r.fecha); if (d < desde) desde = d; if (d > hasta) hasta = d;
-      rows.push([d, p, r.producto, null, +r.orders || 0, +r.gross_bookings || 0, +r.net_revenue || 0, +r.fvm || 0]);
+      rows.push([d, p, r.producto, null, +r.orders || 0, +r.gross_bookings || 0, +r.net_revenue || 0, +r.fvm || 0, norm(r.pais)]);
     }
     return rows.length ? { rows, desde, hasta } : null;
   };

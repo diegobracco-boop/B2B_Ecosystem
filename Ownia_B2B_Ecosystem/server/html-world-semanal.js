@@ -20,7 +20,7 @@ const PAIS_REC = { brasil: 'Brasil', mexico: 'México', colombia: 'Colombia', ar
 const nrm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 /** semanal_html.json + recurrencia_b2b.json → { W: Map(lunes → comp), M: Map('AAAA-MM' → comp) } con comp = {ag, cart, afil, b2c, af}, filtrado por país. */
-function armarExtras(ex, pais) {
+function armarExtras(ex, pais, org = null) {
   const out = { W: new Map(), M: new Map() };
   if (!ex) return out;
   const sj = ex.semanal;
@@ -30,7 +30,9 @@ function armarExtras(ex, pais) {
       for (const r of sj[key] || []) {
         if (pais && r[ci.pais] !== pais) continue;
         let a = out[tipo].get(r[0]); if (!a) out[tipo].set(r[0], (a = { ag: null, cart: null, afil: null, b2c: null, af: null, se: null, cb: null }));
-        for (const [k, c] of [['ag', 'agencias_compra'], ['cart', 'cartera'], ['afil', 'afiliaciones'], ['b2c', 'b2c_gb'], ['se', 'search'], ['cb', 'conv_booking']]) if (r[ci[c]] != null) a[k] = (a[k] || 0) + r[ci[c]];
+        // Organic: el B2C (USD) va a TC Budget como el GB del HTML, así el Share D! compara lo mismo (período = lunes o mes; la semana usa el TC del mes en que empieza)
+        const pk = nrm(r[ci.pais]), fb = org && pk !== 'otros' ? org.conv(pk, String(r[0]).slice(0, 7), 'act') : 1;
+        for (const [k, c] of [['ag', 'agencias_compra'], ['cart', 'cartera'], ['afil', 'afiliaciones'], ['b2c', 'b2c_gb'], ['se', 'search'], ['cb', 'conv_booking']]) if (r[ci[c]] != null) a[k] = (a[k] || 0) + r[ci[c]] * (k === 'b2c' ? fb : 1);
       }
     }
   }
@@ -132,7 +134,10 @@ function semanal(dailyJson, f = {}, extra = null) {
   if (!R || !R.rows.length) return { disponible: false, motivo: `daily_b2b_data.json sin filas HTML en b2b_${base}` };
   const pais = f.pais && f.pais !== 'Total' ? f.pais : null;
   const mensual = f.modo === 'mensual';
-  const EX = armarExtras(extra, pais);
+  // Organic (default): GB / NR / FVM (y el B2C del Share D!) a TC Budget FY27 por país y mes; bookings no se convierten. f.org = crearOrganic(fx)
+  const org = f.organic !== false && f.org ? f.org : null;
+  const EX = armarExtras(extra, pais, org);
+  const fac = (r, esc) => (org ? org.conv(r[8] || nrm(r[1]), diso(r[0]).slice(0, 7), esc) : 1);
   const tipoEx = mensual ? 'M' : 'W';
   // Solo períodos CERRADOS: la última semana completa (lun-dom) o el último mes completo con data
   let hastaN = Math.min(P.meta.hasta ? dnum(P.meta.hasta) : R.hasta, R.hasta);
@@ -144,8 +149,9 @@ function semanal(dailyJson, f = {}, extra = null) {
   for (const r of R.rows) {
     if (r[0] > hastaReal || (pais && r[1] !== pais)) continue;
     let a = dias.get(r[0]); if (!a) dias.set(r[0], (a = vacio()));
-    a.ord += r[4]; a.gb += r[5]; a.nr += r[6]; a.fvm += r[7];
-    a[PRODUCTO_MIX[r[2]] || 'ona'] += r[5];
+    const k = fac(r, 'act');
+    a.ord += r[4]; a.gb += r[5] * k; a.nr += r[6] * k; a.fvm += r[7] * k;
+    a[PRODUCTO_MIX[r[2]] || 'ona'] += r[5] * k;
   }
   const rango = (d0, d1) => { let t = null; for (let d = d0; d <= d1; d++) { const a = dias.get(d); if (a) t = suma(t || vacio(), a); } return t; };
   const primero = R.desde;
@@ -184,7 +190,7 @@ function semanal(dailyJson, f = {}, extra = null) {
       let falta = null;
       for (const r of RRB.rows) {
         if (r[0] <= hastaReal || r[0] > finReal || (pais && r[1] !== pais)) continue;
-        const a = falta || (falta = vacio()); a.ord += r[4]; a.gb += r[5]; a.nr += r[6]; a.fvm += r[7]; a[PRODUCTO_MIX[r[2]] || 'ona'] += r[5];
+        const a = falta || (falta = vacio()), k = fac(r, 'rr'); a.ord += r[4]; a.gb += r[5] * k; a.nr += r[6] * k; a.fvm += r[7] * k; a[PRODUCTO_MIX[r[2]] || 'ona'] += r[5] * k;
       }
       if (falta) {
         const act = rango(d0, hastaReal);
@@ -248,8 +254,9 @@ function semanal(dailyJson, f = {}, extra = null) {
   return {
     disponible: true, modo: mensual ? 'mensual' : 'semanal', base, pais: pais || 'Total', hasta: diso(hastaN), generado: P.meta.generado,
     cols: cols.map((c) => ({ label: c.label, sub: c.sub, desde: diso(c.d0), hasta: diso(c.d1), parcial: c.parcial, proy: !!c.proy })),
+    organic: org ? { on: true, base: 'TC Budget FY27', sinTc: [...org.sinTc].sort(), faltanTc: [...org.faltan].sort().slice(0, 30) } : { on: false, motivo: f.organic === false ? 'desactivado' : 'sin tipos de cambio' },
     cmpKeys, cmpLabels, filas, mix, highlights: highlights(filas, mix, ult, mensual),
-    nota: 'Canal HTML (Agencias afiliadas), USD nominales, data de gestión del Daily. Net Revenue y FVM = % sobre GB; ASP = GB / bookings. Variaciones de % en puntos porcentuales; el resto relativas. Solo períodos cerrados (semana lun-dom / mes calendario); en mensual, el mes en curso va como Act+RR: actuals al último día con data + los días que faltan con la distribución diaria del Run Rate (GB, bookings, NR, FVM y mix; las filas sin Run Rate muestran los datos al día de hoy). Agencias con compra = distintas con orden no cancelada; Factor de compra = agencias con compra / cartera activa; Share D! = GB HTML / (GB HTML + GB B2C); Search = búsquedas del portal HTML (b2b_fact_html_conversion, canales hoteldo-html-*); CVR = bookings / búsquedas de esa misma tabla; Alta Frecuencia = agencias que compraron en ≥ 3 de las últimas 4 semanas (desde oct-26).',
+    nota: 'Canal HTML (Agencias afiliadas), data de gestión del Daily; ' + (org ? 'ORGANIC: USD a TC Budget FY27 por país y mes (bookings sin convertir; LY al TC Budget del mismo mes)' : 'USD NOMINALES (sin convertir a TC Budget)') + '. Net Revenue y FVM = % sobre GB; ASP = GB / bookings. Variaciones de % en puntos porcentuales; el resto relativas. Solo períodos cerrados (semana lun-dom / mes calendario); en mensual, el mes en curso va como Act+RR: actuals al último día con data + los días que faltan con la distribución diaria del Run Rate (GB, bookings, NR, FVM y mix; las filas sin Run Rate muestran los datos al día de hoy). Agencias con compra = distintas con orden no cancelada; Factor de compra = agencias con compra / cartera activa; Share D! = GB HTML / (GB HTML + GB B2C); Search = búsquedas del portal HTML (b2b_fact_html_conversion, canales hoteldo-html-*); CVR = bookings / búsquedas de esa misma tabla; Alta Frecuencia = agencias que compraron en ≥ 3 de las últimas 4 semanas (desde oct-26).',
   };
 }
 
