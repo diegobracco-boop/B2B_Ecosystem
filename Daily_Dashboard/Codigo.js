@@ -1540,7 +1540,8 @@ var GLOBALES_KRS_NUEVOS_DEF = [
     targets:{ '2026-10':16, '2026-11':17, '2026-12':18, '2027-01':18.5, '2027-02':19.5, '2027-03':20 },
     // actual_fuente 'sales_density': sales_density_okr.json (sales_density_sync.py, raw.b2b_kpi_sales_density mensual): mes terminado =
     // cierre; mes en curso = MTD proyectado al mes (duplas MTD x días del mes / días con dato, Diego 2026-11-25).
-    actual_fuente:'sales_density', medicion:'Mes cerrado: cierre · mes en curso: MTD proyectado al mes' },
+    // Desde 2026-12-23 la tabla es semanal: cada mes toma el sd_pct de su última semana (mes en curso = última semana disponible).
+    actual_fuente:'sales_density', medicion:'Cada mes: valor de su última semana (mes en curso: la última disponible)' },
   // "Solo globales; OC - costos atribuibles = solo OC por ahora" (2026-11-25, definido por antonella.difranco): canal API (MAY), país
   // Others Countries, de OKR_H2_FY27.json. Se toma IGUAL que las secciones contables: mes con cierre contable = el OC del cierre (Estado
   // "Actual"); mes sin cierre = el Run Rate (Estado "Proyeccion"). Target = Budget contable de OC API Others Countries (la slide dice TBD

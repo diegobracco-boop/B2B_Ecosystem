@@ -40,8 +40,8 @@
       l: [['Metabase · 180311 Query evolutivo Adversidad', MB + '180311'], ['Metabase · card 178823', MB + '178823']] },
     'global|sales density on top 100 hotels': {
       t: 'Fijo en código: Oct 16 · Nov 17 · Dic 18 · Ene 18,5 · Feb 19,5 · Mar 20 (%).',
-      a: 'Duplas vendidas (top 50 clientes PoS Global × top 100 hoteles) sobre 5.000 posibles. Mes cerrado = valor de cierre de la tabla. Mes en curso = duplas MTD × días del mes / días con dato (hasta ayer), tope 5.000. Sin dato hasta que la tabla tenga la fila mensual del mes.',
-      f: 'sales_density_okr.json ← sales_density_sync.py · raw.b2b_kpi_sales_density (type = monthly).' },
+      a: '% de duplas vendidas (top 50 clientes PoS Global × top 100 hoteles) sobre 5.000 posibles, ventana móvil de 4 semanas. Cada mes toma el valor de su última semana (sin las filas Inicio): mes cerrado = última semana del mes; mes en curso = última semana disponible. Sin dato hasta que la tabla tenga una semana del mes.',
+      f: 'sales_density_okr.json ← sales_density_sync.py · raw.b2b_kpi_sales_density (una fila por semana, última de cada mes).' },
     'global|operating contribution': {
       t: CONT_T + ' OC del canal API (MAY), país Others Countries (PoS Global). La slide dice TBD por mes.',
       a: 'OC API de PoS Global tomado como el contable: mes con cierre = Actual; mes sin cierre = Run Rate. Por ahora solo OC, sin los costos atribuibles. End Game 50M para todo el H2.',

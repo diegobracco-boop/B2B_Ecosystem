@@ -159,7 +159,7 @@ function globalesNuevosPriceCompRows_() {
 }
 
 // Sales Density on Top 100 Hotels: sales_density_okr.json (Daily_Dashboard/sales_density_sync.py, raw.b2b_kpi_sales_density mensual):
-// % duplas vendidas / posibles; mes terminado = cierre (Real), mes en curso = MTD proyectado al mes (MTD).
+// % duplas vendidas / posibles; cada mes = sd_pct de su última semana (tabla semanal desde 2026-12-23): mes terminado = Real, mes en curso = MTD (última semana disponible).
 var SALES_DENSITY_FILENAME = 'sales_density_okr.json';
 function globalesNuevosSalesDensityRows_() {
   var out = [];
