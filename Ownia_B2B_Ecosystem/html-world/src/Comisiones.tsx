@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 // Panel "Comisión por producto, componente de carrito y agencia" de la pestaña Comisiones.
 // Datos: GET <HW_BASE>/comisiones (server/html-world-comisiones.js ← html_world.json.agencias_prod). País = el del encabezado.
 const CARRITO = 'Packages General';
-const usd = (v) => (v == null || !Number.isFinite(v) ? '–' : Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : Math.abs(v) >= 1e3 ? `$${(v / 1e3).toFixed(0)}K` : `$${Math.round(v)}`);
+const usd = (v) => (v == null || !Number.isFinite(v) ? '–' : Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1).replace('.', ',')}M` : Math.abs(v) >= 1e3 ? `$${(v / 1e3).toFixed(1).replace('.', ',')}K` : `$${Math.round(v)}`);
 const pct = (v) => (v == null || !Number.isFinite(v) ? '–' : `${(v * 100).toFixed(2)}%`);
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const mesTxt = (m) => `${MES[+m.slice(5, 7) - 1]} ${m.slice(2, 4)}`;

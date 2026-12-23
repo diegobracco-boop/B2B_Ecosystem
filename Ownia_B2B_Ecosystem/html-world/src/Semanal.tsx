@@ -6,6 +6,18 @@ const fmtVal = (v, fmt) => {
   if (v == null || !Number.isFinite(v)) return '–';
   if (fmt === 'pct') return `${v.toFixed(1)}%`;
   if (fmt === 'dec') return v.toFixed(1);
+  if (fmt === 'cnt') {
+    const a = Math.abs(v), s = v < 0 ? '-' : '';
+    if (a >= 1e6) return `${s}${(a / 1e6).toFixed(1).replace('.', ',')}M`;
+    if (a >= 1e3) return `${s}${(a / 1e3).toFixed(1).replace('.', ',')}K`;
+    return `${s}${Math.round(a)}`;
+  }
+  if (fmt === 'usd') {
+    const a = Math.abs(v), s = v < 0 ? '-' : '';
+    if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(1).replace('.', ',')}M`;
+    if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(1).replace('.', ',')}K`;
+    return `${s}$${Math.round(a)}`;
+  }
   return Math.round(v).toLocaleString('en-US');
 };
 const fmtVar = (v, dir) => (v == null || !Number.isFinite(v) ? '' : dir === 'pp' ? `${Math.abs(v).toFixed(1)} pp` : `${Math.abs(v).toFixed(1)}%`);
@@ -42,7 +54,7 @@ export const SemanalTab = ({ base, country, darkMode }) => {
             <th className="text-left px-3 py-2 text-white font-bold rounded-tl-md" style={{ background: HEAD }}>{titulo}</th>
             {data.cols.map((c, i) => (
               <th key={i} className="px-2 py-2 text-white font-bold text-center whitespace-nowrap" style={{ background: HEAD }} title={`${c.desde} → ${c.hasta}${c.parcial ? ' (parcial)' : ''}`}>
-                {c.label}{c.parcial ? '*' : ''}
+                {c.label}{c.parcial ? '*' : ''}{c.proy ? <div className="text-[9px] font-normal opacity-80">Act+RR</div> : null}
               </th>
             ))}
             {data.cmpKeys.map((k, i) => (
@@ -94,7 +106,7 @@ export const SemanalTab = ({ base, country, darkMode }) => {
       </div>
 
       {!data ? <div className={`text-sm ${muted}`}>Cargando…</div> : (
-        <div className={`grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-5 items-start ${cargando ? 'opacity-60' : ''} transition-opacity`}>
+        <div className={`grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_260px] gap-5 items-start ${cargando ? 'opacity-60' : ''} transition-opacity`}>
           <div className="space-y-5 min-w-0">
             {tabla('KPI', data.filas)}
             {tabla('Mix', data.mix)}

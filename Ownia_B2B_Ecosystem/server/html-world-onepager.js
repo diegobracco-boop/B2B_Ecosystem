@@ -66,6 +66,7 @@ function preparar(j) {
     meta: { hasta: m.last_actuals_date ? String(m.last_actuals_date).slice(0, 10) : null, generado: m.generated_at || null },
     gd: real([j.b2b_gd_ly, j.b2b_gd]), ri: real([j.b2b_ri_ly, j.b2b_ri]),
     bgt: { gd: bgt(j.b2b_budget_gd), ri: bgt(j.b2b_budget_ri) },
+    rr: { gd: bgt(j.b2b_runrate_gd), ri: bgt(j.b2b_runrate_ri) },
     desconocidos: [...desconocidos],
   };
 }

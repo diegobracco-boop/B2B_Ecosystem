@@ -595,8 +595,8 @@ const formatUSD = (val, compact = true) => {
   if (!compact) {
     return `${sign}$${Math.round(abs).toLocaleString('es-AR')}`;
   }
-  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${sign}$${Math.round(abs / 1e3)}K`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1).replace('.', ',')}M`;
+  if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1).replace('.', ',')}K`;
   return `${sign}$${Math.round(abs)}`;
 };
 

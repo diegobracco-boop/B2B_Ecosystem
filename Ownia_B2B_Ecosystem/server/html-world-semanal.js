@@ -37,11 +37,23 @@ function armarExtras(ex, pais) {
   const rj = ex.recurrencia;
   if (rj && rj.cols) {
     const ci = Object.fromEntries(rj.cols.map((c, i) => [c, i]));
+    const cerrados = new Set(rj.rows.filter((r) => r[ci.es_cierre_mes] === 1 && r[ci.estado] === 'CIERRE').map((r) => String(r[ci.mes_comercial]).slice(0, 7)));
+    const enCurso = new Map();   // mes en curso: último MTD (fecha_foto más reciente) por país, "al día de hoy"
     for (const r of rj.rows) {
       const p = PAIS_REC[nrm(r[ci.pais])]; if (!p || (pais && p !== pais)) continue;
       const put = (tipo, key, v) => { let a = out[tipo].get(key); if (!a) out[tipo].set(key, (a = { ag: null, cart: null, afil: null, b2c: null, af: null, se: null, cb: null })); a.af = (a.af || 0) + v; };
       put('W', String(r[ci.semana_desde]).slice(0, 10), r[ci.roll_frecuentes_vivas] || 0);
       if (r[ci.es_cierre_mes] === 1 && r[ci.estado] === 'CIERRE') put('M', String(r[ci.mes_comercial]).slice(0, 7), r[ci.mtd_frecuentes_vivas] || 0);
+      else if (r[ci.estado] !== 'CIERRE') {
+        const k = `${String(r[ci.mes_comercial]).slice(0, 7)}|${p}`, prev = enCurso.get(k);
+        if (!prev || String(r[ci.fecha_foto]) > String(prev[ci.fecha_foto])) enCurso.set(k, r);
+      }
+    }
+    for (const [k, r] of enCurso) {
+      const ym = k.slice(0, 7);
+      if (cerrados.has(ym)) continue;
+      const a = out.M.get(ym) || { ag: null, cart: null, afil: null, b2c: null, af: null, se: null, cb: null };
+      out.M.set(ym, a); a.af = (a.af || 0) + (r[ci.mtd_frecuentes_vivas] || 0);
     }
   }
   return out;
@@ -57,18 +69,18 @@ const PRODUCTO_MIX = { Hotels: 'hot', Flights: 'vue', 'Packages General': 'car' 
 
 // fmt: n entero, pct 1 decimal (valor ya en %), usd entero. dir: 'rel' variación relativa, 'pp' diferencia en puntos
 const FILAS = [
-  { k: 'gb', l: 'GB Total', fmt: 'n', dir: 'rel' },
+  { k: 'gb', l: 'GB Total', fmt: 'usd', dir: 'rel' },
   { k: 'nr', l: 'Net Revenue', fmt: 'pct', dir: 'pp' },
   { k: 'fvm', l: 'FVM', fmt: 'pct', dir: 'pp' },
   { k: 'shareD', l: 'Share D!', fmt: 'pct', dir: 'pp' },
   { k: 'ord', l: 'Bookings', fmt: 'n', dir: 'rel' },
-  { k: 'asp', l: 'ASP', fmt: 'n', dir: 'rel' },
+  { k: 'asp', l: 'ASP', fmt: 'usd', dir: 'rel' },
   { k: 'factor', l: 'Factor de compra', fmt: 'pct', dir: 'pp' },
   { k: 'comprasAg', l: 'Compras x Agencia', fmt: 'dec', dir: 'rel' },
   { k: 'cartera', l: 'Cartera', fmt: 'n', dir: 'rel' },
   { k: 'afil', l: 'Afiliaciones', fmt: 'n', dir: 'rel' },
   { k: 'agCompra', l: 'Agencias con compra', fmt: 'n', dir: 'rel' },
-  { k: 'search', l: 'Search', fmt: 'n', dir: 'rel' },
+  { k: 'search', l: 'Search', fmt: 'cnt', dir: 'rel' },
   { k: 'cvr', l: 'CVR', fmt: 'pct', dir: 'pp' },
   { k: 'altaFrec', l: 'Alta Frecuencia', fmt: 'n', dir: 'rel' },
 ];
@@ -124,12 +136,13 @@ function semanal(dailyJson, f = {}, extra = null) {
   const tipoEx = mensual ? 'M' : 'W';
   // Solo períodos CERRADOS: la última semana completa (lun-dom) o el último mes completo con data
   let hastaN = Math.min(P.meta.hasta ? dnum(P.meta.hasta) : R.hasta, R.hasta);
+  const hastaReal = hastaN;
   if (!mensual) { if (hastaN - lunes(hastaN) < 6) hastaN = lunes(hastaN) - 1; }
   else { const h0 = new Date(hastaN * DIA); const finMes = Math.floor(Date.UTC(h0.getUTCFullYear(), h0.getUTCMonth() + 1, 0) / DIA); if (hastaN < finMes) hastaN = Math.floor(Date.UTC(h0.getUTCFullYear(), h0.getUTCMonth(), 0) / DIA); }
 
   const dias = new Map();
   for (const r of R.rows) {
-    if (r[0] > hastaN || (pais && r[1] !== pais)) continue;
+    if (r[0] > hastaReal || (pais && r[1] !== pais)) continue;
     let a = dias.get(r[0]); if (!a) dias.set(r[0], (a = vacio()));
     a.ord += r[4]; a.gb += r[5]; a.nr += r[6]; a.fvm += r[7];
     a[PRODUCTO_MIX[r[2]] || 'ona'] += r[5];
@@ -162,13 +175,29 @@ function semanal(dailyJson, f = {}, extra = null) {
       const d1 = Math.min(fullEnd, hastaN);
       cols.push({ y: yy, m: mi, d0, d1, label: `${MESES[mi]}${String(yy).slice(2) !== String(y).slice(2) ? '-' + String(yy).slice(2) : ''}`, sub: '', parcial: d1 < fullEnd });
     }
+    // Mes en curso (ej. Dic): actuals al último día con data + los días que faltan con la distribución diaria del Run Rate
+    const finReal = (() => { const h0 = new Date(hastaReal * DIA); return Math.floor(Date.UTC(h0.getUTCFullYear(), h0.getUTCMonth() + 1, 0) / DIA); })();
+    const RRB = P.rr && P.rr[base];
+    if (hastaReal < finReal && RRB && hastaReal > hastaN) {
+      const h0 = new Date(hastaReal * DIA), yy = h0.getUTCFullYear(), mi = h0.getUTCMonth();
+      const d0 = Math.floor(Date.UTC(yy, mi, 1) / DIA);
+      let falta = null;
+      for (const r of RRB.rows) {
+        if (r[0] <= hastaReal || r[0] > finReal || (pais && r[1] !== pais)) continue;
+        const a = falta || (falta = vacio()); a.ord += r[4]; a.gb += r[5]; a.nr += r[6]; a.fvm += r[7]; a[PRODUCTO_MIX[r[2]] || 'ona'] += r[5];
+      }
+      if (falta) {
+        const act = rango(d0, hastaReal);
+        cols.push({ y: yy, m: mi, d0, d1: finReal, label: MESES[mi], sub: 'Act+RR', parcial: false, proy: true, act, tot: suma(suma(vacio(), act || vacio()), falta) });
+      }
+    }
     const mesTot = (yy, mi, diasMax) => {
       const d0 = Math.floor(Date.UTC(yy, mi, 1) / DIA); if (d0 < primero) return null;
       const fullEnd = Math.floor(Date.UTC(yy, mi + 1, 0) / DIA);
       return rango(d0, diasMax == null ? Math.min(fullEnd, hastaN) : Math.min(fullEnd, d0 + diasMax - 1));
     };
     for (const c of cols) {
-      c.tot = rango(c.d0, c.d1);
+      if (!c.proy) c.tot = rango(c.d0, c.d1);
       const nd = c.d1 - c.d0 + 1;
       const lm = c.m === 0 ? [c.y - 1, 11] : [c.y, c.m - 1];
       const lyD0 = Math.floor(Date.UTC(c.y - 1, c.m, 1) / DIA);
@@ -187,6 +216,13 @@ function semanal(dailyJson, f = {}, extra = null) {
       c.cmp.l4w = conEx(c.cmp.l4w, compEx(EX, 'W', [1, 2, 3, 4].map((k) => diso(c.d0 - 7 * k))), false);
     } else {
       c.cur = conEx(derivar(c.tot), compEx(EX, 'M', [ymK(c.y, c.m)]), false);
+      // Filas sin RR (conteos de agencias, search, CVR, cartera, alta frecuencia): datos al día de hoy; los ratios que cruzan GB/bookings usan el actual a la fecha
+      if (c.proy && c.cur && c.act) {
+        const e = compEx(EX, 'M', [ymK(c.y, c.m)]) || {};
+        c.cur.comprasAg = c.cur.agCompra > 0 ? c.act.ord / c.cur.agCompra : null;
+        c.cur.shareD = e.b2c != null && c.act.gb + e.b2c > 0 ? (c.act.gb / (c.act.gb + e.b2c)) * 100 : null;
+        c.cur.cvr = e.cb != null && e.se > 0 ? (e.cb / e.se) * 100 : null;
+      }
       c.cmp.lm = conEx(c.cmp.lm, compEx(EX, 'M', [ymK(c.y, c.m - 1)]), false);
       c.cmp.l4m = conEx(c.cmp.l4m, compEx(EX, 'M', [1, 2, 3, 4].map((k) => ymK(c.y, c.m - k))), false);
       c.cmp.ly = conEx(c.cmp.ly, compEx(EX, 'M', [ymK(c.y - 1, c.m)]), false);
@@ -206,14 +242,14 @@ function semanal(dailyJson, f = {}, extra = null) {
   const mix = [];
   for (const m of MIX) {
     mix.push(mk({ k: m.k, l: m.l, fmt: 'pct', dir: 'pp' }));
-    mix.push({ ...mk({ k: `${m.k}GB`, l: m.gb, fmt: 'n', dir: 'rel' }), sub: true });
+    mix.push({ ...mk({ k: `${m.k}GB`, l: m.gb, fmt: 'usd', dir: 'rel' }), sub: true });
   }
 
   return {
     disponible: true, modo: mensual ? 'mensual' : 'semanal', base, pais: pais || 'Total', hasta: diso(hastaN), generado: P.meta.generado,
-    cols: cols.map((c) => ({ label: c.label, sub: c.sub, desde: diso(c.d0), hasta: diso(c.d1), parcial: c.parcial })),
+    cols: cols.map((c) => ({ label: c.label, sub: c.sub, desde: diso(c.d0), hasta: diso(c.d1), parcial: c.parcial, proy: !!c.proy })),
     cmpKeys, cmpLabels, filas, mix, highlights: highlights(filas, mix, ult, mensual),
-    nota: 'Canal HTML (Agencias afiliadas), USD nominales, data de gestión del Daily. Net Revenue y FVM = % sobre GB; ASP = GB / bookings. Variaciones de % en puntos porcentuales; el resto relativas. Solo períodos cerrados (semana lun-dom / mes calendario). Agencias con compra = distintas con orden no cancelada; Factor de compra = agencias con compra / cartera activa; Share D! = GB HTML / (GB HTML + GB B2C); Search = búsquedas del portal HTML (b2b_fact_html_conversion, canales hoteldo-html-*); CVR = bookings / búsquedas de esa misma tabla; Alta Frecuencia = agencias que compraron en ≥ 3 de las últimas 4 semanas (desde oct-26).',
+    nota: 'Canal HTML (Agencias afiliadas), USD nominales, data de gestión del Daily. Net Revenue y FVM = % sobre GB; ASP = GB / bookings. Variaciones de % en puntos porcentuales; el resto relativas. Solo períodos cerrados (semana lun-dom / mes calendario); en mensual, el mes en curso va como Act+RR: actuals al último día con data + los días que faltan con la distribución diaria del Run Rate (GB, bookings, NR, FVM y mix; las filas sin Run Rate muestran los datos al día de hoy). Agencias con compra = distintas con orden no cancelada; Factor de compra = agencias con compra / cartera activa; Share D! = GB HTML / (GB HTML + GB B2C); Search = búsquedas del portal HTML (b2b_fact_html_conversion, canales hoteldo-html-*); CVR = bookings / búsquedas de esa misma tabla; Alta Frecuencia = agencias que compraron en ≥ 3 de las últimas 4 semanas (desde oct-26).',
   };
 }
 

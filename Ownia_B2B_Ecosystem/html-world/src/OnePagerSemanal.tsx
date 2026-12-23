@@ -18,7 +18,7 @@ export const parseOnePagerQuery = (raw) => {
 // 2. Un gráfico por métrica: últimas 6 semanas, Actual vs Budget en columnas y LY en línea amarilla.
 // 3. Medios de pago (agrupados como Cosechas B2B) apilados, últimas 6 semanas.
 // 4. Tasa de cancelación de los medios que hacen el 80% del GB (Pareto).
-const usd = (v) => (v == null || !Number.isFinite(v) ? '–' : Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : Math.abs(v) >= 1e3 ? `$${(v / 1e3).toFixed(0)}K` : `$${Math.round(v)}`);
+const usd = (v) => (v == null || !Number.isFinite(v) ? '–' : Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1).replace('.', ',')}M` : Math.abs(v) >= 1e3 ? `$${(v / 1e3).toFixed(1).replace('.', ',')}K` : `$${Math.round(v)}`);
 const pct1 = (v) => (v == null || !Number.isFinite(v) ? '–' : `${v.toFixed(1)}%`);
 const cumpl = (v) => (v == null || !Number.isFinite(v) ? '–' : `${(v * 100).toFixed(0)}%`);
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
